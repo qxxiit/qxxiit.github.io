@@ -5,12 +5,20 @@ const q=s=>document.querySelector(s)
 const form=q('#unlock'),select=q('#which'),input=q('#password'),message=q('#lockMessage'),panel=q('#personal')
 const list=q('#lockList'),read=q('#secretArticle'),filter=q('#filterSecret')
 let records=[],session=0,ids=[]
+const same=q('#sameKey'),group=q('#together')
+const personal=id=>/^s\d\d$/.test(id)
+function restoreControls(){
+ select.disabled=same.disabled=q('#open').disabled=false
+ input.disabled=false
+}
 const local=location.hostname==='127.0.0.1'&&location.port==='4271'
 const title=id=>id==='owner'?'내 비공개글 모음':id.startsWith('p')?'보호글 '+id.slice(1):id.startsWith('s')?'비공개글 '+id.slice(1):'글 '+id.slice(-8)
 function selectTarget(){
  if(!form.hidden){
  const id=location.hash.slice(1)
  if(ids.includes(id))select.value=id
+ same.checked=false
+ group.hidden=!personal(select.value)||ids.filter(personal).length<2
  input.value='';message.textContent=id&&!ids.includes(id)?'아직 등록되지 않은 글입니다.':''
  }
 }
@@ -18,7 +26,8 @@ function lock(){
  ++session;records=[];input.value='';filter.value=''
  for(const id of ['#lockedBody','#lockedTitle','#lockedMeta','#privateCount','#lockList'])q(id).replaceChildren()
  q('#listArea').hidden=true;panel.hidden=true;read.hidden=true;form.hidden=false
- select.disabled=false;q('#open').disabled=false;selectTarget()
+ q('#listMessage').textContent=''
+ restoreControls();selectTarget()
 }
 function showList(){
  read.hidden=true;q('#lockedBody').replaceChildren();q('#listArea').hidden=false
@@ -34,7 +43,7 @@ function showList(){
  q('#privateCount').textContent=list.children.length+'편'
 }
 function show(p){
- q('#listArea').hidden=true;read.hidden=false;q('#returnList').hidden=records.length===1
+ q('#listArea').hidden=true;read.hidden=false;q('#returnList').hidden=records.length===1&&!same.checked
  q('#lockedTitle').textContent=p.title
  q('#lockedMeta').textContent=[p.subject,p.date,window.qxxiitReadingTime?'약 '+window.qxxiitReadingTime(p.body)+'분':''].filter(Boolean).join(' · ')
  const box=q('#lockedBody')
@@ -55,22 +64,42 @@ select.onchange=()=>{history.replaceState(null,'',location.pathname+'#'+select.v
 window.addEventListener('hashchange',lock)
 window.addEventListener('pagehide',lock)
 window.addEventListener('pageshow',ev=>{if(ev.persisted)lock()})
-form.onsubmit=async ev=>{
- ev.preventDefault()
- const id=select.value,current=++session
- if(!ids.includes(id)||!input.value)return
- let pass=input.value
- input.value='';q('#open').disabled=true;select.disabled=true;message.textContent='열고 있어요…'
- try{
+async function loadSealed(id,pass,sessionId){
  const res=await fetch('./sealed/'+id+'.bin',{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'})
  if(!res.ok)throw Error('file')
- const posts=await decrypt(id,new Uint8Array(await res.arrayBuffer()),pass)
- if(current!==session)return
- records=posts
- form.hidden=true;panel.hidden=false;message.textContent=''
- if(posts.length===1)show(posts[0]);else showList()
+ const bytes=new Uint8Array(await res.arrayBuffer())
+ if(sessionId!==session)throw Error('cancelled')
+ return decrypt(id,bytes,pass)
+}
+form.onsubmit=async ev=>{
+ ev.preventDefault()
+ const id=select.value
+ if(!ids.includes(id)||!input.value||select.disabled)return
+ const current=++session
+ let pass=input.value
+ input.value='';input.disabled=same.disabled=q('#open').disabled=select.disabled=true
+ message.textContent='열고 있어요…'
+ try{
+  const posts=await loadSealed(id,pass,current)
+  if(current!==session)return
+  if(same.checked&&personal(id)){
+   // This is opt-in for the owner's sNN group. Never mix in pNN or new posts.
+   const rest=ids.filter(key=>personal(key)&&key!==id)
+   let failures=0
+   for(const [i,key] of rest.entries()){
+    if(current!==session)return
+    message.textContent='비공개글 여는 중 · '+(i+2)+' / '+(rest.length+1)
+    try{posts.push(...await loadSealed(key,pass,current))}catch{failures++}
+   }
+   if(current!==session)return
+   posts.sort((a,b)=>b.date.localeCompare(a.date))
+   q('#listMessage').textContent=failures?'비밀번호가 다르거나 불러오지 못한 글 '+failures+'편은 제외했어요.':''
+  }
+  records=posts
+  form.hidden=true;panel.hidden=false;message.textContent=''
+  if(posts.length===1&&!same.checked)show(posts[0]);else showList()
  }catch(err){if(current===session){lock();message.textContent=err.message==='file'?'글을 찾지 못했습니다.':'비밀번호를 확인하세요.'}}
- finally{pass='';select.disabled=false;q('#open').disabled=false}
+ finally{pass='';if(current===session)restoreControls()}
 }
 if(local)q('#manage').hidden=false
 try{

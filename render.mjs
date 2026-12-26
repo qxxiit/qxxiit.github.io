@@ -1,25 +1,124 @@
 import {Marked} from './vendor/marked.mjs'
 import katex from './vendor/katex.mjs'
 export const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
-const math=(source,displayMode)=>katex.renderToString(source,{displayMode,throwOnError:false,trust:false,maxSize:20,maxExpand:600})
+// Keep the notation used in the original lecture notes. KaTeX may mutate
+// its macros object, so each expression gets its own copy.
+const lectureMacros={
+ '\\R':'\\mathbb{R}','\\N':'\\mathbb{N}','\\Z':'\\mathbb{Z}','\\C':'\\mathbb{C}','\\E':'\\mathbb{E}',
+ '\\Var':'\\operatorname{Var}','\\KL':'\\operatorname{KL}','\\softmax':'\\operatorname{softmax}',
+ '\\diag':'\\operatorname{diag}','\\tr':'\\operatorname{tr}','\\T':'{\\mathsf{T}}',
+ '\\argmin':'\\operatorname*{arg\\,min}','\\argmax':'\\operatorname*{arg\\,max}',
+ '\\bm':'\\boldsymbol{#1}','\\norm':'\\left\\lVert #1\\right\\rVert','\\abs':'\\left\\lvert #1\\right\\rvert'
+}
+const math=(source,displayMode)=>katex.renderToString(source,{displayMode,macros:{...lectureMacros},throwOnError:false,trust:false,maxSize:20,maxExpand:600})
+const quoteTypes={
+ definition:'정의 정리 보조정리 명제 따름정리 공리 성질 definition theorem lemma proposition corollary axiom property',
+ idea:'핵심 요약 결론 아이디어 직관 tl;dr key idea intuition summary takeaway',
+ warning:'주의 함정 경고 오해 warning caution pitfall',
+ note:'메모 참고 질문 예시 예제 증명 풀이 회고 note remark question example proof solution'
+}
+const quoteLabels=new Map(Object.entries(quoteTypes).flatMap(([tone,words])=>words.split(' ').map(word=>[word,tone])))
+quoteLabels.set('느낀 점','note')
+function quoteStyle(tokens){
+ const first=tokens[0]?.type==='paragraph'&&tokens[0].tokens[0]
+ if(first?.type!=='text')return
+ const match=/^(?:\[([^\]\n]{1,42})\](?!\()|([가-힣A-Za-z; ]{1,36}(?: \d+(?:\.\d+)*)?)[:：]|(TL;DR)(?=\s|$))[ \t]*/i.exec(first.text)
+ if(!match)return
+ const label=(match[1]||match[2]||match[3]).trim()
+ const tone=quoteLabels.get(label.toLowerCase().replace(/\s+\d+(?:\.\d+)*$/,''))
+ if(!tone)return
+ first.text=first.text.slice(match[0].length)
+ if(!first.text){
+  const parts=tokens[0].tokens
+  parts.shift()
+  if(parts[0]?.type==='br')parts.shift()
+  if(!parts.length)tokens.shift()
+ }
+ return {label,tone}
+}
+// Tistory's exported table cells use ↵ for a hard break. Keep literal
+// arrows inside code, math, image descriptions and link targets intact.
+function tableBreaks(tokens){
+ return tokens.flatMap(t=>{
+  if(t.type==='text'&&!t.escaped&&t.text.includes('↵')){
+   return t.text.split(/(↵)/).filter(Boolean).map(text=>text==='↵'?{type:'br',raw:text}:{type:'text',raw:text,text})
+  }
+  if(t.tokens&&t.type!=='image')t.tokens=tableBreaks(t.tokens)
+  return t
+ })
+}
+function outlineText(tokens){
+ return tokens.map(t=>t.type==='image'?t.text:t.tokens?outlineText(t.tokens):t.text??t.tex??t.raw).join('')
+}
 const safe=(s,image=false)=> /^(https?:\/\/|\.?\/(?!\/)|#)/i.test(s)||(!image&&/^mailto:/i.test(s))||(image&&/^data:image\/(png|jpeg|webp|gif|avif);base64,[\w+/=]+$/i.test(s))
 function paint(s){
  return s.split(/(#[^\n]*|\/\/[^\n]*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\b(?:class|let|return|if|else|def|import|from|function|const|int|for|in|while|True|False|None|async|await|break|continue|auto|void|double)\b|\b\d+\.?\d*\b)/g).map((x,i)=>i%2?'<span class="'+(/^(#|\/\/)/.test(x)?'comment':/^['"]/.test(x)?'str':'kw')+'">'+esc(x)+'</span>':esc(x)).join('')
 }
 export function render(source,locked=false){
- let toc=[]
- const md=new Marked({gfm:true,renderer:{
+ const toc=[],references=new Map()
+ let equationNumber=0
+ const md=new Marked({gfm:true,walkTokens(t){
+  if(t.type==='table'){
+   for(const cell of [...t.header,...t.rows.flat()])if(cell.text.includes('↵'))cell.tokens=tableBreaks(cell.tokens)
+  }
+  if(t.type==='paragraph'||t.type==='text'){
+   t.tokens?.forEach((child,index)=>{
+    if(child.type==='strong'&&(!index||t.tokens[index-1].type==='br')&&/^[^:\n：]{1,42}[:：]$/.test(child.text))child.term=true
+   })
+  }
+  if(t.type!=='equation'||!t.block)return
+  const label=/\\label\{([\w:.-]+)\}/.exec(t.tex)
+  if(!label&&!t.numbered)return
+  const n=++equationNumber,tag=/\\tag\*?\{([\w:.-]+)\}/.exec(t.tex)
+  t.anchor='eq-'+n
+  if(label){
+   t.tex=t.tex.replace(label[0],'')
+   if(!references.has(label[1]))references.set(label[1],{anchor:t.anchor,number:tag?.[1]||n})
+  }
+  if(!/\\tag\*?\{/.test(t.tex))t.tex+='\\tag{'+n+'}'
+ },renderer:{
   html({text}){return esc(text)},
+  blockquote({tokens}){
+   const style=quoteStyle(tokens)
+   if(!style)return false
+   return '<blockquote class="callout" data-tone="'+style.tone+'"><span class="callout-label">'+esc(style.label)+'</span>'+this.parser.parse(tokens)+'</blockquote>\n'
+  },
+  strong({tokens,term}){return term?'<strong class="term">'+this.parser.parseInline(tokens)+'</strong>':false},
   link({href,tokens}){return safe(href)?'<a href="'+esc(href)+'" rel="noopener">'+this.parser.parseInline(tokens)+'</a>':this.parser.parseInline(tokens)},
   image({href,text}){if(locked)return '<img loading="lazy" alt="'+esc(text)+'" data-private="'+esc(href)+'">';return safe(href,true)?'<img loading="lazy" alt="'+esc(text)+'" src="'+esc(href)+'">':esc(text)},
-  heading({depth,text,tokens}){let id='s'+(toc.length+1);toc.push({depth,text,id});return '<h'+depth+' id="'+id+'">'+this.parser.parseInline(tokens)+'</h'+depth+'>'},
+  heading({depth,tokens}){let id='s'+(toc.length+1);toc.push({depth,text:outlineText(tokens),id});return '<h'+depth+' id="'+id+'">'+this.parser.parseInline(tokens)+'</h'+depth+'>'},
   code({lang,text}){return '<pre><small>'+esc(lang||'code')+'</small><button class="copy">복사</button><code>'+paint(text)+'</code></pre>'}
  },extensions:[
- {name:'equation',level:'inline',start:s=>s.indexOf('$'),tokenizer(s){
-  if(/^\$[.,;}]/.test(s))return
+ // Korean particles can follow punctuation in bold text without a space.
+ // Keep standard Markdown behavior in all other contexts.
+ {name:'koreanStrong',level:'inline',tokenizer(s){
+  if(!s.startsWith('**')||/[\s*]/.test(s[2]))return
+  const end=s.indexOf('**',2)
+  if(end<3||!/^(?:[가-힣]|\*\*[^\s*])/.test(s.slice(end+2)))return
+  const text=s.slice(2,end)
+  if(/[\n*\x60]|[\\\s]$/.test(text))return
+  return {type:'strong',raw:s.slice(0,end+2),text,tokens:this.lexer.inlineTokens(text)}
+ }},
+ {name:'equationReference',level:'inline',start:s=>s.indexOf('\\eqref{'),tokenizer(s){
+  const m=/^\\eqref\{([\w:.-]+)\}/.exec(s)
+  if(m)return {type:'equationReference',raw:m[0],key:m[1]}
+ },renderer(t){
+  const ref=references.get(t.key)
+  if(!ref)return esc(t.raw)
+  const text='('+esc(ref.number)+')'
+  return locked?text:'<a href="#'+ref.anchor+'">'+text+'</a>'
+ }},
+ {name:'equation',level:'inline',start:s=>s.search(/\$|\\begin\{equation\*?\}/),tokenizer(s){
+  if(/^\$[.,;}]|^\$\d[\d,.]*(?:[ \t]+[a-z가-힣]+)*[ \t]+\$\d/i.test(s))return
+  const env=/^\\begin\{(equation\*?)\}([\s\S]*?)\\end\{\1\}/.exec(s)
+  if(env)return {type:'equation',raw:env[0],tex:env[2],block:true,numbered:env[1]==='equation'}
   const m=/^\$\$([\s\S]+?)\$\$/.exec(s)||/^\$((?:\\.|[^$\n\\])+?)\$/.exec(s)
   if(m)return {type:'equation',raw:m[0],tex:m[1],block:s.startsWith('$$')}
- },renderer:t=>math(t.tex,t.block)},
+ },renderer(t){
+  const tex=t.tex.replace(/\\eqref\{([\w:.-]+)\}/g,(_,key)=>'\\text{('+(references.get(key)?.number??'?')+')}')
+  const body=math(tex,t.block)
+  return t.anchor?'<span id="'+t.anchor+'">'+body+'</span>':body
+ }},
  {name:'inset',level:'block',start:s=>s.search(/^:::/m),tokenizer(s){
   const m=/^:::(definition|proof|intuition|theorem)(?:\[([^\]\n]+)\])? *\n([\s\S]*?)\n:::[ \t]*(?:\n|$)/.exec(s)
   if(m)return {type:'inset',raw:m[0],kind:m[1],title:m[2],tokens:this.lexer.blockTokens(m[3])}

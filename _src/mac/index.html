@@ -9,7 +9,7 @@
 <div id="shell">
  <section id="rail">
   <div class="brand"><img src="mark.svg" width="25" height="25" alt="">qxxiit <span>Editor</span><button id="new" title="새 글  ⌘N" aria-label="새 글">＋</button></div>
-  <input id="search" type="search" placeholder="글 검색" aria-label="글 제목 검색">
+  <input id="search" type="search" placeholder="제목 · 주소 · 날짜 검색" aria-label="제목 · 주소 · 날짜 검색" title="보관함 검색  ⇧⌘F">
   <div class="switch" id="filter"><button data-tab="all" class="chosen">전체</button><button data-tab="secret">잠긴 글</button><button data-tab="draft">초안</button></div>
   <div id="counts"></div><div id="items"></div>
   <button id="layoutButton">홈 · CV 편집 <span class="chevron">›</span></button>
@@ -18,8 +18,23 @@
  <section id="desk">
   <div id="top"><button id="toggle" aria-label="사이드바" title="사이드바 접기">
   <svg width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="16" height="14" rx="3"/><path d="M6 1v14"/></svg></button>
+  <div class="dropdown"><button id="fileButton" aria-controls="fileMenu" aria-expanded="false">원고 ⌄</button>
+   <div id="fileMenu" class="popup" hidden>
+    <button id="createDoc">새 글 <kbd>⌘N</kbd></button>
+    <button id="importDoc">Markdown 가져오기 <kbd>⌘O</kbd></button>
+    <button id="exportDoc" disabled>Markdown 내보내기 <kbd>⇧⌘S</kbd></button>
+    <hr>
+    <button id="saveDoc" disabled>Mac에 저장 <kbd>⌘S</kbd></button>
+    <button id="revisions" disabled>이전 버전 보기</button>
+    <hr>
+    <button id="showFind" disabled>본문에서 찾기 <kbd>⌘F</kbd></button>
+    <button id="focus" disabled>집중 모드 <kbd>⇧⌘D</kbd></button>
+   </div>
+   <input id="mdFile" type="file" accept=".md,.markdown,.txt" hidden>
+  </div>
   <span id="saveState" role="status">원고를 가져오는 중…</span>
-  <div class="switch" id="modes"><button data-mode="edit">편집</button><button data-mode="split" class="chosen">나란히</button><button data-mode="preview">미리보기</button></div>
+  <div class="switch" id="modes" hidden><button data-mode="edit" title="편집  ⌘1">편집</button><button data-mode="split" class="chosen" title="나란히  ⌘2">나란히</button><button data-mode="preview" title="미리보기  ⌘3">미리보기</button></div>
+  <button id="exitFocus" hidden>집중 모드 끝내기 <kbd>esc</kbd></button>
   <span class="grow"></span><button id="copy" hidden>링크 복사</button><button id="view" hidden>글 열기 ↗</button>
   <button class="accent" id="publish" disabled>발행</button></div>
   <div id="editor" hidden>
@@ -37,20 +52,42 @@
      <label>요약 <input id="summary" placeholder="글 목록에 표시할 한 줄 소개"></label>
     </div>
    </div>
-   <div id="format"><button data-tool="h" title="소제목">H₂</button><button data-tool="b" title="강조 ⌘B"><b>B</b></button><button data-tool="i" title="기울임"><em>I</em></button>
-    <span></span><button data-tool="quote" title="인용문">“ ”</button><button data-tool="list">• 목록</button><button data-tool="code" title="코드 블록">&lt;/&gt;</button><button data-tool="math" title="수식">∑</button><button data-tool="link">링크</button><button id="photo">＋ 이미지</button><input id="pick" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,image/avif" hidden>
-    <span class="grow"></span><small>Markdown</small>
+   <div id="format" role="group" aria-label="Markdown 서식">
+    <button data-tool="h" title="소제목">H₂</button><button data-tool="b" title="굵게  ⌘B"><b>B</b></button><button data-tool="i" title="기울임  ⌘I"><em>I</em></button>
+    <span></span><button data-tool="quote" title="인용문">“ ”</button><button data-tool="list" title="글머리 기호">• 목록</button><button data-tool="code" title="코드 블록  ⇧⌘C">&lt;/&gt;</button><button data-tool="math" title="줄 안 수식  ⇧⌘M">∑</button><button data-tool="link" title="링크  ⌘K">링크</button><button id="photo" title="붙여넣기와 드래그도 가능해요">＋ 이미지</button><input id="pick" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,image/avif" hidden>
+    <div class="dropdown"><button id="blockButton" aria-controls="blocks" aria-expanded="false">블록 ⌄</button>
+     <div class="popup" id="blocks" hidden>
+      <button data-tool="display">독립 수식</button><button data-tool="table">표</button>
+      <button data-tool="definition">정의</button><button data-tool="theorem">정리</button>
+      <button data-tool="proof">증명</button><button data-tool="intuition">직관</button>
+      <hr><button data-tool="denoise">디노이징 실험</button><button data-tool="dice">가치 반복 실험</button>
+     </div>
+    </div>
+    <span class="grow"></span>
+    <button id="sync" aria-pressed="true" title="편집 위치에 맞춰 미리보기 스크롤">스크롤 연동</button>
+   </div>
+   <div id="findBar" hidden>
+    <input id="find" type="search" placeholder="본문에서 찾기" aria-label="본문에서 찾기" spellcheck="false">
+    <output id="matches"></output><button id="prevMatch" title="이전  ⇧↵" aria-label="이전">↑</button><button id="nextMatch" title="다음  ↵" aria-label="다음">↓</button>
+    <button id="closeFind">닫기 <kbd>esc</kbd></button>
    </div>
    <div id="panes" data-mode="split">
     <textarea id="body" placeholder="여기서부터 쓰세요." spellcheck="false" autocorrect="off" autocapitalize="off" aria-label="Markdown 본문"></textarea>
-    <article class="prose" id="preview"></article>
+    <article class="prose" id="preview" aria-label="미리보기" tabindex="0"></article>
    </div>
-   <div id="bottom"><span id="scope"></span><span class="grow"></span><span id="length"></span></div>
+   <div id="bottom"><span id="scope"></span><span class="grow"></span><span id="length"></span><select id="outline" aria-label="목차로 이동" hidden></select></div>
   </div>
-  <div id="welcome" hidden><img src="mark.svg" width="34" alt=""><h1>어떤 글을 쓸까요?</h1><p>원고를 골라 편집하고 qxxiit.github.io에 발행하세요.</p><div class="welcomeActions"><button id="fromBackup">잠긴 글 보기</button><button id="start">＋ 새 글</button><button id="startConnect" class="accent">GitHub 연결</button></div></div>
+  <div id="welcome" hidden><img src="mark.svg" width="36" alt=""><h1>어떤 글을 쓸까요?</h1><p>원고를 골라 편집하거나 Markdown 파일을 불러오세요.</p><div class="welcomeActions"><button id="fromBackup">잠긴 글 보기</button><button id="importStart">Markdown 가져오기</button><button id="start" class="accent">＋ 새 글</button></div><button id="startConnect">GitHub 연결하기 ↗</button></div>
  </section>
 </div>
 <!--LAYOUT-->
+<dialog id="historyDialog" aria-labelledby="historyTitle">
+ <div class="eyebrow">ON THIS MAC</div><h2 id="historyTitle">이전 버전</h2>
+ <p>이 Mac에 저장한 버전입니다. 복원하면 현재 초안의 주소와 공개 범위를 유지합니다. 발행된 글은 그대로 남아요.</p>
+ <select id="historyList" aria-label="저장 시점"></select>
+ <section id="historyPane"><h3 id="oldTitle"></h3><article id="oldBody" class="prose"></article></section>
+ <div class="end"><output id="historyStatus" role="status"></output><span class="grow"></span><button id="historyClose">닫기</button><button id="restore" class="accent" disabled>초안으로 복원</button></div>
+</dialog>
 <dialog id="login">
  <div class="eyebrow">GITHUB</div><h2 id="loginTitle">블로그 연결</h2>
  <p id="authText"></p><div class="repo">qxxiit / qxxiit.github.io</div>

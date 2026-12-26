@@ -7,15 +7,18 @@ import {execFileSync} from 'node:child_process'
 import {desk} from './engine.mjs'
 import {decrypt} from '../assets/decrypt.mjs'
 
-test('Full publishing cycle against isolated Git with no network or account',async()=>{
+test('Full publishing cycle against isolated Git with no network or account',async t=>{
  const cwd=process.cwd(),base=fs.mkdtempSync(join(tmpdir(),'qx-fixture-'))
  const site=join(base,'repo'),remote=join(base,'remote.git'),src=join(site,'_src')
  const git=(...args)=>execFileSync('/usr/bin/git',['-c','core.hooksPath=/dev/null','-c','user.name=Editor','-c','user.email=test@example.invalid',...args],{cwd:site,env:{PATH:'/usr/bin:/bin',HOME:base,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'},stdio:['ignore','pipe','pipe']})
  const get=(key,ref='master')=>git('--git-dir',remote,'show',ref+':'+key)
+ const head=()=>git('--git-dir',remote,'rev-parse','master').toString().trim()
  const secret='fixture-'+crypto.randomUUID()
  try{
   fs.mkdirSync(join(src,'posts'),{recursive:true})
   for(const f of ['build.mjs','archive.mjs','render.mjs','home.mjs','home.json','posts/csed232-lecture-8.md'])fs.copyFileSync(f,join(src,f))
+  fs.mkdirSync(join(src,'assets'))
+  for(const f of fs.readdirSync('assets').filter(f=>f.endsWith('.mjs')||f==='reading-time.js'))fs.copyFileSync('assets/'+f,join(src,'assets',f))
   fs.mkdirSync(join(site,'assets'))
   fs.copyFileSync('assets/decrypt.mjs',join(site,'assets/decrypt.mjs'))
   fs.writeFileSync(join(site,'protected-index.json'),'[]')
@@ -25,19 +28,82 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   const backup=join(base,'private-backups')
   fs.mkdirSync(join(backup,'converted'),{recursive:true})
   fs.mkdirSync(join(backup,'secret-images'))
-  fs.writeFileSync(join(backup,'visibility.json'),JSON.stringify({protected:[12],private:[13]}))
-  for(const i of [12,13]){
+  fs.writeFileSync(join(backup,'visibility.json'),JSON.stringify({protected:[12,14],private:[13,15]}))
+  for(const i of [12,13,14,15]){
    fs.writeFileSync(join(backup,'converted',i+'.json'),JSON.stringify({title:'잠긴 글 '+i,date:'2026-02-20',body:secret+' ![사진](./media/p'+i+'-01.webp)',images:1}))
-   fs.writeFileSync(join(backup,'secret-images','p'+i+'-01.webp'),'fixture pixels')
+   fs.writeFileSync(join(backup,'secret-images','p'+i+'-01.webp'),Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA','base64'))
   }
   process.chdir(src)
   const send=desk(()=>{},remote)
   const rows=await send({action:'list'})
-  assert.equal(rows.items.length,3)
+  assert.equal(rows.items.length,5)
+  assert.equal(rows.items.find(p=>p.key==='p02').rev,0)
   const original=await send({action:'open',key:'p01'})
   const pass=crypto.randomUUID(),next=crypto.randomUUID()
   const publish=(key,pass,rev)=>send({action:'publish',key,pass,confirm:pass,rev})
   const save=input=>send({action:'save',input})
+  await t.test('Bulk migration requires explicit unpublished originals and matches saved revisions',async()=>{
+   const original=await send({action:'open',key:'p02'})
+   const entry={...original,tag:'',summary:'',body:original.body+'\n\n수정한 글'}
+   const batch=input=>send({action:'publishBatch',input})
+   const a={key:'p02',pass,confirm:pass,rev:0},b={key:'s02',pass:next,confirm:next,rev:0}
+   const before=head()
+   await assert.rejects(batch([]),/미발행/)
+   await assert.rejects(batch([a,a]),/미발행/)
+   await assert.rejects(batch([a,{...b,key:'a-csed232-lecture-8'}]),/미발행/)
+   await assert.rejects(batch([a,{...b,confirm:pass}]),/비밀번호/)
+   const saved=await save(entry)
+   await assert.rejects(batch([a,b]),/바뀌었습니다/)
+   const revisions=await send({action:'history',key:a.key})
+   assert.deepEqual(revisions.items.map(r=>r.rev),[0])
+   const prior=await send({action:'revision',key:a.key,rev:0})
+   assert.deepEqual(prior.images,original.images)
+   assert.equal(prior.body,original.body)
+   assert.equal((await send({action:'open',key:a.key})).body,entry.body)
+   assert.equal(head(),before)
+   const submitting=batch([{...a,rev:saved.rev},b])
+   await assert.rejects(save({...entry,rev:saved.rev}),/다른 창/)
+   const result=await submitting
+   assert.deepEqual(result.items.map(p=>p.rev),[2,1])
+   assert.equal(git('--git-dir',remote,'rev-parse','master^').toString().trim(),before)
+   assert.deepEqual(git('--git-dir',remote,'diff','--name-only',before,'master').toString().trim().split('\n'),
+    ['protected-index.json','sealed/p02.bin','sealed/s02.bin'])
+   assert.equal((await decrypt(a.key,get('sealed/p02.bin'),pass))[0].body,entry.body)
+   const privatePost=(await decrypt(b.key,get('sealed/s02.bin'),next))[0]
+   assert.equal(privatePost.title,'잠긴 글 15')
+   assert.deepEqual(Object.keys(privatePost.images),['./media/p15-01.webp'])
+   await assert.rejects(decrypt(b.key,get('sealed/s02.bin'),pass))
+   await assert.rejects(batch([b]),/미발행/)
+   // Simulate a lost response after the server committed, before the Mac
+   // recorded the final state. Matching content can be acknowledged in place.
+   const after=head(),path='.private/studio/drafts/s02.json'
+   const {version}=JSON.parse(fs.readFileSync(path))
+   fs.unlinkSync(path)
+   await assert.rejects(batch([b]),/다른 버전/)
+   fs.writeFileSync('.private/studio/s02.pending.json',JSON.stringify({name:'sealed/s02.bin',expected:null,version}))
+   await assert.rejects(batch([{...b,pass,confirm:pass}]),/개별 확인/)
+   await batch([b])
+   assert.equal(head(),after)
+   assert.equal((await send({action:'open',key:b.key})).live,true)
+  })
+  await t.test('Local autosaves retain bounded revisions and reject missing or remote photos',async()=>{
+   const before=head(),draft=await send({action:'new'})
+   const edited={...draft,secret:true,title:'원고',body:''}
+   for(let i=0;i<9;i++){
+    edited.body='본문 '+i
+    edited.rev=(await save(edited)).rev
+   }
+   const {key}=edited
+   const {items}=await send({action:'history',key})
+   assert.deepEqual(items.map(r=>r.rev),[8,7,6,5,4,1])
+   assert.equal((await send({action:'revision',key,rev:8})).body,'본문 7')
+   await assert.rejects(send({action:'revision',key,rev:'../profile'}),/저장 기록/)
+   for(const body of ['![원격][img]\n\n[img]: https://example.invalid/photo.png','![없음](./media/p999-01.webp)']){
+    edited.rev=(await save({...edited,body})).rev
+    await assert.rejects(publish(key,pass,edited.rev),/사진/)
+   }
+   assert.equal(head(),before)
+  })
   await assert.rejects(save({...original,secret:false}),/공개 범위/)
   await assert.rejects(send({action:'publish',key:'p01',pass,confirm:next}),/비밀번호/)
   const first=await publish('p01',pass)
@@ -59,6 +125,9 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   await assert.rejects(save(edited),/다른 창/)
   await publish(a.key,undefined,draft.rev)
   assert.ok(get('first-public-post.html').includes('katex'))
+  assert.ok(get('sitemap.xml').includes('first-public-post.html'))
+  assert.ok(get('search.js').includes('2+2=4'))
+  assert.ok(!get('search.js').includes(secret))
   for(const f of ['notes.html','catalog.js','index.html']){
    const page=get(f).toString()
    assert.ok(page.includes('테스트 수식')&&!page.includes(secret)&&!page.includes('잠긴 글 12'))
@@ -79,7 +148,7 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   const b=await send({action:'new'})
   const hidden=await save({...b,secret:true,title:'비밀 초안',body:'테스트'})
   await publish(b.key,next,hidden.rev)
-  assert.deepEqual(JSON.parse(get('protected-index.json')).sort(),[b.key,'p01','s01'].sort())
+  assert.deepEqual(JSON.parse(get('protected-index.json')).sort(),[b.key,'p01','p02','s01','s02'].sort())
   assert.equal(get('keep.txt').toString(),'other')
   const file='.private/studio/drafts/p01.json'
   const state=JSON.parse(fs.readFileSync(file));state.version='0'.repeat(40)

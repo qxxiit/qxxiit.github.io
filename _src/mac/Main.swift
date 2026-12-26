@@ -1,5 +1,6 @@
 import Cocoa
 import WebKit
+import UniformTypeIdentifiers
 
 final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler, WKUIDelegate {
     private var window: NSWindow!
@@ -9,6 +10,7 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private let writer = DispatchQueue(label: "editor.requests",qos:.userInitiated)
     private var closing = false
     private var mayQuit = false
+    private var exporting = false
     private var page: URL!
     private func stop(_ reason: String) {
         let alert = NSAlert()
@@ -75,6 +77,32 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             } else {self.window.title = "Qxxiit Editor"}
         }
     }
+    private func saveMarkdown(_ cmd:[String:Any], id:Int){
+        guard !exporting, let markdown = cmd["md"] as? String else {
+            deliver(["id":id,"ok":false,"error":"이미 저장 창을 열었습니다."]);return
+        }
+        exporting = true
+        let panel = NSSavePanel()
+        panel.title = "Markdown 내보내기"
+        panel.nameFieldStringValue = "qxxiit.md"
+        panel.allowedContentTypes = [UTType(filenameExtension:"md") ?? .plainText]
+        panel.canCreateDirectories = true
+        panel.message = (cmd["secret"] as? Bool == true)
+            ? "잠긴 원고의 제목, 본문, 이미지를 비밀번호 없이 저장합니다. 나만 볼 수 있는 폴더를 선택하세요."
+            : "제목과 본문을 Markdown 파일로 저장합니다. 첨부한 이미지가 포함됩니다."
+        panel.beginSheetModal(for:window) { result in
+            self.exporting = false
+            guard result == .OK, let url = panel.url else {
+                self.deliver(["id":id,"ok":true,"value":false]);return
+            }
+            do {
+                try Data(markdown.utf8).write(to:url,options:.atomic)
+                self.deliver(["id":id,"ok":true,"value":true])
+            } catch {
+                self.deliver(["id":id,"ok":false,"error":"저장하지 못했어요. 저장 위치와 여유 공간을 확인하세요."])
+            }
+        }
+    }
     func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage){
         guard message.frameInfo.isMainFrame, web.url?.standardizedFileURL.path == page.standardizedFileURL.path,
             let cmd = message.body as? [String:Any],let action = cmd["action"] as? String else {return}
@@ -94,6 +122,7 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             mayQuit = true; NSApp.reply(toApplicationShouldTerminate:true);return
         }
         if action == "device" {NSWorkspace.shared.open(URL(string:"https://github.com/login/device")!);return}
+        if action == "exportMarkdown", let id = cmd["id"] as? Int {saveMarkdown(cmd,id:id);return}
         if action == "view" || action == "copy" {
             guard let raw = cmd["url"] as? String,let url = URL(string:raw),url.scheme=="https",
                   url.host=="qxxiit.github.io",url.user==nil,url.password==nil else {return}
@@ -164,11 +193,21 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     }
     func windowShouldClose(_ sender:NSWindow)->Bool {NSApp.terminate(nil);return false}
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
+        if exporting {return .terminateCancel}
         if mayQuit || web == nil {return .terminateNow}
         if !closing {
             closing = true
             web.evaluateJavaScript("window.finishEditing()") { _,error in
-                if error != nil {self.mayQuit = true;sender.reply(toApplicationShouldTerminate:true)}
+                if error != nil {
+                    let alert = NSAlert()
+                    alert.messageText = "원고 저장을 확인하지 못했어요."
+                    alert.informativeText = "저장하지 않고 종료하면 마지막 변경이 사라질 수 있어요."
+                    alert.addButton(withTitle:"계속 편집")
+                    alert.addButton(withTitle:"저장하지 않고 종료")
+                    self.mayQuit = alert.runModal() == .alertSecondButtonReturn
+                    self.closing = false
+                    sender.reply(toApplicationShouldTerminate:self.mayQuit)
+                }
             }
         }
         return .terminateLater

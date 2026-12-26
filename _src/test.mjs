@@ -62,7 +62,7 @@ test('Save, reopen, publish, edit privately and clean build in isolation',()=>{
  }finally{process.chdir(cwd);fs.rmSync(dir,{recursive:true,force:true})}
 })
 function demo(kind){
- const nodes={input:{value:kind==='DenoiseDemo'?-.693:1},strong:{},i:{},output:{},svg:{},p:{},button:[{},{},{}],span:[{},{}]}
+ const nodes={input:{value:kind==='DenoiseDemo'?-.693:1},strong:{},i:{},output:{},svg:{},p:{},button:Array.from({length:5},()=>({setAttribute(){},removeAttribute(){}})),span:[{},{}],'.posterior div':{style:{}},'.labReplay':{}}
  nodes.i.style={}
  hydrate({querySelectorAll:s=>s==='.lab'?[{dataset:{kind,gamma:'1'},querySelector:s=>nodes[s],querySelectorAll:s=>nodes[s]}]:[]})
  return nodes
@@ -75,7 +75,10 @@ test('Dice decisions and discount boundary',()=>{
 })
 test('Denoising mean',()=>{
  const d=demo('DenoiseDemo');d.button[1].onclick();assert.match(d.output.textContent,/-0.600/)
+ assert.equal(d['.labReplay'].hidden,false)
  d.input.value=0;d.input.oninput();assert.match(d.output.textContent,/ 0.000/)
+ assert.equal(d['.posterior div'].style.width,'50%')
+ d.button[4].onclick();assert.equal(d.i.hidden,true);assert.equal(d.output.textContent,'')
 })
 test('Offline editor, save a Korean draft, reopen and check preview',async()=>{
  const nodes=new Map()

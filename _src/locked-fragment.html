@@ -5,6 +5,7 @@
  <div id="fields" hidden>
   <label>글 선택<select id="which"></select></label>
   <label>비밀번호<input type="password" id="password" required autocomplete="off" spellcheck="false" maxlength="256"></label>
+  <label id="together" hidden><input type="checkbox" id="sameKey"> 같은 비밀번호의 비공개글 모아보기</label>
   <button id="open" class="primary" type="submit">글 열기</button>
   <output id="lockMessage" aria-live="polite"></output>
   <p>비밀번호는 이 기기에서만 사용합니다. 페이지를 떠나면 다시 잠깁니다.</p>
@@ -15,7 +16,7 @@
  <div class="flex"><h2>Locked</h2><button id="relock">다시 잠그기</button></div>
  <section id="listArea" hidden>
   <div class="flex filters" style="margin-top:22px"><input type="search" id="filterSecret" placeholder="제목, 날짜, 본문 검색" aria-label="잠긴 글 검색"><output id="privateCount"></output></div>
-  <div id="lockList"></div>
+  <p id="listMessage" role="status"></p><div id="lockList"></div>
  </section>
  <article id="secretArticle" hidden>
   <button id="returnList">← 목록</button>

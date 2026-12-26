@@ -20,6 +20,7 @@ const startup=`
 const images=${JSON.stringify(images)}
 const pages=${JSON.stringify(pages)}
 ${read('catalog.js')}
+${read('search.js')}
 function mountEditor(){${editor}}
 function mountSite(){${main}}
 function route(){
