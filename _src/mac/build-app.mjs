@@ -1,0 +1,58 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {execFileSync} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
+process.chdir(fileURLToPath(new URL('..',import.meta.url)))
+const app='QxxiitEditor.app'
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'qxxiit-compile-'))
+const root=path.join(dir,app,'Contents')
+const bin=path.join(root,'MacOS'),resources=path.join(root,'Resources')
+const ui=path.join(resources,'ui'),engine=path.join(resources,'engine')
+const read=f=>fs.readFileSync(f,'utf8')
+const run=(file,...args)=>execFileSync(file,args,{stdio:'inherit'})
+const copy=(file,to)=>fs.cpSync(file,to,{recursive:true})
+const machine=process.arch==='arm64'?'arm64':'x86_64'
+const swift=['-swift-version','5','-module-cache-path',path.join(os.tmpdir(),'qx-swift-mod-cache'),'-target',machine+'-apple-macosx14.0']
+try{
+ for(const f of [bin,ui,path.join(engine,'mac')])fs.mkdirSync(f,{recursive:true})
+ run('/usr/bin/swiftc',...swift,'mac/Main.swift','-o',path.join(bin,'QxxiitEditor'))
+ const icon=path.join(dir,'Qxxiit.iconset')
+ fs.mkdirSync(icon)
+ run('/usr/bin/swiftc',...swift,'mac/Icon.swift','-o',path.join(dir,'icon'))
+ run(path.join(dir,'icon'),icon)
+ const tag=(id,data)=>{
+  const header=Buffer.alloc(8);header.write(id,'ascii');header.writeUInt32BE(data.length+8,4)
+  return Buffer.concat([header,data])
+ }
+ const sizes={icp4:'16x16',icp5:'32x32',icp6:'32x32@2x',ic07:'128x128',ic08:'256x256',ic09:'512x512',ic10:'512x512@2x',ic11:'16x16@2x',ic12:'32x32@2x',ic13:'128x128@2x',ic14:'256x256@2x'}
+ const icons=Object.entries(sizes).map(([id,size])=>tag(id,fs.readFileSync(path.join(icon,'icon_'+size+'.png'))))
+ fs.writeFileSync(path.join(resources,'Qxxiit.icns'),tag('icns',Buffer.concat(icons)))
+ for(const file of ['mac/index.html','mac/studio.css','assets/main.css','assets/mark.svg','vendor'])copy(file,path.join(ui,path.basename(file)))
+ for(const file of ['mac/engine.mjs','mac/publisher.mjs','assets','vendor','build.mjs','archive.mjs','render.mjs','access-store.mjs','locked-fragment.html','package.json'])copy(file,path.join(engine,file))
+ const script=[
+ '"use strict";(()=>{',
+ 'const Marked=(()=>{'+read('vendor/marked.mjs').split('export{')[0]+';return D})();',
+ 'const katex=(()=>{'+read('vendor/katex.mjs').split('export default')[0]+';return Xt.exports})();',
+ ...['render.mjs','assets/labs.js','mac/studio.js'].map(f=>read(f).replace(/^import .*$/gm,'').replace(/^export /gm,'')),
+ '})();'].join('\n')
+ fs.writeFileSync(path.join(ui,'bundle.js'),script)
+ run(process.execPath,'--check',path.join(ui,'bundle.js'))
+ const esc=v=>v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+ const info={CFBundleExecutable:'QxxiitEditor',CFBundleName:'Qxxiit Editor',CFBundleDisplayName:'Qxxiit Editor',CFBundleIdentifier:'io.github.qxxiit.editor',CFBundleVersion:'1',CFBundleShortVersionString:'1.0',CFBundlePackageType:'APPL',CFBundleIconFile:'Qxxiit.icns',LSMinimumSystemVersion:'14.0',NSPrincipalClass:'NSApplication',WorkspacePath:process.cwd()}
+ fs.writeFileSync(path.join(root,'Info.plist'),'<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>'+Object.entries(info).map(([k,v])=>'<key>'+k+'</key><string>'+esc(v)+'</string>').join('')+'<key>NSHighResolutionCapable</key><true/></dict></plist>')
+ run('/usr/bin/codesign','--force','--sign','-','--timestamp=none',path.dirname(root))
+ run('/usr/bin/codesign','--verify','--strict',path.dirname(root))
+ if(fs.existsSync(app)){
+  if(!read(app+'/Contents/Info.plist').includes('io.github.qxxiit.editor'))throw Error('Unrelated app exists')
+  fs.renameSync(app,path.join(dir,'previous.app'))
+ }
+ try{fs.renameSync(path.dirname(root),app)}catch(error){
+  if(fs.existsSync(path.join(dir,'previous.app')))fs.renameSync(path.join(dir,'previous.app'),app)
+  throw error
+ }
+ const attrs=execFileSync('/usr/bin/xattr',[app],{encoding:'utf8'}).split('\n')
+ if(attrs.includes('com.apple.FinderInfo'))run('/usr/bin/xattr','-d','com.apple.FinderInfo',app)
+ run('/usr/bin/codesign','--verify','--strict',app)
+ console.log('Built '+app)
+}finally{fs.rmSync(dir,{recursive:true,force:true})}

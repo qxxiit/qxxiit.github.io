@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src file:; img-src data: file:; style-src 'unsafe-inline' file:; font-src file:; base-uri 'none'; form-action 'none'">
+<title>Qxxiit Editor</title>
+<link rel="stylesheet" href="vendor/katex.min.css">
+<link rel="stylesheet" href="main.css">
+<link rel="stylesheet" href="studio.css">
+</head><body>
+<div id="shell">
+ <section id="rail">
+  <div class="brand"><img src="mark.svg" width="25" height="25" alt="">qxxiit <span>Editor</span><button id="new" title="새 글  ⌘N" aria-label="새 글">＋</button></div>
+  <input id="search" type="search" placeholder="글 검색" aria-label="글 제목 검색">
+  <div class="switch" id="filter"><button data-tab="all" class="chosen">전체</button><button data-tab="secret">잠긴 글</button><button data-tab="draft">초안</button></div>
+  <div id="counts"></div><div id="items"></div>
+  <button id="account"><i></i><span id="authLabel">GitHub 연결</span><span class="chevron">›</span></button>
+ </section>
+ <section id="desk">
+  <div id="top"><button id="toggle" aria-label="사이드바" title="사이드바 접기">
+  <svg width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="16" height="14" rx="3"/><path d="M6 1v14"/></svg></button>
+  <span id="saveState" role="status">원고를 가져오는 중…</span>
+  <div class="switch" id="modes"><button data-mode="edit">편집</button><button data-mode="split" class="chosen">나란히</button><button data-mode="preview">미리보기</button></div>
+  <span class="grow"></span><button id="copy" hidden>링크 복사</button><button id="view" hidden>글 열기 ↗</button>
+  <button class="accent" id="publish" disabled>발행</button></div>
+  <div id="editor" hidden>
+   <div id="paper">
+    <input id="title" aria-label="글 제목" placeholder="제목을 입력하세요" spellcheck="false">
+    <div class="metadata">
+     <select id="visibility" aria-label="공개 범위"><option value="public">공개</option><option value="locked">🔒 비밀번호</option></select>
+     <input id="date" type="date" aria-label="작성일">
+     <input id="tag" placeholder="분류" aria-label="분류">
+     <input id="subject" placeholder="주제" aria-label="주제">
+     <button id="details">세부 정보 ⌄</button>
+    </div>
+    <div id="settings" hidden>
+     <label>글 주소 <input id="slug" spellcheck="false" placeholder="my-first-note"></label>
+     <label>요약 <input id="summary" placeholder="글 목록에 표시할 한 줄 소개"></label>
+    </div>
+   </div>
+   <div id="format"><button data-tool="h" title="소제목">H₂</button><button data-tool="b" title="강조 ⌘B"><b>B</b></button><button data-tool="i" title="기울임"><em>I</em></button>
+    <span></span><button data-tool="quote" title="인용문">“ ”</button><button data-tool="list">• 목록</button><button data-tool="code" title="코드 블록">&lt;/&gt;</button><button data-tool="math" title="수식">∑</button><button data-tool="link">링크</button><button id="photo">＋ 이미지</button><input id="pick" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,image/avif" hidden>
+    <span class="grow"></span><small>Markdown</small>
+   </div>
+   <div id="panes" data-mode="split">
+    <textarea id="body" placeholder="여기서부터 쓰세요." spellcheck="false" autocorrect="off" autocapitalize="off" aria-label="Markdown 본문"></textarea>
+    <article class="prose" id="preview"></article>
+   </div>
+   <div id="bottom"><span id="scope"></span><span class="grow"></span><span id="length"></span></div>
+  </div>
+  <div id="welcome" hidden><img src="mark.svg" width="34" alt=""><h1>어떤 글을 쓸까요?</h1><p>원고를 골라 편집하고 qxxiit.github.io에 발행하세요.</p><div class="welcomeActions"><button id="fromBackup">잠긴 글 보기</button><button id="start">＋ 새 글</button><button id="startConnect" class="accent">GitHub 연결</button></div></div>
+ </section>
+</div>
+<dialog id="login">
+ <div class="eyebrow">GITHUB</div><h2 id="loginTitle">블로그 연결</h2>
+ <p id="authText"></p><div class="repo">qxxiit / qxxiit.github.io</div>
+ <div id="methods"><button class="accent" id="github">GitHub 로그인</button>
+ <div id="more"><button id="keychain">기존 Mac Git 연결</button><button id="ssh">SSH 연결</button></div></div>
+ <p id="loginState" role="status"></p><button id="device" hidden></button>
+ <div class="end"><button id="disconnect" hidden>연결 해제</button><span class="grow"></span><button id="back">닫기</button></div>
+</dialog>
+<dialog id="confirm">
+ <form id="publishForm" autocomplete="off">
+ <div class="eyebrow" id="access"></div><h2 id="confirmTitle"></h2><p id="reason"></p>
+ <div id="setPassword">
+  <label>이 글의 비밀번호<input id="first" type="password" autocomplete="new-password" maxlength="256" placeholder="길고 추측하기 어려운 비밀번호"></label>
+  <label>비밀번호 확인<input id="second" type="password" autocomplete="new-password" maxlength="256" placeholder="한 번 더 입력하세요"></label>
+ </div>
+ <p id="result" role="status"></p>
+ <div class="end"><button type="button" id="cancel">취소</button><button id="send" class="accent" type="submit">발행하기</button></div>
+ </form>
+</dialog>
+<div id="toast" role="status" hidden></div>
+<script src="bundle.js"></script>
+</body></html>
