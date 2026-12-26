@@ -12,6 +12,7 @@
   <input id="search" type="search" placeholder="글 검색" aria-label="글 제목 검색">
   <div class="switch" id="filter"><button data-tab="all" class="chosen">전체</button><button data-tab="secret">잠긴 글</button><button data-tab="draft">초안</button></div>
   <div id="counts"></div><div id="items"></div>
+  <button id="layoutButton">홈 · CV 편집 <span class="chevron">›</span></button>
   <button id="account"><i></i><span id="authLabel">GitHub 연결</span><span class="chevron">›</span></button>
  </section>
  <section id="desk">
@@ -49,6 +50,7 @@
   <div id="welcome" hidden><img src="mark.svg" width="34" alt=""><h1>어떤 글을 쓸까요?</h1><p>원고를 골라 편집하고 qxxiit.github.io에 발행하세요.</p><div class="welcomeActions"><button id="fromBackup">잠긴 글 보기</button><button id="start">＋ 새 글</button><button id="startConnect" class="accent">GitHub 연결</button></div></div>
  </section>
 </div>
+<!--LAYOUT-->
 <dialog id="login">
  <div class="eyebrow">GITHUB</div><h2 id="loginTitle">블로그 연결</h2>
  <p id="authText"></p><div class="repo">qxxiit / qxxiit.github.io</div>

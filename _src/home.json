@@ -1,0 +1,9 @@
+{
+  "motto": "Let’s make it a wonderful day!",
+  "bio": "컴퓨터과학을 공부하고, 피아노를 치고, 그림을 그립니다.",
+  "cover": 0,
+  "limit": 6,
+  "pin": "",
+  "activity": true,
+  "cv": "## Education\n\n**POSTECH · 포항공과대학교**  \n컴퓨터공학과 학부 · 2025–현재\n\n## Selected projects\n\n**[Rhythm Chart Diffusion](https://github.com/qxxiit/rhythm-chart-diffusion)** · UGRP 2026  \n오디오에서 리듬 게임의 4키 채보를 생성하는 discrete diffusion 모델을 연구합니다. 음악의 리듬과 멜로디가 손으로 연주하는 패턴에 어떻게 반영되는지에 관심이 있습니다.\n\n**[Where Diffusion Generalizes?](https://qxxiit.github.io/where-diffusion-generalizes/)** · CSED490M  \n학습 데이터의 크기에 따라 확산 모델의 일반화가 어떻게 달라지는지 살펴보고, 생성 과정에서 샘플이 특정 학습점에 가까워지는 시점을 실험했습니다.\n\n## Interactive notes\n\n[Value Iteration](./dice-game.html)에서 할인율에 따라 선택이 달라지는 과정을, [Denoising](./denoising.html)에서 사후확률과 예측값의 관계를 직접 실험할 수 있습니다.\n\n## Beyond computing\n\n[피아노 커버](https://www.youtube.com/@qxxiit)와 [일러스트](https://www.instagram.com/qxxiit1/)를 기록합니다."
+}
