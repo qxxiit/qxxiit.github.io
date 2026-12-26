@@ -36,7 +36,7 @@ function showList(){
 function show(p){
  q('#listArea').hidden=true;read.hidden=false;q('#returnList').hidden=records.length===1
  q('#lockedTitle').textContent=p.title
- q('#lockedMeta').textContent=[p.subject,p.date].filter(Boolean).join(' · ')
+ q('#lockedMeta').textContent=[p.subject,p.date,window.qxxiitReadingTime?'약 '+window.qxxiitReadingTime(p.body)+'분':''].filter(Boolean).join(' · ')
  const box=q('#lockedBody')
  box.innerHTML=render(p.body,true).html
  for(const image of box.querySelectorAll('img[data-private]')){

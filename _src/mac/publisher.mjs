@@ -4,6 +4,7 @@ import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {execFileSync,spawn} from 'node:child_process'
 import {createHash} from 'node:crypto'
+import {normalizeHome} from '../home.mjs'
 import {build,slugOk} from '../build.mjs'
 import {encrypt,decrypt} from '../assets/decrypt.mjs'
 
@@ -104,28 +105,48 @@ const idPattern=/^(owner|[ps]\d\d|n[a-f0-9]{24})$/
 function checkVersion(repo,key,expected){
  if((repo.entries.get(key)||null)!==(expected||null))stop('다른 버전이 GitHub에 있어요. 원격 글을 덮어쓰지 않았습니다. 초안은 이 Mac에 남아 있습니다.')
 }
-function publicFiles(repo,p,key){
+function publicFiles(repo,p,key,layout){
  const out=path.join(repo.tmp,'builder')
  fs.mkdirSync(path.join(out,'posts'),{recursive:true})
  for(const f of ['assets','vendor','locked-fragment.html','render.mjs'])fs.cpSync(path.join(source,f),path.join(out,f),{recursive:true})
- for(const file of ['build.mjs','archive.mjs','render.mjs']){
+ for(const file of ['build.mjs','archive.mjs','render.mjs','home.mjs']){
   if(repo.entries.get('_src/'+file)!==oid(fs.readFileSync(path.join(source,file))))stop('블로그 생성기가 변경됐습니다. 최신 편집 앱을 사용해 주세요.')
  }
  for(const f of repo.entries.keys()){
   const m=f.match(/^_src\/posts\/([a-z0-9-]+)\.md$/)
   if(m&&slugOk(m[1]))fs.writeFileSync(path.join(out,'posts',m[1]+'.md'),repo.read(f))
  }
- const {body,...meta}=p
- const raw=Buffer.from('---\n'+JSON.stringify(meta)+'\n---\n'+body)
- fs.writeFileSync(path.join(out,'posts',key+'.md'),raw)
+ const files=new Map()
+ const home=layout?Buffer.from(JSON.stringify(normalizeHome(layout),null,2)+'\n'):repo.read('_src/home.json')
+ fs.writeFileSync(path.join(out,'home.json'),home)
+ let targets
+ if(layout){
+  if(layout.pin&&!repo.entries.has('_src/posts/'+layout.pin+'.md'))stop('고정할 글을 먼저 공개 발행해 주세요.')
+  files.set('_src/home.json',home)
+  targets=['index.html','cv.html','about.html']
+ }else{
+  const {body,...meta}=p
+  const raw=Buffer.from('---\n'+JSON.stringify(meta)+'\n---\n'+body)
+  fs.writeFileSync(path.join(out,'posts',key+'.md'),raw)
+  files.set('_src/posts/'+key+'.md',raw)
+  targets=[key+'.html','index.html','notes.html','catalog.js','research.html','studio.html','playground.html','about.html','feed.xml']
+ }
  const cwd=process.cwd()
  try{process.chdir(out);build(false)}finally{process.chdir(cwd)}
- const files=new Map([['_src/posts/'+key+'.md',raw]])
- for(const name of [key+'.html','index.html','notes.html','catalog.js','research.html','studio.html','playground.html']){
+ for(const name of targets){
   const bytes=fs.readFileSync(path.join(out,'dist',name))
   if(oid(bytes)!==repo.entries.get(name))files.set(name,bytes)
  }
  return files
+}
+export function publishHome(config,expected,kind,fixture){
+ const repo=checkout(kind,fixture)
+ try{
+  checkVersion(repo,'_src/home.json',expected)
+  const files=publicFiles(repo,null,null,config)
+  const sha=repo.commit(files,'Update homepage and CV')
+  return {version:oid(files.get('_src/home.json')),sha}
+ }finally{repo.close()}
 }
 export async function publish({key,post,secret,expected,kind,pass,confirm,slug},notice=()=>{},fixture){
  const {title,date,body,tag,subject,summary,created}=post

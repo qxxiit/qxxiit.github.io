@@ -1,0 +1,22 @@
+<dialog id="layout">
+ <div class="flex"><h2>홈 · CV 편집</h2><button id="layoutClose">닫기</button></div>
+ <div class="layoutGrid">
+  <fieldset id="layoutInputs">
+   <label>첫 문장<input id="motto" maxlength="80"></label>
+   <label>소개<input id="bio" maxlength="200"></label>
+   <div class="layoutPair">
+    <label>대표 그림<select id="cover"></select></label>
+    <label>최근 글 수<input id="limit" type="number" min="3" max="12"></label>
+   </div>
+   <label>고정할 공개 글<select id="pin"></select></label>
+   <label class="checkLine"><input type="checkbox" id="activity">홈에 발행 기록 표시</label>
+   <label>CV · Markdown<textarea id="cv" spellcheck="false" maxlength="20000"></textarea></label>
+  </fieldset>
+  <section id="layoutPreview">
+   <div class="mockHero"><div><i id="previewMotto"></i><h2>qxxiit<span>.</span></h2><p id="previewBio"></p></div><img id="portrait" alt="대표 그림"></div>
+   <small id="previewOrder"></small><p id="previewPin"></p>
+   <div class="eyebrow">CURRICULUM VITAE</div><article class="prose" id="previewCV"></article>
+  </section>
+ </div>
+ <div class="end"><output id="layoutStatus" aria-live="polite"></output><button id="layoutSave">Mac에 저장</button><button class="accent" id="layoutPublish">변경 사항 발행</button></div>
+</dialog>

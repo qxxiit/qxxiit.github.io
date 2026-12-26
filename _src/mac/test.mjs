@@ -15,7 +15,7 @@ test('Full publishing cycle against isolated Git with no network or account',asy
  const secret='fixture-'+crypto.randomUUID()
  try{
   fs.mkdirSync(join(src,'posts'),{recursive:true})
-  for(const f of ['build.mjs','archive.mjs','render.mjs','posts/csed232-lecture-8.md'])fs.copyFileSync(f,join(src,f))
+  for(const f of ['build.mjs','archive.mjs','render.mjs','home.mjs','home.json','posts/csed232-lecture-8.md'])fs.copyFileSync(f,join(src,f))
   fs.mkdirSync(join(site,'assets'))
   fs.copyFileSync('assets/decrypt.mjs',join(site,'assets/decrypt.mjs'))
   fs.writeFileSync(join(site,'protected-index.json'),'[]')
@@ -63,6 +63,19 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    const page=get(f).toString()
    assert.ok(page.includes('테스트 수식')&&!page.includes(secret)&&!page.includes('잠긴 글 12'))
   }
+  const home=await send({action:'home'})
+  assert.equal(home.pins.some(p=>p.title===original.title),false)
+  const prefs={...home.config,motto:'Hello from home',pin:edited.slug,cv:'## Education\n\nUpdated CV'}
+  const saved=await send({action:'saveHome',input:prefs,rev:home.rev})
+  await assert.rejects(send({action:'publishHome',input:prefs,rev:home.rev}),/다른 창/)
+  await send({action:'publishHome',input:prefs,rev:saved.rev})
+  assert.ok(get('index.html').includes('Hello from home'))
+  assert.ok(get('cv.html').includes('Updated CV'))
+  assert.ok(get('feed.xml').includes(edited.title))
+  assert.ok(!get('feed.xml').includes(secret))
+  assert.ok(!get('index.html').includes(secret))
+  await publish('a-csed232-lecture-8',undefined,0)
+  assert.ok(get('index.html').includes('Hello from home'))
   const b=await send({action:'new'})
   const hidden=await save({...b,secret:true,title:'비밀 초안',body:'테스트'})
   await publish(b.key,next,hidden.rev)

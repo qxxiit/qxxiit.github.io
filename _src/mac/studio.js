@@ -69,7 +69,7 @@ function scope(){
 }
 function preview(){
  const text=el('body').value
- el('length').textContent=text.length.toLocaleString()+'자'
+ el('length').textContent=text.replace(/data:image\/[^)]+/g,'').length.toLocaleString()+'자 · 약 '+readingTime(text)+'분'
  const box=el('preview')
  try{
   box.innerHTML=render(text,true).html
@@ -158,7 +158,8 @@ async function connect(kind){
   const res=await api('connect',{kind})
   auth.connected=res.connected
   connection();el('login').close();toast('GitHub에 연결했습니다.')
-  if(afterLogin)confirmPublication()
+  if(afterLogin==='layout')layoutStatus('GitHub 연결을 마쳤어요. 변경 사항 발행을 선택하세요.')
+  else if(afterLogin)confirmPublication()
  }catch(error){
   el('loginState').textContent=error.message;el('methods').hidden=false
  }finally{loginBusy=false;el('back').disabled=false;el('device').hidden=true;el('device').textContent=''}
@@ -256,6 +257,7 @@ el('body').onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();addIm
 el('body').ondragover=e=>e.preventDefault()
 el('body').ondrop=e=>{e.preventDefault();addImages([...e.dataTransfer.files]).catch(report)}
 document.onkeydown=e=>{
+ if(el('layout').open){if(e.metaKey&&e.key.toLowerCase()==='s'){e.preventDefault();saveLayout()}return}
  if(!e.metaKey||el('login').open||el('confirm').open)return
  const key=e.key.toLowerCase()
  if(key==='n'){e.preventDefault();switchTo(null)}
@@ -264,7 +266,7 @@ document.onkeydown=e=>{
  if(e.key==='Enter'){e.preventDefault();beginPublish()}
 }
 window.finishEditing=()=>{
- if(publishing||loginBusy){post('close',{saved:false});return}
- flush().then(()=>post('close',{saved:true})).catch(()=>post('close',{saved:false}))
+ if(publishing||loginBusy||layoutBusy){post('close',{saved:false});return}
+ flush().then(()=>saveLayout()).then(saved=>post('close',{saved})).catch(()=>post('close',{saved:false}))
 }
 window.startEditor=()=>{el('saveState').textContent='목록 확인 중…';refresh().then(()=>{el('saveState').textContent='이 Mac에 자동 저장';el('welcome').hidden=false}).catch(err=>{el('saveState').textContent='목록 오류';report(err)})}

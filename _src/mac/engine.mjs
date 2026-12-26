@@ -4,7 +4,9 @@ import {createInterface} from 'node:readline'
 import {pathToFileURL} from 'node:url'
 import {published,slugOk} from '../build.mjs'
 import {storeFor} from '../access-store.mjs'
-import {loginInfo,login,oid,publish,stop} from './publisher.mjs'
+import {normalizeHome} from '../home.mjs'
+import {art} from '../archive.mjs'
+import {loginInfo,login,oid,publish,publishHome,stop} from './publisher.mjs'
 
 const base='.private/studio/'
 const docs=base+'drafts/'
@@ -23,6 +25,8 @@ export function desk(send=()=>{},fixture){
  const store=storeFor()
  const basePosts=new Map(published().map(p=>['a-'+p.slug,p]))
  const hidden=new Map(store.list().filter(p=>p.id!=='owner').map(p=>[p.id,p]))
+ const layoutFile=base+'home.json'
+ const homeState=()=>fs.existsSync(layoutFile)?read(layoutFile):{config:normalizeHome(read('home.json')),version:oid(fs.readFileSync('home.json')),rev:0,draft:false}
  const profileInfo=()=>fs.existsSync(profile)?read(profile):{}
  const file=k=>docs+k+'.json'
  const url=p=>p.secret?'https://qxxiit.github.io/locked.html#'+p.key:'https://qxxiit.github.io/'+p.slug+'.html'
@@ -76,6 +80,23 @@ export function desk(send=()=>{},fixture){
  }
  return async function handle({action,key,input,kind,pass,confirm,rev}){
   if(action==='list')return {items:list(),...loginInfo(),connected:profileInfo().kind||null}
+  if(action==='home')return {...homeState(),covers:art.map(a=>a.title),pins:list().filter(p=>!p.secret&&p.live).map(({title,slug})=>({title,slug}))}
+  if(action==='saveHome'||action==='publishHome'){
+   const state=homeState()
+   if(rev!==state.rev)stop('다른 창에서 설정을 바꿨어요. 다시 열어 주세요.')
+   let config
+   try{config=normalizeHome(input)}catch{stop('홈 문구, 소개와 CV 입력란을 확인하세요.')}
+   if(config.pin&&!list().some(p=>!p.secret&&p.live&&p.slug===config.pin))stop('공개 글만 고정할 수 있어요.')
+   const next={...state,config,rev:rev+1,draft:true}
+   if(action==='publishHome'){
+    const connection=profileInfo().kind
+    if(!fixture&&!connection)stop('GitHub 연결이 필요합니다.')
+    const result=publishHome(config,state.version,connection,fixture)
+    next.version=result.version;next.draft=false
+   }
+   write(layoutFile,next)
+   return next
+  }
   if(action==='new'){
    const key='n'+randomBytes(12).toString('hex')
    const post={key,date:date(),title:'',subject:'Notes',summary:'',tag:'Notes',slug:'post-'+key.slice(1,11),secret:false,body:'',updated:Date.now(),draft:true}
