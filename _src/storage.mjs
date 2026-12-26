@@ -1,0 +1,73 @@
+import {exportSite} from './publish.mjs'
+import fs from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {readPost,published,build,slugOk} from './build.mjs'
+const dir='.private/'
+const file=s=>dir+s+'.json'
+function atomic(path,str){
+ fs.writeFileSync(path+'.tmp',str,{mode:0o600})
+ fs.renameSync(path+'.tmp',path)
+}
+function requireSlug(s){if(!slugOk(s))throw Error('영문 소문자와 숫자, 하이픈으로 주소를 입력하세요.')}
+export function content(slug){
+ requireSlug(slug)
+ const pub=fs.existsSync('posts/'+slug+'.md')
+ return {...(fs.existsSync(file(slug))?JSON.parse(fs.readFileSync(file(slug),'utf8')):readPost(slug)),published:pub}
+}
+export function list(){
+ const map=new Map(published().map(p=>[p.slug,{...p,published:true}]))
+ if(fs.existsSync(dir))for(const f of fs.readdirSync(dir).filter(f=>f.endsWith('.json'))){
+ const slug=f.slice(0,-5)
+ map.set(slug,{...content(slug),draft:true})
+ }
+ return [...map.values()].map(({slug,title,tag,draft,published})=>({slug,title,tag,draft,published}))
+}
+export function save(p,publish=false){
+ const {slug,title,tag,date,subject,summary,body}=p
+ requireSlug(slug)
+ if(![title,tag,date,subject,summary,body].every(v=>typeof v==='string'))throw Error('입력값 확인 필요')
+ if(!p.published&&fs.existsSync('posts/'+slug+'.md'))throw Error('이미 발행된 주소입니다.')
+ fs.mkdirSync(dir,{recursive:true,mode:0o700})
+ const meta={title,date,tag,subject,summary}
+ atomic(file(slug),JSON.stringify({...meta,slug,body}))
+ if(!publish)return {draft:true}
+ if(!title.trim()||!body.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('제목, 본문, 날짜를 입력하세요.')
+ const target='posts/'+slug+'.md'
+ const previous=fs.existsSync(target)?fs.readFileSync(target):null
+ atomic(target,'---\n'+JSON.stringify(meta)+'\n---\n'+body)
+ try{build(true)}catch(err){
+ if(previous)atomic(target,previous);else fs.unlinkSync(target)
+ build(true);throw err
+ }
+ fs.unlinkSync(file(slug))
+ return {published:true}
+}
+function git(...args){return execFileSync('git',args,{encoding:'utf8',env:{...process.env,GIT_TERMINAL_PROMPT:'0'},timeout:35000,stdio:['ignore','pipe','pipe']}).trim()}
+export function canPush(){
+ try{
+ const remote=git('remote','get-url','--push','origin')
+ return /^(https:\/\/github\.com\/|git@github\.com:)qxxiit\/qxxiit\.github\.io(?:\.git)?$/.test(remote)&&git('branch','--show-current')==='master'&&git('rev-parse','--show-prefix')==='_src/'&&git('ls-files','--error-unmatch','build.mjs')==='build.mjs'
+ }catch{return false}
+}
+export function push(slug){
+ requireSlug(slug)
+ if(!canPush())throw Error('전용 원격 저장소와 master 브랜치를 확인하세요.')
+ const target='posts/'+slug+'.md'
+ if(!fs.existsSync(target)||fs.existsSync(file(slug)))throw Error('먼저 현재 글을 블로그에 반영하세요.')
+ try{
+ git('fetch','origin','master')
+ const upstream=git('rev-parse','origin/master')
+ const cwd='_src/'
+ if(git('diff','--cached','--name-only'))throw Error()
+ const edited=git('diff','--name-only','HEAD').split('\n').filter(Boolean)
+ if(edited.some(x=>x!==cwd+target)||git('ls-files','--others','--exclude-standard','--','posts').split('\n').filter(Boolean).some(x=>x!==target))throw Error()
+ if(git('status','--porcelain','--',target)){
+ if(git('rev-parse','HEAD')!==upstream)throw Error()
+ const files=exportSite('..')
+ const paths=[target,...files.map(f=>'../'+f)]
+ git('add','--',...paths)
+ git('commit','--only','-m','Publish '+slug,'--',...paths)
+ }else if(git('log','-1','--format=%s')!=='Publish '+slug||git('rev-parse','HEAD^')!==upstream)throw Error()
+ git('push','origin','HEAD:master')
+ }catch{throw Error('Git 전송 실패. 인증, 미전송 변경, 스테이징 또는 원격 기록을 확인하세요. 로컬 글은 저장됐습니다.')}
+}
