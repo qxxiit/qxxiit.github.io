@@ -7,7 +7,7 @@ const postAt=url=>articles.find(p=>p.url===url)
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
 const current=postAt(location.pathname.split('/').pop())
 const todayKR=()=>new Date(Date.now()+32400000).toISOString().slice(0,10)
-const mins=p=>readingTime(p.text||'')
+const mins=p=>p.minutes||readingTime(p.text||'')
 window.qxxiitReadingTime=readingTime
 const shades=['brick','teal','gold','indigo','plum','blue']
 function tint(element,tag){
@@ -15,7 +15,6 @@ function tint(element,tag){
  let n=0;for(const ch of tag)n=(n*31+ch.charCodeAt(0))%997
  element.classList.add('course',shades[n%shades.length])
 }
-const feed=make('link');feed.rel='alternate';feed.type='application/rss+xml';feed.href='feed.xml';feed.title='qxxiit RSS';document.head.append(feed)
 const footer=q('footer.wrap')
 footer?.lastElementChild?.before(go('cv.html','CV'),go('feed.xml','RSS'))
 if(q('#printCV'))q('#printCV').onclick=()=>window.print()
@@ -71,12 +70,23 @@ if(q('.calendar')){
  }
  yearChoice.onchange=paintCalendar;paintCalendar()
 }
+// Only a deliberate bookmark stores a public slug in the browser.
+function savedSlugs(){
+ try{
+  const ids=JSON.parse(localStorage.getItem('qx-saved')||'[]')
+  if(Array.isArray(ids))return new Set(ids.filter(id=>articles.some(p=>p.slug===id)))
+ }catch{}
+ return new Set()
+}
 if(q('#entries')){
  const params=new URLSearchParams(location.search),searchBox=q('.filters input'),course=q('.filters select'),output=q('.filters output')
- let topic=params.get('topic')||'',date=params.get('date')||''
+ const favorites=q('#favorites'),order=q('#order'),list=q('#entries')
+ const rows=all('#entries .row')
+ let topic=params.get('topic')||'',date=params.get('date')||'',onlySaved=params.get('saved')==='1'
  if(date&&!/^\d{4}-\d\d-\d\d$/.test(date))date=''
  searchBox.value=params.get('q')||''
  if([...course.options].some(o=>o.value===params.get('course')))course.value=params.get('course')
+ if(['short','old'].includes(params.get('sort')))order.value=params.get('sort')
  const groups=new Map()
  for(const p of articles)groups.set(p.subject,(groups.get(p.subject)||0)+1)
  if(!groups.has(topic))topic=''
@@ -87,26 +97,109 @@ if(q('#entries')){
   b.onclick=()=>{topic=name;date='';course.value='';filter()};filters.append(b)
  }
  const day=make('button','dayFilter',date+' ×');day.onclick=()=>{date='';filter()};filters.prepend(day)
- const none=make('div','emptyResults','조건에 맞는 글이 없어요. ')
+ const none=make('div','emptyResults'),emptyText=make('span')
  const clear=make('button','','필터 지우기')
- clear.onclick=()=>{topic=date=searchBox.value=course.value='';filter()};none.append(clear);q('#entries').after(none)
- function filter(){
-  const words=searchBox.value.trim().toLowerCase().split(/\s+/)
+ clear.onclick=()=>{topic=date=searchBox.value=course.value='';onlySaved=false;filter()};none.append(emptyText,clear);list.after(none)
+ const identify=a=>postAt(a.getAttribute('href'))||{
+  title:a.querySelector('.rowtitle')?.textContent,tag:a.querySelector('.meta span')?.textContent,
+  slug:a.getAttribute('href').replace(/\.html$/,''),minutes:Infinity
+ }
+ function sortRows(){
+  const sequence=rows.slice()
+  if(order.value==='old')sequence.reverse()
+  if(order.value==='short')sequence.sort((a,b)=>mins(identify(a))-mins(identify(b)))
+  list.append(...sequence)
+ }
+ let sequence=0
+ async function filter(){
+  const seq=++sequence
+  const words=lower(searchBox.value.trim()).split(/\s+/).filter(Boolean)
+  if(words.length&&!window.qxText){output.textContent='검색 중';await getText()}
+  if(seq!==sequence)return
+  const saved=savedSlugs()
+  favorites.setAttribute('aria-pressed',String(onlySaved))
+  favorites.textContent='책갈피'+(saved.size?' '+saved.size:'')
   let count=0
-  for(const a of all('#entries .row')){
-   const p=postAt(a.getAttribute('href'));if(!p)continue
-   const text=[p.title,p.tag,p.subject,p.text].join(' ').toLowerCase()
-   a.hidden=!!((date&&p.date!==date)||(course.value&&course.value!==p.tag)||(topic&&topic!==p.subject)||!words.every(w=>text.includes(w)))
-   if(!a.hidden)count++
+  for(const a of rows){
+   const p=identify(a);if(!p)continue
+   const match=matchPost(p,words)
+   a.hidden=!!((date&&p.date!==date)||(course.value&&course.value!==p.tag)||(topic&&topic!==p.subject)||(onlySaved&&!saved.has(p.slug))||!match)
+   a.querySelector('.excerpt')?.remove()
+   if(!a.hidden){
+    count++
+    const snippet=previewText(match)
+    if(snippet||p.summary)a.append(make('p','excerpt',snippet||p.summary))
+   }
   }
   day.hidden=!date
   for(const b of all('.topic'))b.setAttribute('aria-pressed',String(b.dataset.group===topic&&!date))
+  emptyText.textContent=onlySaved&&!saved.size?'공개 글에서 책갈피를 누르면 이 브라우저에서 다시 볼 수 있어요. ':words.length&&!window.qxText?'본문을 불러오지 못했어요. ':'조건에 맞는 글이 없어요. '
   none.hidden=count>0;output.textContent=count+'편'
   const query=new URLSearchParams()
-  for(const [k,v] of Object.entries({topic,date,course:course.value,q:searchBox.value.trim()}))if(v)query.set(k,v)
+  for(const [k,v] of Object.entries({topic,date,course:course.value,q:searchBox.value.trim(),sort:order.value==='recent'?'':order.value,saved:onlySaved?'1':''}))if(v)query.set(k,v)
   if(/^https?:$/.test(location.protocol))history.replaceState(null,'',location.pathname+(query.size?'?'+query:''))
  }
- searchBox.oninput=filter;course.onchange=()=>{topic='';date='';filter()};filter()
+ searchBox.oninput=filter
+ course.onchange=()=>{topic='';date='';filter()}
+ favorites.onclick=()=>{onlySaved=!onlySaved;filter()}
+ order.onchange=()=>{sortRows();filter()}
+ window.addEventListener('pageshow',ev=>{if(ev.persisted)filter()})
+ window.addEventListener('storage',ev=>{if(ev.key==='qx-saved')filter()})
+ sortRows();filter()
+}
+function addReaderActions(post,box,note){
+ const strip=make('div','readingActions')
+ const link=go('notes.html','← 전체 글','backNotes')
+ const save=make('button','savePost','책갈피'),share=make('button','','링크 복사')
+ const fonts=make('div','typeControls'),down=make('button','','가−'),up=make('button','','가＋')
+ down.setAttribute('aria-label','글자 작게');up.setAttribute('aria-label','글자 크게')
+ fonts.append(down,up);strip.append(link,fonts,save,share)
+ q('.reading article>.more').replaceWith(strip)
+ let timeout
+ const announce=msg=>{clearTimeout(timeout);note.textContent=msg;timeout=setTimeout(()=>note.textContent='',2500)}
+ const savedState=()=>{
+  const saved=savedSlugs().has(post.slug)
+  save.setAttribute('aria-pressed',String(saved))
+  save.textContent=saved?'책갈피 해제':'책갈피'
+  save.title=saved?'이 브라우저의 책갈피에서 지우기':'이 브라우저에 글 주소 저장'
+ }
+ savedState()
+ save.onclick=()=>{
+  const ids=savedSlugs(),already=ids.delete(post.slug)
+  if(!already)ids.add(post.slug)
+  try{
+   localStorage.setItem('qx-saved',JSON.stringify([...ids]))
+   savedState();announce(already?'책갈피에서 지웠어요.':'Notes의 책갈피에 저장했어요.')
+  }catch{announce('이 브라우저에서는 저장할 수 없어요.')}
+ }
+ window.addEventListener('pageshow',savedState)
+ window.addEventListener('storage',savedState)
+ share.onclick=async()=>{
+  try{await navigator.clipboard.writeText(new URL(post.url,location.href).href);announce('글 링크를 복사했어요.')}
+  catch{announce('주소창에서 링크를 복사해 주세요.')}
+ }
+ let offset=0
+ try{offset=Number(localStorage.getItem('qx-type-size'))||0}catch{}
+ function size(delta){
+  offset=Math.max(-1,Math.min(3,offset+delta))
+  box.style.setProperty('--size-step',offset*2+'px')
+  down.disabled=offset<=-1;up.disabled=offset>=3
+  if(delta)try{localStorage.setItem('qx-type-size',String(offset))}catch{}
+ }
+ down.onclick=()=>size(-1);up.onclick=()=>size(1);size(0)
+ const series=articles.filter(p=>p.tag===post.tag).reverse()
+ if(series.length<2)return
+ const index=series.indexOf(post)
+ const group=make('section','morePosts'),label=go('notes.html?course='+encodeURIComponent(post.tag)+'&sort=old',post.tag+'  ·  '+(index+1)+' / '+series.length+'   전체 보기 →','seriesHead')
+ const pair=make('div','adjacent');group.append(label,pair)
+ for(const step of [-1,1]){
+  const p=series[index+step]
+  if(!p)continue
+  const a=go(p.url,'',step<0?'older':'newer')
+  a.append(make('small','',step<0?'← 이전 글':'다음 글 →'),make('strong','',p.title))
+  pair.append(a)
+ }
+ box.after(group)
 }
 function hitBadge(post){
  if(location.origin!=='https://qxxiit.github.io'||location.pathname!=='/'+post.url||!q('.reading article')||!/^[a-z0-9-]+$/.test(post.slug))return
@@ -165,11 +258,7 @@ function articleTools(post){
  open.onclick=()=>{sheet.showModal();links[active]?.focus()}
  close.onclick=()=>sheet.close()
  mobile.onclick=ev=>{if(ev.target.closest('a'))sheet.close()}
- const morePosts=articles.filter(p=>p.tag===post.tag&&p.slug!==post.slug).slice(0,3)
- if(morePosts.length){
-  const related=make('section','morePosts');related.append(make('small','',post.tag+' · 함께 읽기'))
-  for(const p of morePosts)related.append(go(p.url,p.title+'  →'));box.after(related)
- }
+ addReaderActions(post,box,note)
  let active=-1,queued=false
  function update(){
   queued=false
@@ -177,17 +266,18 @@ function articleTools(post){
   const ratio=Math.max(0,Math.min(1,(innerHeight-bounds.top)/Math.max(1,bounds.height)))
   fill.style.transform='scaleX('+ratio+')'
   const text=Math.round(100*ratio)+'%'
-  percent.textContent=text;open.textContent='목차 · '+text
+  if(percent.textContent!==text||open.textContent==='목차'){percent.textContent=text;open.textContent='목차 · '+text}
   top.hidden=scrollY<380
   let n=0
   for(let j=0;j<heads.length;j++)if(heads[j].getBoundingClientRect().top<=Math.min(150,innerHeight*.26))n=j
   if(scrollY+innerHeight>=document.documentElement.scrollHeight-2)n=heads.length-1
-  if(!heads.length||active===n)return
-  for(const group of [anchors,links]){group[active]?.removeAttribute('aria-current');group[n]?.setAttribute('aria-current','location')}
+  if(!heads.length)return
+  const moved=active!==n
+  if(moved)for(const group of [anchors,links]){group[active]?.removeAttribute('aria-current');group[n]?.setAttribute('aria-current','location')}
   active=n
   const a=anchors[n]
   line.style.transform='translateY('+a.offsetTop+'px)';line.style.height=a.offsetHeight+'px'
-  if(a.offsetTop<toc.scrollTop||a.offsetTop+a.offsetHeight>toc.scrollTop+toc.clientHeight)toc.scrollTo({top:Math.max(0,a.offsetTop-toc.clientHeight*.36),behavior:motion.matches?'instant':'smooth'})
+  if(moved&&(a.offsetTop<toc.scrollTop||a.offsetTop+a.offsetHeight>toc.scrollTop+toc.clientHeight))toc.scrollTo({top:Math.max(0,a.offsetTop-toc.clientHeight*.36),behavior:motion.matches?'instant':'smooth'})
  }
  const schedule=()=>{if(!queued){queued=true;requestAnimationFrame(update)}}
  window.addEventListener('scroll',schedule,{passive:true})

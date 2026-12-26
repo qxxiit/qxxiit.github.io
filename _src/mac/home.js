@@ -6,7 +6,7 @@ function paintLayout(){
  const c=layoutValues()
  el('previewMotto').textContent=c.motto;el('previewBio').textContent=c.bio
  el('portrait').src=['tea.jpg','light.jpg','violet.jpg','pink.jpg'][c.cover]
- el('previewOrder').textContent=(c.activity?'발행 기록 · ':'')+'최근 글 '+c.limit+'편'
+ el('previewOrder').textContent='최근 글 '+c.limit+'편'+(c.activity?' · 발행 기록':'')
  el('previewPin').textContent=c.pin?'고정 · '+el('pin').selectedOptions[0].textContent:''
  const box=el('previewCV')
  try{

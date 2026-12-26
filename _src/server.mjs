@@ -7,7 +7,7 @@ import {storeFor} from './access-store.mjs'
 const protectedPosts=storeFor()
 const address='127.0.0.1:4271'
 build(true)
-const types={webp:'image/webp',bin:'application/octet-stream',mjs:'text/javascript',html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',jpg:'image/jpeg',avif:'image/avif',woff2:'font/woff2'}
+const types={xml:'application/xml',txt:'text/plain',webp:'image/webp',bin:'application/octet-stream',mjs:'text/javascript',html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',jpg:'image/jpeg',avif:'image/avif',woff2:'font/woff2'}
 http.createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store')
  res.setHeader('X-Content-Type-Options','nosniff')

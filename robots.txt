@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://qxxiit.github.io/sitemap.xml

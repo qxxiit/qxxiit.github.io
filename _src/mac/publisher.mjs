@@ -6,6 +6,7 @@ import {execFileSync,spawn} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {normalizeHome} from '../home.mjs'
 import {build,slugOk} from '../build.mjs'
+import {render} from '../render.mjs'
 import {encrypt,decrypt} from '../assets/decrypt.mjs'
 
 const source=fileURLToPath(new URL('../',import.meta.url))
@@ -102,14 +103,23 @@ function checkout(kind,fixture){
  }catch(e){close();if(e.forEditor)throw e;stop('GitHub 저장소에 연결할 수 없습니다. 네트워크 또는 Git 인증을 확인하세요.')}
 }
 const idPattern=/^(owner|[ps]\d\d|n[a-f0-9]{24})$/
-function checkVersion(repo,key,expected){
- if((repo.entries.get(key)||null)!==(expected||null))stop('다른 버전이 GitHub에 있어요. 원격 글을 덮어쓰지 않았습니다. 초안은 이 Mac에 남아 있습니다.')
+function checkVersion(repo,key,expected,pending){
+ const version=repo.entries.get(key)||null,prior=pending?.previous
+ if(version===(expected||null))return false
+ if(version&&prior?.name===key&&prior.version===version&&prior.expected===(expected||null))return true
+ stop('다른 버전이 GitHub에 있어요. 원격 글을 덮어쓰지 않았습니다. 초안은 이 Mac에 남아 있습니다.')
+}
+function stage(pending,name,expected,bytes){
+ const version=oid(bytes)
+ pending?.stage({name,expected:expected||null,version})
+ return version
 }
 function publicFiles(repo,p,key,layout){
  const out=path.join(repo.tmp,'builder')
  fs.mkdirSync(path.join(out,'posts'),{recursive:true})
  for(const f of ['assets','vendor','locked-fragment.html','render.mjs'])fs.cpSync(path.join(source,f),path.join(out,f),{recursive:true})
- for(const file of ['build.mjs','archive.mjs','render.mjs','home.mjs']){
+ const modules=fs.readdirSync(path.join(source,'assets')).filter(f=>f.endsWith('.mjs')).map(f=>'assets/'+f)
+ for(const file of ['build.mjs','archive.mjs','render.mjs','home.mjs','assets/reading-time.js',...modules]){
   if(repo.entries.get('_src/'+file)!==oid(fs.readFileSync(path.join(source,file))))stop('블로그 생성기가 변경됐습니다. 최신 편집 앱을 사용해 주세요.')
  }
  for(const f of repo.entries.keys()){
@@ -129,7 +139,7 @@ function publicFiles(repo,p,key,layout){
   const raw=Buffer.from('---\n'+JSON.stringify(meta)+'\n---\n'+body)
   fs.writeFileSync(path.join(out,'posts',key+'.md'),raw)
   files.set('_src/posts/'+key+'.md',raw)
-  targets=[key+'.html','index.html','notes.html','catalog.js','research.html','studio.html','playground.html','about.html','feed.xml']
+  targets=[key+'.html','index.html','notes.html','catalog.js','research.html','studio.html','playground.html','about.html','feed.xml','sitemap.xml','search.js']
  }
  const cwd=process.cwd()
  try{process.chdir(out);build(false)}finally{process.chdir(cwd)}
@@ -139,45 +149,103 @@ function publicFiles(repo,p,key,layout){
  }
  return files
 }
-export function publishHome(config,expected,kind,fixture){
+export function publishHome(config,expected,kind,fixture,pending){
  const repo=checkout(kind,fixture)
  try{
-  checkVersion(repo,'_src/home.json',expected)
+  checkVersion(repo,'_src/home.json',expected,pending)
   const files=publicFiles(repo,null,null,config)
+  const version=stage(pending,'_src/home.json',expected,files.get('_src/home.json'))
   const sha=repo.commit(files,'Update homepage and CV')
-  return {version:oid(files.get('_src/home.json')),sha}
+  return {version,sha}
  }finally{repo.close()}
 }
-export async function publish({key,post,secret,expected,kind,pass,confirm,slug},notice=()=>{},fixture){
- const {title,date,body,tag,subject,summary,created}=post
- if(!title.trim()||!body.trim()||!/^\d{4}-\d\d-\d\d$/.test(date))stop('제목과 날짜, 본문을 입력해 주세요.')
- if(!secret&&!slugOk(slug))stop('주소에는 소문자, 숫자와 하이픈만 사용할 수 있습니다.')
- if(secret&&(!idPattern.test(key)||key==='owner'))stop('잘못된 글 번호입니다.')
- const name=secret?'sealed/'+key+'.bin':'_src/posts/'+slug+'.md'
- let data
- if(secret){
-  if(!pass?.trim()||pass!==confirm||pass.length>256)stop('두 비밀번호가 일치하는지 확인하세요.')
-  notice({message:'제목과 본문, 이미지를 잠그고 확인하는 중…'})
-  const records=[{title,body,date,subject,images:post.images||{}}]
-  data=Buffer.from(await encrypt(key,records,pass))
-  if(JSON.stringify(await decrypt(key,data,pass))!==JSON.stringify(records))stop('잠긴 본문을 검증하지 못했어요.')
+function checkPost({title,date,body}){
+ const time=Date.parse(date+'T12:00:00Z')
+ if(!title?.trim()||!body?.trim()||!/^\d{4}-\d\d-\d\d$/.test(date)||!Number.isFinite(time)||new Date(time).toISOString().slice(0,10)!==date)stop('제목과 날짜, 본문을 입력해 주세요.')
+}
+// Inspect the same rendered images as the locked reader. Markdown references,
+// code examples and literal text are difficult to distinguish with a source regex.
+function lockedImages(post){
+ const images={}
+ const {html}=render(post.body,true)
+ for(const [,ref] of html.matchAll(/<img\b[^>]*\bdata-private="([^"]*)"/g)){
+  if(/^data:image\/(png|jpeg|gif|webp|avif);base64,[a-zA-Z0-9+/]+={0,2}$/.test(ref))continue
+  if(!/^\.\/media\/p\d+-\d+\.webp$/.test(ref))stop('잠긴 글에는 외부 사진 링크 대신 이미지 파일을 붙여 넣어 주세요.')
+  const data=post.images?.[ref]
+  if(!data||!/^RIFF[\s\S]{4}WEBP/.test(Buffer.from(data.slice(0,16),'base64').toString('latin1')))stop('보관된 사진을 확인할 수 없어요. 원본을 확인하거나 이미지를 다시 첨부하세요.')
+  images[ref]=data
  }
+ return images
+}
+async function lockedBytes(row,recovered){
+ const {key,pass}=row
+ const post=row.load()
+ if(post.key!==key||post.secret!==true)stop('잠긴 글만 발행할 수 있어요.')
+ checkPost(post)
+ const {title,body,date,subject}=post
+ const records=[{title,body,date,subject,images:lockedImages(post)}]
+ delete post.images
+ if(recovered){
+  try{
+   if(JSON.stringify(await decrypt(key,recovered,pass))===JSON.stringify(records))return recovered
+  }catch{}
+  stop('이전에 발행된 글이 있습니다. 해당 글에서 비밀번호와 변경 사항을 개별 확인해 주세요.')
+ }
+ const data=Buffer.from(await encrypt(key,records,pass))
+ if(JSON.stringify(await decrypt(key,data,pass))!==JSON.stringify(records))stop('잠긴 본문을 검증하지 못했어요.')
+ return data
+}
+export async function publishLocked(rows,kind,notice=()=>{},fixture,batch=false){
+ for(const {key,pass,confirm} of rows){
+  if(!idPattern.test(key)||key==='owner'||(batch&&!/^[ps]\d{2}$/.test(key)))stop('잘못된 글 번호입니다.')
+  if(typeof pass!=='string'||!pass.trim()||pass!==confirm||pass.length>256)stop(key+' · 두 비밀번호가 일치하는지 확인하세요.')
+ }
+ notice({message:'GitHub의 최신 잠긴 글 목록을 확인하는 중…'})
+ const repo=checkout(kind,fixture)
+ try{
+  if(repo.entries.get('assets/decrypt.mjs')!==oid(fs.readFileSync(path.join(source,'assets/decrypt.mjs'))))stop('잠긴 글 뷰어 버전이 변경되었습니다.')
+  const ids=JSON.parse(repo.read('protected-index.json'))
+  if(!Array.isArray(ids)||ids.some(id=>typeof id!=='string'||!idPattern.test(id)))stop('잠긴 글 목록을 확인할 수 없어요.')
+  const targets=rows.map(row=>{
+   const name='sealed/'+row.key+'.bin'
+   const recovered=checkVersion(repo,name,row.expected,row.pending)
+   if(batch&&(row.expected||(ids.includes(row.key)&&!recovered)))stop('이미 등록된 글을 목록에서 제외하세요.')
+   return {row,name,recovered}
+  })
+  const files=new Map(),items=[]
+  for(const {row,name,recovered} of targets){
+   const {key,expected,pending}=row
+   notice({message:(items.length+1)+' / '+rows.length+' · 제목과 본문, 이미지를 잠그고 확인하는 중…'})
+   let data
+   try{data=await lockedBytes(row,batch&&recovered?repo.read(name):null)}
+   catch(error){stop(key+' · '+(error.forEditor?error.message:'글과 첨부 파일을 확인하세요.'))}
+   files.set(name,data)
+   items.push({key,version:stage(pending,name,expected,data),link:'https://qxxiit.github.io/locked.html#'+key})
+  }
+  files.set('protected-index.json',Buffer.from(JSON.stringify([...new Set([...ids,...items.map(p=>p.key)])].sort())))
+  notice({message:'확인한 잠긴 글을 GitHub에 발행하는 중…'})
+  const sha=repo.commit(files,'Publish password-protected articles')
+  return {sha,items}
+ }finally{repo.close()}
+}
+export async function publish({key,post,secret,expected,kind,pass,confirm,slug},notice=()=>{},fixture,pending){
+ if(secret){
+  const {sha,items}=await publishLocked([{key,pass,confirm,expected,pending,load:()=>post}],kind,notice,fixture)
+  return {sha,...items[0]}
+ }
+ checkPost(post)
+ const {title,date,body,tag,subject,summary,created}=post
+ if(!slugOk(slug))stop('주소에는 소문자, 숫자와 하이픈만 사용할 수 있습니다.')
+ const name='_src/posts/'+slug+'.md'
  notice({message:'GitHub의 최신 글을 확인하는 중…'})
  const repo=checkout(kind,fixture)
  try{
-  checkVersion(repo,name,expected)
-  let files
-  if(secret){
-   if(repo.entries.get('assets/decrypt.mjs')!==oid(fs.readFileSync(path.join(source,'assets/decrypt.mjs'))))stop('잠긴 글 뷰어 버전이 변경되었습니다.')
-   const ids=JSON.parse(repo.read('protected-index.json'))
-   if(!Array.isArray(ids)||ids.some(id=>typeof id!=='string'||!idPattern.test(id)))stop('잠긴 글 목록을 확인할 수 없어요.')
-   files=new Map([[name,data],['protected-index.json',Buffer.from(JSON.stringify([...new Set([...ids,key])].sort()))]])
-  }else{
-   if(!expected&&repo.entries.has(slug+'.html'))stop('이미 사용 중인 글 주소입니다.')
-   files=publicFiles(repo,{title,date,tag,subject,summary,body,...(created?{created}:{}),...(post.originalId?{originalId:post.originalId}:{})},slug)
-  }
+  const recovered=checkVersion(repo,name,expected,pending)
+  if(!expected&&!recovered&&repo.entries.has(slug+'.html'))stop('이미 사용 중인 글 주소입니다.')
+  const files=publicFiles(repo,{title,date,tag,subject,summary,body,...(created?{created:date+created.slice(10)}:{}),...(post.originalId?{originalId:post.originalId}:{})},slug)
+  const version=stage(pending,name,expected,files.get(name))
   notice({message:'GitHub에 발행하는 중…'})
-  const sha=repo.commit(files,secret?'Publish password-protected article':'Publish '+slug)
-  return {sha,version:oid(files.get(name)),link:'https://qxxiit.github.io/'+(secret?'locked.html#'+key:slug+'.html')}
+  const sha=repo.commit(files,'Publish '+slug)
+  return {sha,version,link:'https://qxxiit.github.io/'+slug+'.html'}
  }finally{repo.close()}
 }
