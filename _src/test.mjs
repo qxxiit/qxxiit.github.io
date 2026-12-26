@@ -41,7 +41,7 @@ test('Save, reopen, publish, edit privately and clean build in isolation',()=>{
  for(const f of ['assets','posts','vendor','render.mjs','locked-fragment.html'])fs.cpSync(f,join(dir,f),{recursive:true})
  fs.mkdirSync(join(dir,'project'))
  for(const name of ['assets','posts','vendor','render.mjs','locked-fragment.html'])fs.renameSync(join(dir,name),join(dir,'project',name))
- for(const name of ['media','vault'])if(fs.existsSync('../'+name))fs.cpSync('../'+name,join(dir,name),{recursive:true})
+ for(const name of ['media','sealed'])if(fs.existsSync('../'+name))fs.cpSync('../'+name,join(dir,name),{recursive:true})
  process.chdir(join(dir,'project'))
  const p={slug:'example',title:'PRIVATE_TITLE',tag:'Tag',date:'2026-12-27',summary:'',subject:'Notes',body:'PRIVATE_BODY'}
  save(p);assert.equal(content(p.slug).body,p.body);assert.ok(list().some(x=>x.slug===p.slug&&x.draft))

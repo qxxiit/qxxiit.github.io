@@ -1,132 +1,83 @@
-import {decrypt,unlockKey} from './decrypt.mjs'
+import {decrypt} from './decrypt.mjs'
 import {render} from '../render.mjs'
 import {hydrate} from './labs.js'
 const q=s=>document.querySelector(s)
-const form=q('#unlock'),select=q('#which'),keyInput=q('#password'),message=q('#lockMessage'),panel=q('#personal')
+const form=q('#unlock'),select=q('#which'),input=q('#password'),message=q('#lockMessage'),panel=q('#personal')
 const list=q('#lockList'),read=q('#secretArticle'),filter=q('#filterSecret')
-const keys=Array.from({length:24},(_,k)=>'p'+String(k+1).padStart(2,'0'))
-const titleFor=id=>id==='owner'?'내 전용 암호로 전체 열기':'보호글 '+id.slice(1)
-for(const id of ['owner',...keys])select.add(new Option(titleFor(id),id))
-const target=location.hash.slice(1)
-if(keys.includes(target))select.value=target
-function note(s){message.textContent=s}
-function hashChange(){
- if(!form.hidden){select.value=keys.includes(location.hash.slice(1))?location.hash.slice(1):'owner';note('');keyInput.value=''}
-}
-select.onchange=()=>{history.replaceState(null,'',location.pathname+(select.value==='owner'?'':'#'+select.value));note('');keyInput.value='';keyInput.focus()}
-window.addEventListener('hashchange',hashChange)
-let records=[],active=null,session=0,ownerMode=false,master=null
+let records=[],session=0,ids=[]
 const local=location.hostname==='127.0.0.1'&&location.port==='4271'
-async function fetchRecord(id,pass,grant){
- if(id!=='owner'&&!keys.includes(id))throw Error('file')
- const response=await fetch('./vault/'+id+'.bin',{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'})
- if(!response.ok)throw Error('file')
- const bytes=new Uint8Array(await response.arrayBuffer())
- const data=await decrypt(id,bytes,pass,grant)
- const key=local?await unlockKey(bytes,pass,grant):null
- return {id,data,key,salt:bytes.slice(0,16)}
+const title=id=>id==='owner'?'내 비공개글 모음':id.startsWith('p')?'보호글 '+id.slice(1):id.startsWith('s')?'비공개글 '+id.slice(1):'글 '+id.slice(-8)
+function selectTarget(){
+ if(!form.hidden){
+ const id=location.hash.slice(1)
+ if(ids.includes(id))select.value=id
+ input.value='';message.textContent=id&&!ids.includes(id)?'아직 등록되지 않은 글입니다.':''
+ }
 }
-function hide(){
- ++session;records=[];master=null;ownerMode=false;active=null
- q('#lockedBody').replaceChildren();list.replaceChildren();filter.value='';keyInput.value=''
- q('#revise').value='';q('#privateCount').textContent='';q('#listArea').hidden=true;q('#editBox').hidden=true;q('#lockedTitle').textContent='';q('#lockedMeta').textContent=''
- panel.hidden=true;form.hidden=false;form.querySelector('button').disabled=false;note('');read.hidden=true;hashChange()
+function lock(){
+ ++session;records=[];input.value='';filter.value=''
+ for(const id of ['#lockedBody','#lockedTitle','#lockedMeta','#privateCount','#lockList'])q(id).replaceChildren()
+ q('#listArea').hidden=true;panel.hidden=true;read.hidden=true;form.hidden=false
+ select.disabled=false;q('#open').disabled=false;selectTarget()
 }
-q('#relock').onclick=hide
-window.addEventListener('pagehide',hide)
-window.addEventListener('pageshow',e=>{if(e.persisted)hide()})
 function showList(){
- active=null;read.hidden=true;q('#lockedBody').replaceChildren();q('#listArea').hidden=false
- const term=filter.value.toLowerCase().trim()
- list.replaceChildren()
- for(const item of records){
- const p=item.data
- if(![p.title,p.body,p.subject,p.date,item.label].join(' ').toLowerCase().includes(term))continue
+ read.hidden=true;q('#lockedBody').replaceChildren();q('#listArea').hidden=false
+ const term=filter.value.trim().toLowerCase();list.replaceChildren()
+ for(const p of records){
+ if(![p.title,p.subject,p.body,p.date].join(' ').toLowerCase().includes(term))continue
  const b=document.createElement('button');b.className='row'
- const meta=document.createElement('div');meta.className='meta';meta.textContent=item.label+' · '+p.subject
- const t=document.createElement('div');t.className='rowtitle';t.textContent=p.title
- const time=document.createElement('time');time.textContent=p.date
- b.append(meta,t,time);b.onclick=()=>show(item);list.append(b)
+ for(const [cls,t] of [['meta',p.subject],['rowtitle',p.title],['date',p.date]]){
+ const x=document.createElement(cls==='date'?'time':'div');x.className=cls;x.textContent=t;b.append(x)
+ }
+ b.onclick=()=>show(p);list.append(b)
  }
  q('#privateCount').textContent=list.children.length+'편'
 }
-filter.oninput=showList
-q('#returnList').onclick=showList
-function display(p){
+function show(p){
+ q('#listArea').hidden=true;read.hidden=false;q('#returnList').hidden=records.length===1
+ q('#lockedTitle').textContent=p.title
+ q('#lockedMeta').textContent=[p.subject,p.date].filter(Boolean).join(' · ')
  const box=q('#lockedBody')
  box.innerHTML=render(p.body,true).html
  for(const image of box.querySelectorAll('img[data-private]')){
- const original=image.dataset.private
- if(Object.hasOwn(p.images,original)){image.src='data:image/webp;base64,'+p.images[original];image.removeAttribute('data-private')}
+ const source=image.dataset.private
+ if(Object.hasOwn(p.images||{},source))image.src='data:image/webp;base64,'+p.images[source]
+ else if(/^data:image\/(png|jpeg|gif|webp|avif);base64,[a-zA-Z0-9+/=]+$/.test(source))image.src=source
  else image.replaceWith(document.createTextNode(image.alt))
+ image.removeAttribute('data-private')
  }
  for(const link of box.querySelectorAll('a')){link.rel='noopener noreferrer';link.target='_blank'}
- hydrate(box)
+ hydrate(box);panel.scrollIntoView({block:'start'})
 }
-function show(item){
- active=item
- const p=item.data
- q('#listArea').hidden=true;read.hidden=false
- q('#returnList').hidden=!ownerMode
- q('#lockedTitle').textContent=p.title
- q('#lockedMeta').textContent=item.label+' · '+p.subject+' · '+p.date
- q('#editBox').hidden=true;q('#revise').value=''
- q('#editLocked').hidden=!(ownerMode&&local)
- display(p)
- panel.scrollIntoView({block:'start'})
-}
+q('#relock').onclick=lock
+filter.oninput=showList;q('#returnList').onclick=showList
+select.onchange=()=>{history.replaceState(null,'',location.pathname+'#'+select.value);selectTarget();input.focus()}
+window.addEventListener('hashchange',lock)
+window.addEventListener('pagehide',lock)
+window.addEventListener('pageshow',ev=>{if(ev.persisted)lock()})
 form.onsubmit=async ev=>{
  ev.preventDefault()
  const id=select.value,current=++session
- let password=keyInput.value.trim()
- if(!password)return
- keyInput.value='';form.querySelector('button').disabled=true;select.disabled=true
- note('잠금 해제 중…')
+ if(!ids.includes(id)||!input.value)return
+ let pass=input.value
+ input.value='';q('#open').disabled=true;select.disabled=true;message.textContent='열고 있어요…'
  try{
- const record=await fetchRecord(id,password)
- password=''
+ const res=await fetch('./sealed/'+id+'.bin',{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'})
+ if(!res.ok)throw Error('file')
+ const posts=await decrypt(id,new Uint8Array(await res.arrayBuffer()),pass)
  if(current!==session)return
- let next=[]
- if(id==='owner'){
- const {posts,grants}=record.data
- next=posts.map((data,index)=>({id:'owner',index,data,label:'비공개'}))
- for(let n=0;n<keys.length;n+=6){
- if(current!==session)return
- const part=await Promise.all(keys.slice(n,n+6).map(async k=>({...await fetchRecord(k,null,grants[k]),label:titleFor(k)})))
- next.push(...part);note(next.length+'편 불러옴')
- }
- if(current!==session)return
- master=record;ownerMode=true;records=next.sort((a,b)=>b.data.created.localeCompare(a.data.created))
- showList()
- }else{ownerMode=false;records=[{...record,label:titleFor(id)}]}
- form.hidden=true;panel.hidden=false;note('')
- if(!ownerMode)show(records[0])
- }catch(err){
- hide()
- note(err.message==='file'||err.name==='TypeError'?'파일을 불러오지 못했습니다. 연결을 확인하고 새로고침해 주세요.':'잠금을 풀 수 없습니다. 글 번호와 암호를 확인해 주세요.')
- }finally{password='';select.disabled=false;form.querySelector('button').disabled=false}
+ records=posts
+ form.hidden=true;panel.hidden=false;message.textContent=''
+ if(posts.length===1)show(posts[0]);else showList()
+ }catch(err){if(current===session){lock();message.textContent=err.message==='file'?'글을 찾지 못했습니다.':'비밀번호를 확인하세요.'}}
+ finally{pass='';select.disabled=false;q('#open').disabled=false}
 }
-q('#editLocked').onclick=()=>{
- q('#editBox').hidden=false;q('#revise').value=active.data.body;q('#editLocked').hidden=true
- q('#saveMessage').textContent='';q('#revise').focus()
-}
-q('#revise').oninput=()=>display({...active.data,body:q('#revise').value})
-q('#cancelLocked').onclick=()=>show(active)
-q('#saveLocked').onclick=async()=>{
- if(!ownerMode||!local||!active)return
- const item=active,store=item.id==='owner'?master:item
- const content=q('#revise').value
- if(!content.trim())return
- const data=item.id==='owner'?{...master.data,posts:master.data.posts.map((p,i)=>i===item.index?{...p,body:content}:p)}:{...item.data,body:content}
- const iv=crypto.getRandomValues(new Uint8Array(12))
- q('#saveLocked').disabled=true
- try{
- const zipped=await new Response(new Blob([JSON.stringify(data)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()
- const enc=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('qxxiit-v1/'+item.id)},store.key,zipped)
- const r=await fetch('/save-locked/'+item.id,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:new Blob([store.salt,iv,enc])})
+if(local)q('#manage').hidden=false
+try{
+ const r=await fetch('./protected-index.json',{cache:'no-store'})
  if(!r.ok)throw Error()
- item.data.body=content
- if(active===item){show(item);q('#lockedMeta').append(' · 로컬 암호화 저장 완료')}
- }catch{q('#saveMessage').textContent='저장 실패. 서버 연결을 확인하세요.'}
- finally{q('#saveLocked').disabled=false}
-}
+ ids=(await r.json()).filter(id=>/^(owner|[ps]\d{2}|n[a-f0-9]{24})$/.test(id))
+ for(const id of ids)select.add(new Option(title(id),id))
+ if(ids.length){q('#fields').hidden=false;q('#empty').hidden=true;selectTarget()}
+ else q('#empty').textContent=local?'글을 선택해 비밀번호를 먼저 설정하세요.':'아직 등록된 보호글이 없습니다.'
+}catch{q('#empty').textContent='목록을 불러오지 못했습니다.'}

@@ -1,3 +1,4 @@
+import {draftId} from './access-store.mjs'
 import {exportSite} from './publish.mjs'
 import fs from 'node:fs'
 import {execFileSync} from 'node:child_process'
@@ -25,6 +26,7 @@ export function list(){
 export function save(p,publish=false){
  const {slug,title,tag,date,subject,summary,body}=p
  requireSlug(slug)
+ if(publish&&['.private/protected/','../sealed/'].some(folder=>fs.existsSync(folder+draftId(slug)+'.bin')))throw Error('비밀번호가 설정된 초안은 공개로 발행할 수 없습니다.')
  if(![title,tag,date,subject,summary,body].every(v=>typeof v==='string'))throw Error('입력값 확인 필요')
  if(!p.published&&fs.existsSync('posts/'+slug+'.md'))throw Error('이미 발행된 주소입니다.')
  fs.mkdirSync(dir,{recursive:true,mode:0o700})
