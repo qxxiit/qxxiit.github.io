@@ -560,7 +560,7 @@ el('restore').onclick=safeAction(async()=>{
  toast('이전 버전을 초안으로 저장했어요.')
 })
 function runCommand(action){
- if(working||document.querySelector('dialog[open]'))return
+ if(!el('startup').hidden||working||document.querySelector('dialog[open]'))return
  if(action==='library'){
   if(focused)toggleFocus()
   el('shell').classList.remove('collapsed');el('search').focus();el('search').select()
@@ -600,8 +600,43 @@ window.finishEditing=()=>{
  if(publishing||loginBusy||layoutBusy||working||importingImages){post('close',{saved:false});return}
  flush().then(()=>saveLayout()).then(saved=>post('close',{saved})).catch(()=>post('close',{saved:false}))
 }
-window.startEditor=()=>{
+let connecting=false
+function startupHelp(message){
+ el('startupTitle').textContent=connecting?'원고 폴더 연결을 기다리고 있어요':'원고 폴더를 확인해 주세요'
+ el('startupHint').textContent=message
+ el('startupHelp').hidden=false
+ el('retryLoad').disabled=connecting
+}
+window.startEditor=async()=>{
+ if(connecting||el('startup').hidden)return
+ connecting=true
+ el('rail').inert=el('top').inert=true
  selected('filter','tab',tab);mode('split')
  el('saveState').textContent='목록 확인 중…'
- refresh().then(()=>{el('saveState').textContent='이 Mac에 자동 저장';el('welcome').hidden=false}).catch(err=>{el('saveState').textContent='목록 오류';report(err)})
+ el('startupHelp').hidden=true
+ el('startupTitle').textContent='원고를 불러오고 있어요'
+ el('startupHint').textContent='이 Mac에 저장한 원고와 발행 기록을 확인합니다.'
+ const warn=setTimeout(()=>startupHelp('처음 실행하거나 앱을 업데이트한 뒤에는 폴더 접근이 필요할 수 있습니다.'),5500)
+ try{
+  await refresh()
+  el('saveState').textContent='이 Mac에 자동 저장'
+  el('rail').inert=el('top').inert=false
+  el('startup').hidden=true;el('welcome').hidden=false
+ }catch(error){
+  connecting=false
+  el('saveState').textContent='목록 확인 필요'
+  startupHelp(error.message)
+ }finally{connecting=false;clearTimeout(warn)}
+}
+el('retryLoad').onclick=window.startEditor
+el('chooseProject').onclick=async()=>{
+ const button=el('chooseProject')
+ button.disabled=true
+ try{
+  if(await api('chooseProject')){
+   if(connecting)startupHelp('폴더를 선택했어요. macOS 접근 요청이 열려 있으면 먼저 응답하세요.')
+   else await window.startEditor()
+  }
+ }catch(error){startupHelp(error.message)}
+ finally{button.disabled=false}
 }
