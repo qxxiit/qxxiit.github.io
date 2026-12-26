@@ -1,0 +1,182 @@
+import Cocoa
+import WebKit
+
+final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler, WKUIDelegate {
+    private var window: NSWindow!
+    private var web: WKWebView!
+    private var active: Process?
+    private var engine = "", sourceDir = "", nodePath = ""
+    private let writer = DispatchQueue(label: "editor.requests",qos:.userInitiated)
+    private var closing = false
+    private var mayQuit = false
+    private var page: URL!
+    private func stop(_ reason: String) {
+        let alert = NSAlert()
+        alert.messageText = "편집기를 열지 못했어요"
+        alert.informativeText = reason
+        alert.runModal()
+        mayQuit = true
+        NSApp.terminate(nil)
+    }
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let app = NSApplication.shared
+        let menu = NSMenu()
+        let file = NSMenu()
+        menu.addItem(withTitle:"Qxxiit",action:nil,keyEquivalent:"").submenu = file
+        file.addItem(withTitle:"Qxxiit Editor 종료",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        let edit = NSMenu(title:"편집")
+        menu.addItem(withTitle:"편집",action:nil,keyEquivalent:"").submenu = edit
+        for (title,selector,key) in [("실행 취소","undo:","z"),("다시 실행","redo:","Z"),("잘라내기","cut:","x"),("복사","copy:","c"),("붙여넣기","paste:","v"),("전체 선택","selectAll:","a")] {
+            edit.addItem(withTitle:title,action:NSSelectorFromString(selector),keyEquivalent:key)
+        }
+        app.mainMenu = menu
+        let root = Bundle.main.resourceURL!
+        let fm = FileManager.default
+        let builtIn = Bundle.main.object(forInfoDictionaryKey:"WorkspacePath") as? String ?? ""
+        let adjacent = Bundle.main.bundleURL.deletingLastPathComponent().path
+        let folder = [builtIn,adjacent].first { !$0.isEmpty && fm.fileExists(atPath:$0+"/posts/csed232-lecture-8.md") }
+        guard let source = folder else {stop("기존 블로그의 _src 폴더에 앱을 두고 다시 열어 주세요.");return}
+        let bins = ["/opt/homebrew/bin/node","/usr/local/bin/node"]
+        guard let node = bins.first(where:fm.isExecutableFile(atPath:)) else {stop("Node.js 22 이상을 설치한 뒤 다시 실행하세요.");return}
+        sourceDir = source
+        nodePath = node
+        engine = root.appendingPathComponent("engine/mac/engine.mjs").path
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController.add(self,name:"editor")
+        page = root.appendingPathComponent("ui/index.html")
+        web = WKWebView(frame:NSRect(x:0,y:0,width:1280,height:806),configuration:config)
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        web.allowsBackForwardNavigationGestures = false
+        window = NSWindow(contentRect:web.frame, styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
+        window.delegate = self
+        window.isReleasedWhenClosed = false
+        window.title = "Qxxiit Editor"
+        window.contentView = web
+        window.contentMinSize = NSSize(width:910,height:585)
+        window.setFrameAutosaveName("QxxiitWindow")
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        app.activate(ignoringOtherApps:true)
+        web.loadFileURL(page,allowingReadAccessTo:page.deletingLastPathComponent())
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        webView.evaluateJavaScript("window.startEditor();void 0") { _,error in
+            if error != nil { self.window.title = "Qxxiit Editor · 화면을 시작하지 못했습니다" }
+        }
+    }
+    func deliver(_ result:[String:Any]){
+        guard let json = try? JSONSerialization.data(withJSONObject:result) else { return }
+        let encoded = json.base64EncodedString()
+        web.evaluateJavaScript("window.receive(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob('"+encoded+"'), c=>c.charCodeAt(0))))); void 0") { _,err in
+            if let error = err as NSError? {
+                self.window.title = "Qxxiit Editor · 응답 오류 " + String(error.code)
+            } else {self.window.title = "Qxxiit Editor"}
+        }
+    }
+    func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage){
+        guard message.frameInfo.isMainFrame, web.url?.standardizedFileURL.path == page.standardizedFileURL.path,
+            let cmd = message.body as? [String:Any],let action = cmd["action"] as? String else {return}
+        if action == "list" {window.title = "Qxxiit Editor · 목록 확인 중"}
+        if action == "close" {
+            let ok = cmd["saved"] as? Bool ?? false
+            if !ok {
+                let alert = NSAlert()
+                alert.messageText = "아직 완료되지 않은 작업이 있어요."
+                alert.informativeText = "발행 또는 저장이 끝날 때까지 기다리거나 저장되지 않은 변경을 포기합니다."
+                alert.addButton(withTitle:"계속 편집")
+                alert.addButton(withTitle:"저장하지 않고 종료")
+                if alert.runModal() == .alertFirstButtonReturn {
+                    closing = false; NSApp.reply(toApplicationShouldTerminate:false);return
+                }
+            }
+            mayQuit = true; NSApp.reply(toApplicationShouldTerminate:true);return
+        }
+        if action == "device" {NSWorkspace.shared.open(URL(string:"https://github.com/login/device")!);return}
+        if action == "view" || action == "copy" {
+            guard let raw = cmd["url"] as? String,let url = URL(string:raw),url.scheme=="https",
+                  url.host=="qxxiit.github.io",url.user==nil,url.password==nil else {return}
+            if action == "view" {NSWorkspace.shared.open(url)}
+            else {NSPasteboard.general.clearContents();NSPasteboard.general.setString(raw,forType:.string)}
+            return
+        }
+        guard let id = cmd["id"] as? Int, var data = try? JSONSerialization.data(withJSONObject:cmd) else {
+            window.title = "Qxxiit Editor · 요청 형식 오류";return
+        }
+        data.append(10)
+        let request = data
+        let worker = Process()
+        let input = Pipe(),output = Pipe()
+        worker.currentDirectoryURL = URL(fileURLWithPath:sourceDir,isDirectory:true)
+        worker.executableURL = URL(fileURLWithPath:nodePath)
+        worker.arguments = [engine]
+        worker.standardInput = input
+        worker.standardOutput = output
+        worker.standardError = FileHandle.nullDevice
+        var env = ["HOME":NSHomeDirectory(),"PATH":"/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin","TMPDIR":NSTemporaryDirectory(),"LANG":"en_US.UTF-8"]
+        env["SSH_AUTH_SOCK"] = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"]
+        worker.environment = env
+        if action == "list" {window.title = "Qxxiit Editor · 원고 읽는 중"}
+        writer.async {
+            func fail(_ msg:String) {
+                DispatchQueue.main.async {self.deliver(["id":id,"ok":false,"error":msg])}
+            }
+            do {
+                if action == "list" {DispatchQueue.main.async {self.window.title = "Qxxiit Editor · 원고 폴더 연결 중"}}
+                try worker.run()
+                DispatchQueue.main.async {self.active = worker}
+                try input.fileHandleForWriting.write(contentsOf:request)
+                try input.fileHandleForWriting.close()
+                var buffer = Data(),received = false
+                while true {
+                    let part = output.fileHandleForReading.availableData
+                    if part.isEmpty { break }
+                    buffer.append(part)
+                    while let end = buffer.firstIndex(of:10) {
+                        let line = buffer.prefix(upTo:end)
+                        if let response = try JSONSerialization.jsonObject(with:line) as? [String:Any] {
+                            if let stage=response["boot"] as? String {
+                                if action == "list" {DispatchQueue.main.async {self.window.title = "Qxxiit Editor · " + stage}}
+                                buffer.removeSubrange(...end)
+                                continue
+                            }
+                            if response["id"] != nil {received = true}
+                            DispatchQueue.main.async {self.deliver(response)}
+                        }
+                        buffer.removeSubrange(...end)
+                    }
+                }
+                worker.waitUntilExit()
+                if !received {fail("원고 폴더 접근 권한을 확인하세요. 실행 결과 " + String(worker.terminationStatus))}
+            } catch {fail("편집기 통신 오류 " + String((error as NSError).code))}
+        }
+    }
+    func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){
+        let allowed = action.targetFrame?.isMainFrame == true && action.request.url?.standardizedFileURL == page.standardizedFileURL
+        decisionHandler(allowed ? .allow : .cancel)
+    }
+    func webView(_ webView:WKWebView,runOpenPanelWith parameters:WKOpenPanelParameters,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping ([URL]?)->Void){
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.canChooseDirectories = false
+        panel.beginSheetModal(for:window) { response in completionHandler(response == .OK ? panel.urls:nil) }
+    }
+    func windowShouldClose(_ sender:NSWindow)->Bool {NSApp.terminate(nil);return false}
+    func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
+        if mayQuit || web == nil {return .terminateNow}
+        if !closing {
+            closing = true
+            web.evaluateJavaScript("window.finishEditing()") { _,error in
+                if error != nil {self.mayQuit = true;sender.reply(toApplicationShouldTerminate:true)}
+            }
+        }
+        return .terminateLater
+    }
+    func applicationWillTerminate(_ notification:Notification){mayQuit=true;if let worker=active,worker.isRunning {worker.terminate()}}
+}
+let app = NSApplication.shared
+let editor = Editor()
+app.setActivationPolicy(.regular)
+app.delegate = editor
+app.run()

@@ -1,0 +1,80 @@
+import fs from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import {desk} from './engine.mjs'
+import {decrypt} from '../assets/decrypt.mjs'
+
+test('Full publishing cycle against isolated Git with no network or account',async()=>{
+ const cwd=process.cwd(),base=fs.mkdtempSync(join(tmpdir(),'qx-fixture-'))
+ const site=join(base,'repo'),remote=join(base,'remote.git'),src=join(site,'_src')
+ const git=(...args)=>execFileSync('/usr/bin/git',['-c','core.hooksPath=/dev/null','-c','user.name=Editor','-c','user.email=test@example.invalid',...args],{cwd:site,env:{PATH:'/usr/bin:/bin',HOME:base,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'},stdio:['ignore','pipe','pipe']})
+ const get=(key,ref='master')=>git('--git-dir',remote,'show',ref+':'+key)
+ const secret='fixture-'+crypto.randomUUID()
+ try{
+  fs.mkdirSync(join(src,'posts'),{recursive:true})
+  for(const f of ['build.mjs','archive.mjs','render.mjs','posts/csed232-lecture-8.md'])fs.copyFileSync(f,join(src,f))
+  fs.mkdirSync(join(site,'assets'))
+  fs.copyFileSync('assets/decrypt.mjs',join(site,'assets/decrypt.mjs'))
+  fs.writeFileSync(join(site,'protected-index.json'),'[]')
+  fs.writeFileSync(join(site,'keep.txt'),'other')
+  git('init','-b','master');git('add','.');git('commit','-m','Test site')
+  git('clone','-q','--bare',site,remote)
+  const backup=join(base,'private-backups')
+  fs.mkdirSync(join(backup,'converted'),{recursive:true})
+  fs.mkdirSync(join(backup,'secret-images'))
+  fs.writeFileSync(join(backup,'visibility.json'),JSON.stringify({protected:[12],private:[13]}))
+  for(const i of [12,13]){
+   fs.writeFileSync(join(backup,'converted',i+'.json'),JSON.stringify({title:'잠긴 글 '+i,date:'2026-02-20',body:secret+' ![사진](./media/p'+i+'-01.webp)',images:1}))
+   fs.writeFileSync(join(backup,'secret-images','p'+i+'-01.webp'),'fixture pixels')
+  }
+  process.chdir(src)
+  const send=desk(()=>{},remote)
+  const rows=await send({action:'list'})
+  assert.equal(rows.items.length,3)
+  const original=await send({action:'open',key:'p01'})
+  const pass=crypto.randomUUID(),next=crypto.randomUUID()
+  const publish=(key,pass,rev)=>send({action:'publish',key,pass,confirm:pass,rev})
+  const save=input=>send({action:'save',input})
+  await assert.rejects(save({...original,secret:false}),/공개 범위/)
+  await assert.rejects(send({action:'publish',key:'p01',pass,confirm:next}),/비밀번호/)
+  const first=await publish('p01',pass)
+  assert.equal(first.link,'https://qxxiit.github.io/locked.html#p01')
+  const bytes=get('sealed/p01.bin')
+  const changed=git('--git-dir',remote,'diff','--name-only','master^','master').toString().trim().split('\n')
+  assert.deepEqual(changed,['protected-index.json','sealed/p01.bin'])
+  assert.ok(!bytes.includes(secret)&&!bytes.includes(pass))
+  const [p]=await decrypt('p01',bytes,pass)
+  assert.equal(p.body,original.body)
+  assert.deepEqual(p.images,original.images)
+  await publish('p01',next,first.rev)
+  await assert.rejects(decrypt('p01',get('sealed/p01.bin'),pass))
+  assert.equal((await decrypt('p01',get('sealed/p01.bin'),next))[0].title,original.title)
+  await publish('s01',pass)
+  const a=await send({action:'new'})
+  const edited={...a,title:'테스트 수식',body:'$2+2=4$',slug:'first-public-post'}
+  const draft=await save(edited)
+  await assert.rejects(save(edited),/다른 창/)
+  await publish(a.key,undefined,draft.rev)
+  assert.ok(get('first-public-post.html').includes('katex'))
+  for(const f of ['notes.html','catalog.js','index.html']){
+   const page=get(f).toString()
+   assert.ok(page.includes('테스트 수식')&&!page.includes(secret)&&!page.includes('잠긴 글 12'))
+  }
+  const b=await send({action:'new'})
+  const hidden=await save({...b,secret:true,title:'비밀 초안',body:'테스트'})
+  await publish(b.key,next,hidden.rev)
+  assert.deepEqual(JSON.parse(get('protected-index.json')).sort(),[b.key,'p01','s01'].sort())
+  assert.equal(get('keep.txt').toString(),'other')
+  const file='.private/studio/drafts/p01.json'
+  const state=JSON.parse(fs.readFileSync(file));state.version='0'.repeat(40)
+  fs.writeFileSync(file,JSON.stringify(state))
+  await assert.rejects(publish('p01',pass,state.rev),/다른 버전/)
+  for(const file of fs.readdirSync('.private/studio/drafts')){
+   const data=fs.readFileSync('.private/studio/drafts/'+file)
+   assert.ok(!data.includes(next)&&!data.includes(pass))
+  }
+ }finally{process.chdir(cwd);fs.rmSync(base,{recursive:true,force:true})}
+})
