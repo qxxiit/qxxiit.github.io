@@ -3,7 +3,7 @@ import {pathToFileURL} from 'node:url'
 import {esc as e,render} from './render.mjs'
 import {research,art,music} from './archive.mjs'
 import {icon as i} from './assets/visuals.mjs'
-export const slugOk=s=>typeof s==='string'&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(s)&&!['index','notes','research','playground','studio','about','editor','locked'].includes(s)
+export const slugOk=s=>typeof s==='string'&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(s)&&!['index','notes','research','playground','studio','about','editor','locked','passwords'].includes(s)
 export function readPost(slug){
  if(!slugOk(slug))throw Error('잘못된 주소')
  const [,meta,body]=/^---\r?\n(.*?)\r?\n---\r?\n([\s\S]*)$/.exec(fs.readFileSync('posts/'+slug+'.md','utf8'))
@@ -44,12 +44,21 @@ export function build(local=false){
  fs.rmSync('dist/assets/main.js');fs.rmSync('dist/assets/visuals.mjs')
  fs.cpSync('vendor','dist/vendor',{recursive:true})
  fs.copyFileSync('render.mjs','dist/render.mjs')
- for(const d of ['media','vault'])if(fs.existsSync('../'+d))fs.cpSync('../'+d,'dist/'+d,{recursive:true})
+ if(fs.existsSync('../media'))fs.cpSync('../media','dist/media',{recursive:true})
+ if(fs.existsSync('../sealed')){
+  fs.mkdirSync('dist/sealed')
+  for(const entry of fs.readdirSync('../sealed',{withFileTypes:true})){
+   if(!entry.isFile()||!/^(owner|[ps]\d{2}|n[a-f0-9]{24})\.bin$/.test(entry.name))throw Error('배포용 폴더에 허용되지 않은 파일이 있습니다.')
+   fs.copyFileSync('../sealed/'+entry.name,'dist/sealed/'+entry.name)
+  }
+ }
  if(fs.existsSync('posts/csed232-lecture-8.md')){
  const path='dist/CSE/2026-05-09-CSED232-Principles-of-Software-Construction'
  fs.mkdirSync(path,{recursive:true})
  fs.writeFileSync(path+'/index.html','<!doctype html><meta charset="utf-8"><title>Lecture 8</title><meta http-equiv="refresh" content="0; url=../../csed232-lecture-8.html"><a href="../../csed232-lecture-8.html">Lecture 8. Object Oriented Contracts</a>')
  }
+ const ids=fs.existsSync('dist/sealed')?fs.readdirSync('dist/sealed').filter(f=>/^(owner|[ps]\d{2}|n[a-f0-9]{24})\.bin$/.test(f)).map(f=>f.slice(0,-4)).sort():[]
+ fs.writeFileSync('dist/protected-index.json',JSON.stringify(ids))
  const posts=published().sort((a,b)=>(b.created||b.date).localeCompare(a.created||a.date))
  const entries=posts
  const labs=posts.filter(p=>p.subject==='Playground')
@@ -59,7 +68,7 @@ export function build(local=false){
  function page(name,title,body,active=title){write(name+'.html',head(title,active,local)+body+foot)}
  write('catalog.js','window.catalog='+JSON.stringify([...entries,...research,...art,...music].map(({body,...p})=>({...p,text:body?.replace(/data:image\/[^)]+/g,'')})))+';')
  page('index','Home',hero+`<div class="columns"><section>${section('Recent posts','notes.html')}${entries.slice(0,6).map(row).join('')}</section><section>${section('Selected work','research.html')}${research.map(card).join('')}${section('Studio','studio.html')}<div class="strip">${[art[1],art[2],music[1]].map(p=>link(p.url,img(p.img,p.title))).join('')}</div></section></div>`)
- write('locked.html',head('Locked','Locked',local).replace('<head>',`<head><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'">`)+fs.readFileSync('locked-fragment.html','utf8')+foot)
+ write('locked.html',head('Locked','Locked',local).replace('<head>',`<head><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'">`)+fs.readFileSync('locked-fragment.html','utf8').replace(/<a id="manage".*?<\/a>/,local?'$&':'<span id="manage" hidden></span>')+foot)
  page('notes','Notes',intro('Notes','강의 노트, 실험, 일상의 기록. <a href="locked.html" style="color:var(--red)">잠긴 글 열기 →</a>')+`<div class="flex filters"><input type="search" placeholder="글 제목 또는 과목 검색" aria-label="노트 검색"><select aria-label="과목"><option value="">모든 과목</option>${[...new Set(entries.map(p=>p.tag))].sort().map(x=>'<option>'+e(x)+'</option>').join('')}</select><output></output></div><section id="entries">${entries.map(row).join('')}</section>`)
  page('research','Research',intro('Research','생성 모델과 음악을 주제로 한 실험과 프로젝트.')+'<div class="projects">'+research.map(card).join('')+'</div>'+posts.filter(p=>p.subject==='Research').map(row).join(''))
  page('playground','Playground',intro('Playground','숫자를 바꿔 가며 수식이 어떻게 작동하는지 확인해 보세요.')+labs.map(p=>link(p.url,'<small>'+e(p.tag)+'</small><h2>'+e(p.title)+' →</h2><p>'+e(p.summary)+'</p>','experiment')).join(''))

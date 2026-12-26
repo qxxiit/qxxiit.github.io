@@ -60,6 +60,10 @@ function changed(){
 }
 for(const k of fields)q('#'+k).oninput=changed
 q('#docs').onchange=run(async ev=>{const slug=ev.target.value;if(!slug)return;await flush();openDoc(await api('get',{slug}))})
+if(server){
+ const a=q('#managePasswords');a.hidden=false
+ a.onclick=run(async e=>{e.preventDefault();await flush();location.href='passwords.html'+(current.slug&&!current.published?'?draft='+encodeURIComponent(current.slug):'')})
+}
 q('#new').onclick=run(async()=>{await flush();openDoc({date:today(),subject:'Notes'});q('#title').focus()})
 q('#save').onclick=run(()=>save())
 q('#publish').hidden=q('#backupLabel').hidden=!server
