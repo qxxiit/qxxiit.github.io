@@ -5,7 +5,7 @@ import {list,content,save,push,canPush} from './storage.mjs'
 import {editor} from './standalone.mjs'
 const address='127.0.0.1:4271'
 build(true)
-const types={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',jpg:'image/jpeg',avif:'image/avif',woff2:'font/woff2'}
+const types={webp:'image/webp',bin:'application/octet-stream',mjs:'text/javascript',html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',jpg:'image/jpeg',avif:'image/avif',woff2:'font/woff2'}
 http.createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store')
  res.setHeader('X-Content-Type-Options','nosniff')
@@ -15,6 +15,17 @@ http.createServer(async(req,res)=>{
  if(req.headers.host!==address)return fail(403,'Host')
  const url=new URL(req.url,'http://'+address)
  const name=url.pathname.slice(1)||'index.html'
+ if(/^save-locked\/(owner|p(?:0[1-9]|1[0-9]|2[0-4]))$/.test(name)){
+  if(req.method!=='POST'||req.headers.origin!=='http://'+address||req.headers['content-type']!=='application/octet-stream')return fail(403,'Origin')
+  const file=name.split('/')[1]+'.bin'
+  const parts=[];let n=0
+  for await(const part of req){n+=part.length;if(n>12000000)return fail(413,'Size');parts.push(part)}
+  const data=Buffer.concat(parts)
+  const path='../vault/'+file
+  if(n<45||!fs.existsSync(path)||!data.subarray(0,16).equals(fs.readFileSync(path).subarray(0,16)))return fail(409,'Conflict')
+  fs.writeFileSync(path+'.tmp',data,{mode:0o600});fs.renameSync(path+'.tmp',path);fs.copyFileSync(path,'dist/vault/'+file)
+  return res.end('Saved')
+ }
  if(name==='api'){
  if(req.method!=='POST'||req.headers.origin!=='http://'+address||req.headers['content-type']!=='application/json')return fail(403,'Origin')
  let body=''
@@ -33,7 +44,7 @@ http.createServer(async(req,res)=>{
  }catch(err){fail(400,err.message)}
  return
  }
- if(req.method!=='GET'||!/^((vendor\/fonts|vendor|assets)\/)?[a-zA-Z0-9_.-]+$/.test(name)||name.includes('..'))return fail(404,'Not found')
+ if(req.method!=='GET'||!/^((vendor\/fonts|vendor|assets|vault|media)\/)?[a-zA-Z0-9_.-]+$/.test(name)||name.includes('..'))return fail(404,'Not found')
  const type=types[name.split('.').pop()]
  if(!type)return fail(404,'Not found')
  res.setHeader('Content-Type',type+(type.startsWith('text/')?'; charset=utf-8':''))

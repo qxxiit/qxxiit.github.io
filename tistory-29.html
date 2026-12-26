@@ -1,0 +1,32 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="문정현의 컴퓨터과학 노트, 연구, 피아노 커버와 그림"><title>SOLID &amp; Design Patterns · qxxiit</title><link rel="icon" href="assets/mark.svg"><link rel="stylesheet" href="vendor/katex.min.css"><link rel="stylesheet" href="assets/main.css"><script src="assets/theme.js"></script></head><body>
+<header><div class="wrap flex"><a class="logo" href="index.html"><img src="assets/mark.svg" alt="">qxxiit</a>
+<nav><a class="" href="index.html" >Home</a><a class="active" href="notes.html" >Notes</a><a class="" href="research.html" >Research</a><a class="" href="playground.html" >Playground</a><a class="" href="studio.html" >Studio</a><a class="" href="about.html" >About</a><a class="" href="locked.html" >Locked</a></nav>
+<div class="actions"><button aria-label="검색" id="find"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M17 10.5a6.7 6.7 0 1 1-13.4 0 6.7 6.7 0 0 1 13.4 0ZM15.6 15.6 21 21"/></svg><kbd>/</kbd></button><button aria-label="테마 변경" id="theme"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button><button aria-label="메뉴" id="menu"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button></div></div></header><main class="wrap"><div class="reading"><article><a class="more" href="notes.html" >Notes<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a><h1>SOLID &amp; Design Patterns</h1><div class="meta">CSED232 · 2026-06-03 </div><div class="prose"><h4 id="s1">주요 개념들</h4><ol>
+<li>Single Responsibility Principle &amp; High Cohesion</li>
+<li>Open-Closed Principle &amp; Strategy Pattern</li>
+<li>Dependency Inversion Principle &amp; Observer Pattern</li>
+<li>Interface Segregation Principle</li>
+</ol>
+<hr>
+<h2 id="s2">1. SRP (Single Responsibility Principle) &amp; High Cohesion</h2><ul>
+<li><strong>클래스는 반드시 한 가지 일만.</strong></li>
+<li>모든 것을 다 처리하는 &#39;God Object&#39; → 유지보수와 재사용성이 불가능.</li>
+<li>클래스가 작고, 비슷한 역할을 하는 내부 변수와 메서드가 논리적으로 강하게 결합되어 있을 때 (high cohesion) → SRP가 지켜짐.</li>
+</ul>
+<h2 id="s3">2. OCP (Open-Closed Principle) &amp; Strategy Pattern</h2><ul>
+<li><strong>Open for 확장(Extension), Closed for 수정(Modification).</strong></li>
+<li>새 기능 필요 → <strong>Interface나 Abstract class를 구현하는 새 클래스 추가</strong></li>
+<li><strong>Strategy Pattern:</strong> 알고리즘은 냅두고, 구체적인 방식만 갈아끼울 수 있도록 인터페이스를 뺴냄. → OCP 달성.</li>
+</ul>
+<h2 id="s4">3. DIP (Dependency Inversion Principle) &amp; Observer Pattern</h2><ul>
+<li><strong>상위 모듈이 하위 모듈에 직접 의존하면 안됨. → 둘 다 추상화(Interface)에 의존해야 함.</strong></li>
+<li>객체 생성의 책임을 외부로 넘기는 <strong>Inversion of Control → Low Coupling &amp; Easy Test</strong></li>
+<li><strong>Observer Pattern:</strong> 상태가 변하는 객체가 구체적인 관찰자들을 알 필요 없이, 공통 인터페이스만 호출하게 만듦. → DIP + OCP</li>
+</ul>
+<h2 id="s5">4. ISP (Interface Segregation Principle)</h2><ul>
+<li><strong>클라이언트가 자신이 사용하지 않는 메서드에 억지로 의존하게 만들면 안됨. 뚱뚱한 인터페이스를 작고 목적에 맞는 여러 개의 인터페이스로 쪼개기.</strong></li>
+<li><strong>vs. SRP:</strong> SRP는 class에 초점을, ISP는 interface에 초점을 둠.</li>
+<li><strong>A<strong><strong>dapte</strong></strong>r Pattern:</strong> 내가 필요한 얇은 인터페이스(Target)을 만들고, 기존의 무거운 클래스(Adaptee)를 감싸서(Composition) 연결해주면 ISP와 DIP를 모두 만족하는 깔끔한 설계가 나옴.</li>
+</ul>
+</div></article><aside><small>CONTENTS</small><a class="" href="#s2" >1. SRP (Single Responsibility Principle) &amp; High Cohesion</a><a class="" href="#s3" >2. OCP (Open-Closed Principle) &amp; Strategy Pattern</a><a class="" href="#s4" >3. DIP (Dependency Inversion Principle) &amp; Observer Pattern</a><a class="" href="#s5" >4. ISP (Interface Segregation Principle)</a></aside></div></main><footer class="wrap flex"><span>© 2026 qxxiit</span><a href="locked.html">잠긴 글</a><a href="#">맨 위로 ↑</a></footer>
+<dialog><div class="flex"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M17 10.5a6.7 6.7 0 1 1-13.4 0 6.7 6.7 0 0 1 13.4 0ZM15.6 15.6 21 21"/></svg><input type="search" aria-label="검색어" placeholder="제목, 과목, 키워드로 검색" autofocus><button aria-label="닫기"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14m0-14L5 19"/></svg></button></div><div id="results"></div></dialog><script src="catalog.js"></script><script src="app.js"></script></body></html>

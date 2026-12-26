@@ -21,7 +21,7 @@ document.onkeydown=ev=>{
  if(!dialog.open&&ev.key==='/'&&!ev.target.matches('input,select,textarea')){ev.preventDefault();q('#find').click()}
  if(dialog.open&&ev.key==='Enter'&&ev.target===input)q('#results a')?.click()
 }
-if(q('.filters')){
+if(q('#entries')){
  const f=()=>{let count=0
  for(const a of document.querySelectorAll('.row')){
  a.hidden=!(a.textContent.toLowerCase().includes(q('.filters input').value.trim().toLowerCase())&&(!q('select').value||a.querySelector('span').textContent===q('select').value))
@@ -39,3 +39,18 @@ if(q('.changer')){
  })
 }
 hydrate()
+
+const zoom=document.createElement('dialog')
+zoom.id='photoZoom'
+zoom.innerHTML='<button type="button" aria-label="이미지 닫기">×</button><img alt="">'
+document.body.append(zoom)
+function dismissImage(){zoom.close();zoom.querySelector('img').removeAttribute('src')}
+zoom.onclick=dismissImage
+zoom.onclose=()=>zoom.querySelector('img').removeAttribute('src')
+window.addEventListener('pagehide',dismissImage)
+document.addEventListener('click',ev=>{
+ if(!ev.target.matches('.prose img')||ev.target.closest('a'))return
+ zoom.querySelector('img').src=ev.target.src
+ zoom.showModal()
+ zoom.scrollTo(0,0)
+})

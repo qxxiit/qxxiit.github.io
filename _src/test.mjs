@@ -6,7 +6,7 @@ import {join} from 'node:path'
 import {execFileSync} from 'node:child_process'
 import {render} from './render.mjs'
 import {build,published,slugOk} from './build.mjs'
-import {archive} from './archive.mjs'
+const archive=published().filter(p=>p.originalId)
 import {editor} from './standalone.mjs'
 import {save,list,content} from './storage.mjs'
 import {hydrate} from './assets/labs.js'
@@ -38,8 +38,11 @@ test('Editor bundles compile and render identically',()=>{
 test('Save, reopen, publish, edit privately and clean build in isolation',()=>{
  const cwd=process.cwd(),dir=fs.mkdtempSync(join(tmpdir(),'qxxiit-check-'))
  try{
- for(const f of ['assets','posts','vendor'])fs.cpSync(f,join(dir,f),{recursive:true})
- process.chdir(dir)
+ for(const f of ['assets','posts','vendor','render.mjs','locked-fragment.html'])fs.cpSync(f,join(dir,f),{recursive:true})
+ fs.mkdirSync(join(dir,'project'))
+ for(const name of ['assets','posts','vendor','render.mjs','locked-fragment.html'])fs.renameSync(join(dir,name),join(dir,'project',name))
+ for(const name of ['media','vault'])if(fs.existsSync('../'+name))fs.cpSync('../'+name,join(dir,name),{recursive:true})
+ process.chdir(join(dir,'project'))
  const p={slug:'example',title:'PRIVATE_TITLE',tag:'Tag',date:'2026-12-27',summary:'',subject:'Notes',body:'PRIVATE_BODY'}
  save(p);assert.equal(content(p.slug).body,p.body);assert.ok(list().some(x=>x.slug===p.slug&&x.draft))
  build();assert.ok(!fs.existsSync('dist/example.html'))
