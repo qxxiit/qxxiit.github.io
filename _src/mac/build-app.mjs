@@ -42,7 +42,7 @@ try{
  fs.writeFileSync(path.join(ui,'bundle.js'),script)
  run(process.execPath,'--check',path.join(ui,'bundle.js'))
  const esc=v=>v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
- const info={CFBundleExecutable:'QxxiitEditor',CFBundleName:'Qxxiit Editor',CFBundleDisplayName:'Qxxiit Editor',CFBundleIdentifier:'io.github.qxxiit.editor',CFBundleVersion:'3',CFBundleShortVersionString:'1.2',CFBundlePackageType:'APPL',CFBundleIconFile:'Qxxiit.icns',LSMinimumSystemVersion:'14.0',NSPrincipalClass:'NSApplication',WorkspacePath:process.cwd()}
+ const info={CFBundleExecutable:'QxxiitEditor',CFBundleName:'Qxxiit Editor',CFBundleDisplayName:'Qxxiit Editor',CFBundleIdentifier:'io.github.qxxiit.editor',CFBundleVersion:'4',CFBundleShortVersionString:'1.2.1',NSDocumentsFolderUsageDescription:'블로그 원고와 티스토리 백업을 읽고 편집한 초안을 이 Mac에 저장합니다.',CFBundlePackageType:'APPL',CFBundleIconFile:'Qxxiit.icns',LSMinimumSystemVersion:'14.0',NSPrincipalClass:'NSApplication',WorkspacePath:process.cwd()}
  fs.writeFileSync(path.join(root,'Info.plist'),'<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>'+Object.entries(info).map(([k,v])=>'<key>'+k+'</key><string>'+esc(v)+'</string>').join('')+'<key>NSHighResolutionCapable</key><true/></dict></plist>')
  run('/usr/bin/codesign','--force','--sign','-','--timestamp=none',path.dirname(root))
  run('/usr/bin/codesign','--verify','--strict',path.dirname(root))
@@ -50,12 +50,23 @@ try{
   if(!read(app+'/Contents/Info.plist').includes('io.github.qxxiit.editor'))throw Error('Unrelated app exists')
   fs.renameSync(app,path.join(dir,'previous.app'))
  }
- try{fs.renameSync(path.dirname(root),app)}catch(error){
+ try{
+  fs.renameSync(path.dirname(root),app)
+  // Finder may attach layout metadata just after a bundle is moved.
+  // Only remove it from our generated app. Leave security attributes intact.
+  for(const wait of [200,500,1000]){
+   await new Promise(resolve=>setTimeout(resolve,wait))
+   const attrs=execFileSync('/usr/bin/xattr',[app],{encoding:'utf8'}).split('\n')
+   if(attrs.includes('com.apple.FinderInfo'))run('/usr/bin/xattr','-d','com.apple.FinderInfo',app)
+   try{
+    run('/usr/bin/codesign','--verify','--strict',app)
+    break
+   }catch(error){if(wait===1000)throw error}
+  }
+ }catch(error){
+  if(fs.existsSync(app))fs.renameSync(app,path.join(dir,'failed.app'))
   if(fs.existsSync(path.join(dir,'previous.app')))fs.renameSync(path.join(dir,'previous.app'),app)
   throw error
  }
- const attrs=execFileSync('/usr/bin/xattr',[app],{encoding:'utf8'}).split('\n')
- if(attrs.includes('com.apple.FinderInfo'))run('/usr/bin/xattr','-d','com.apple.FinderInfo',app)
- run('/usr/bin/codesign','--verify','--strict',app)
  console.log('Built '+app)
 }finally{fs.rmSync(dir,{recursive:true,force:true})}

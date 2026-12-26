@@ -77,6 +77,29 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             } else {self.window.title = "Qxxiit Editor"}
         }
     }
+    // The user may grant access to the known project through the standard
+    // macOS folder chooser. Never switch to a different workspace implicitly.
+    private func chooseProject(id:Int){
+        let folder = URL(fileURLWithPath:sourceDir,isDirectory:true).standardizedFileURL
+        let panel = NSOpenPanel()
+        panel.title = "원고 폴더 연결"
+        panel.prompt = "이 폴더 선택"
+        panel.message = "qxxiit-pages 안의 _src 폴더를 선택하세요. 원고를 읽고 이 폴더에 초안을 저장합니다."
+        panel.directoryURL = folder
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.beginSheetModal(for: window) { result in
+            guard result == .OK, let chosen = panel.url else {
+                self.deliver(["id":id,"ok":true,"value":false]);return
+            }
+            guard chosen.standardizedFileURL.path == folder.path else {
+                self.deliver(["id":id,"ok":false,"error":"qxxiit-pages 안의 _src 폴더를 선택하세요."]);return
+            }
+            self.deliver(["id":id,"ok":true,"value":true])
+        }
+    }
     private func saveMarkdown(_ cmd:[String:Any], id:Int){
         guard !exporting, let markdown = cmd["md"] as? String else {
             deliver(["id":id,"ok":false,"error":"이미 저장 창을 열었습니다."]);return
@@ -122,6 +145,7 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             mayQuit = true; NSApp.reply(toApplicationShouldTerminate:true);return
         }
         if action == "device" {NSWorkspace.shared.open(URL(string:"https://github.com/login/device")!);return}
+        if action == "chooseProject", let id = cmd["id"] as? Int {chooseProject(id:id);return}
         if action == "exportMarkdown", let id = cmd["id"] as? Int {saveMarkdown(cmd,id:id);return}
         if action == "view" || action == "copy" {
             guard let raw = cmd["url"] as? String,let url = URL(string:raw),url.scheme=="https",
@@ -153,8 +177,21 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             }
             do {
                 if action == "list" {DispatchQueue.main.async {self.window.title = "Qxxiit Editor · 원고 폴더 연결 중"}}
+                if action == "list" {
+                    // Make file access visible as a request by the foreground
+                    // application before handing the project to the child.
+                    do {
+                        _ = try FileManager.default.contentsOfDirectory(atPath:self.sourceDir + "/posts")
+                    } catch {
+                        fail("원고 폴더를 열지 못했어요. 폴더 위치와 접근 권한을 확인하세요.")
+                        return
+                    }
+                }
                 try worker.run()
-                DispatchQueue.main.async {self.active = worker}
+                DispatchQueue.main.async {
+                    self.active = worker
+                    if action == "list" {self.window.title = "Qxxiit Editor · 원고 읽기 준비 중"}
+                }
                 try input.fileHandleForWriting.write(contentsOf:request)
                 try input.fileHandleForWriting.close()
                 var buffer = Data(),received = false

@@ -206,3 +206,11 @@ dialog label{font-size:13px;font-weight:580}
  #shell :is(input,select,button):focus-visible{outline-color:var(--red)}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+#startup{margin:auto;max-width:540px;text-align:center;padding:32px}
+#startup img{margin:0 auto 18px}
+#startup h1{font:650 24px/1.4 var(--sans)}
+#startup p{font-size:14px;line-height:1.7;color:var(--muted);margin:12px 0 20px}
+#startupHelp{border-top:1px solid var(--line);padding-top:8px}
+#startupHelp button{margin:0 5px}
+#retryLoad{border:1px solid var(--line);padding:9px 15px}
