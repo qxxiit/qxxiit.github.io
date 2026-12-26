@@ -1,0 +1,290 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="문정현의 컴퓨터과학 노트, 연구, 피아노 커버와 그림"><title>10/6 SMP · qxxiit</title><link rel="icon" href="assets/mark.svg"><link rel="stylesheet" href="vendor/katex.min.css"><link rel="stylesheet" href="assets/main.css"><script src="assets/theme.js"></script></head><body>
+<header><div class="wrap flex"><a class="logo" href="index.html"><img src="assets/mark.svg" alt="">qxxiit</a>
+<nav><a class="" href="index.html" >Home</a><a class="active" href="notes.html" >Notes</a><a class="" href="research.html" >Research</a><a class="" href="playground.html" >Playground</a><a class="" href="studio.html" >Studio</a><a class="" href="about.html" >About</a><a class="" href="locked.html" >Locked</a></nav>
+<div class="actions"><button aria-label="검색" id="find"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M17 10.5a6.7 6.7 0 1 1-13.4 0 6.7 6.7 0 0 1 13.4 0ZM15.6 15.6 21 21"/></svg><kbd>/</kbd></button><button aria-label="테마 변경" id="theme"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button><button aria-label="메뉴" id="menu"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button></div></div></header><main class="wrap"><div class="reading"><article><a class="more" href="notes.html" >Notes<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a><h1>10/6 SMP</h1><div class="meta">CSED211 · 2026-10-06 </div><div class="prose"><h2 id="s1">1. History of Intel Processors</h2><p>x86 = <strong>CISC</strong>: instruction 종류와 format이 많음 (실제 Linux 프로그램은 그중 일부만 사용). 속도는 RISC를 따라잡았지만 전력 효율은 RISC (ARM 등)가 우세.</p>
+<p>8086 (1978, 16-bit) → 386 (1985, 32-bit = IA32) → Pentium 4E (2004, 64-bit = x86-64) → Core 2 (2006, multi-core). 8086까지 backward compatible이라 quirk가 많음.</p>
+<p>x86-64는 AMD가 먼저 만듦 (AMD64). Intel은 IA64 (Itanium) 실패 후 거의 같은 EM64T를 채택. 수업은 x86-64만 다룸.</p>
+<h2 id="s2">2. C, Assembly, and Machine Code</h2><h3 id="s3">ISA vs. Microarchitecture</h3><div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>ISA</th>
+<th>Microarchitecture</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>정의</td>
+<td>올바른 assembly/machine code를 쓰려면 알아야 하는 부분 (&quot;무엇을 하나&quot;)</td>
+<td>ISA의 구현 (&quot;어떻게, 얼마나 빠르게&quot;)</td>
+</tr>
+<tr>
+<td>예</td>
+<td>instruction format과 addressing mode, register 개수·크기, condition flag의 의미, binary encoding</td>
+<td>instruction당 cycle 수, cache 구성·크기, cycle당 fetch 수, core frequency·개수</td>
+</tr>
+</tbody></table></div>
+<p>ISA 예: x86, IA32, Itanium, x86-64 / ARM (휴대폰) / RISC-V (open-source). ISA가 같으면 Intel이든 AMD든 같은 program이 돎.</p>
+<h3 id="s4">Programmer-Visible State</h3><p><img loading="lazy" alt="그림 1" src="./media/p49-01.webp"></p>
+<ul>
+<li>PC (<code>%rip</code>): 다음 instruction의 address</li>
+<li>Register file: 자주 쓰는 program data</li>
+<li>Condition codes: 가장 최근 arithmetic 결과의 status → conditional branch에 사용</li>
+<li>Memory: byte-addressable array (code, user data, OS data, stack)</li>
+</ul>
+<h3 id="s5">C → Object Code</h3><p><code>gcc -Og p1.c p2.c -o p</code> (<code>-Og</code>: debugging용 기본 optimization만)</p>
+<p><img loading="lazy" alt="그림 2" src="./media/p49-02.webp"></p>
+<p>Assembler: instruction마다 binary로 encoding. 거의 완성된 image지만 다른 파일과의 linkage는 빠져 있음.</p>
+<p>Linker: 파일 사이 reference를 resolve하고 static run-time library (<code>malloc</code>, <code>printf</code>)를 합침. 일부 library는 실행 시작 때 dynamic link.</p>
+<h3 id="s6">Assembly의 특징</h3><p>Data: integer 1/2/4/8 bytes (data와 address(untyped pointer) 모두), floating point 4/8/10 bytes. Array·struct 같은 aggregate type은 없음 → memory에 연속으로 놓인 byte일 뿐.</p>
+<p>Operation: register·memory data에 arithmetic / register ↔ memory 이동 (load, store) / control 이동 (jump, conditional branch)</p>
+<h3 id="s7">Object Code와 Disassembly</h3><p><code>sumstore</code> (<code>long t = plus(x, y); *dest = t;</code>)를 <code>objdump -d sum</code>으로 보면:</p>
+<pre><small>plaintext</small><button class="copy">복사</button><code><span class="kw">0000000000400595</span> &lt;sumstore&gt;:
+  <span class="kw">400595</span>: <span class="kw">53</span>                 push   %rbx
+  <span class="kw">400596</span>: <span class="kw">48</span> <span class="kw">89</span> d3           mov    %rdx,%rbx
+  <span class="kw">400599</span>: e8 f2 ff ff ff     callq  <span class="kw">400590</span> &lt;plus&gt;
+  40059e: <span class="kw">48</span> <span class="kw">89</span> <span class="kw">03</span>           mov    %rax,(%rbx)
+  4005a1: 5b                 pop    %rbx
+  4005a2: c3                 retq</code></pre><p>총 14 bytes, instruction 길이는 1·3·5 bytes (x86은 가변 길이).</p>
+<p><code>*dest = t;</code> → <code>movq %rax, (%rbx)</code>: 8-byte 값 (quad word)을 memory로. t는 <code>%rax</code>, dest는 <code>%rbx</code>, *dest는 <code>M[%rbx]</code>. Object code는 <code>48 89 03</code> (3 bytes).</p>
+<p>gdb에서는 <code>disassemble sumstore</code>, <code>x/14xb sumstore</code> (sumstore부터 14 bytes를 hex로).</p>
+<h2 id="s8">3. Registers, Operands, and Move</h2><h3 id="s9">x86-64 Integer Registers</h3><p><img loading="lazy" alt="그림 3" src="./media/p49-03.webp"></p>
+<p>64-bit register 16개, 하위 4 byte 이름은 그림대로. 하위 2·1 byte는 <code>%ax</code>·<code>%al</code>, <code>%si</code>·<code>%sil</code>, <code>%sp</code>·<code>%spl</code>, <code>%r8w</code>·<code>%r8b</code> 꼴.</p>
+<p>Return value는 <code>%rax</code>, argument는 <code>%rdi</code> → <code>%rsi</code> → <code>%rdx</code> → <code>%rcx</code> → <code>%r8</code> → <code>%r9</code> 순서 (Procedure에서 자세히). <code>%rsp</code>는 stack pointer라 특수 용도.</p>
+<blockquote>
+<p>[주의] 32-bit register에 쓰면 (예: <code>%eax</code>) 64-bit register의 상위 32 bit가 0이 됨. 16·8-bit에 쓰면 나머지 bit는 그대로.</p>
+</blockquote>
+<h3 id="s10">Moving Data: movq Src, Dest</h3><p>AT&amp;T syntax는 <strong>source가 앞, destination이 뒤</strong>.</p>
+<p>Operand: Immediate (상수, <code>$0x400</code>, <code>$-533</code>, 1/2/4 bytes로 encoding) / Register (16개 중 하나) / Memory (address부터 연속 8 bytes, <code>(%rax)</code>)</p>
+<p><img loading="lazy" alt="그림 4" src="./media/p49-04.webp"></p>
+<blockquote>
+<p>[주의] Mem → Mem은 instruction 하나로 불가. register로 load한 뒤 store해야 함 (2개).</p>
+</blockquote>
+<h3 id="s11">Suffix</h3><div class="scroll"><table>
+<thead>
+<tr>
+<th>Suffix</th>
+<th>크기</th>
+<th>C type</th>
+<th>Register</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>b</code></td>
+<td>1 byte</td>
+<td>char</td>
+<td><code>%al</code></td>
+</tr>
+<tr>
+<td><code>w</code></td>
+<td>2 bytes (word)</td>
+<td>short</td>
+<td><code>%ax</code></td>
+</tr>
+<tr>
+<td><code>l</code></td>
+<td>4 bytes (long word)</td>
+<td>int</td>
+<td><code>%eax</code></td>
+</tr>
+<tr>
+<td><code>q</code></td>
+<td>8 bytes (quad word)</td>
+<td>long, pointer</td>
+<td><code>%rax</code></td>
+</tr>
+</tbody></table></div>
+<p>Register로 크기를 알 수 있으면 suffix 생략 가능 (<code>imul %rcx, %rax</code> = <code>imulq %rcx, %rax</code>). 붙이면 register 크기와 맞아야 함: <code>movq %eax, (%rbx)</code> → error.</p>
+<h3 id="s12">Memory Addressing Modes</h3><p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>D</mi><mo stretchy="false">(</mo><msub><mi>R</mi><mi>b</mi></msub><mo separator="true">,</mo><msub><mi>R</mi><mi>i</mi></msub><mo separator="true">,</mo><mi>S</mi><mo stretchy="false">)</mo><mtext>  </mtext><mo>→</mo><mtext>  </mtext><mrow><mi mathvariant="normal">M</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">m</mi></mrow><mo stretchy="false">[</mo><mrow><mi mathvariant="normal">R</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">g</mi></mrow><mo stretchy="false">[</mo><msub><mi>R</mi><mi>b</mi></msub><mo stretchy="false">]</mo><mo>+</mo><mi>S</mi><mo>×</mo><mrow><mi mathvariant="normal">R</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">g</mi></mrow><mo stretchy="false">[</mo><msub><mi>R</mi><mi>i</mi></msub><mo stretchy="false">]</mo><mo>+</mo><mi>D</mi><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">D(R_b, R_i, S) \;\rightarrow\; \mathrm{Mem}[\mathrm{Reg}[R_b] + S \times \mathrm{Reg}[R_i] + D]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm">Mem</span></span><span class="mopen">[</span><span class="mord"><span class="mord mathrm" style="margin-right:0.0139em;">Reg</span></span><span class="mopen">[</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">b</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">]</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.0576em;">S</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathrm" style="margin-right:0.0139em;">Reg</span></span><span class="mopen">[</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.0077em;">R</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0077em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">]</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.0278em;">D</span><span class="mclose">]</span></span></span></span></span></p>
+<p>D: 상수 (1/2/4 bytes) · Rb: 아무 register · Ri: <code>%rsp</code> 빼고 아무거나 · S: 1, 2, 4, 8</p>
+<p>S가 1·2·4·8인 이유: char, short, int/float, long/double/pointer의 크기. Rb에 배열 시작, Ri에 index를 넣으면 <code>a[i]</code>의 address가 한 번에 나옴.</p>
+<p>생략형: <code>(R)</code> = Mem[Reg[R]] (pointer dereference), <code>D(R)</code> = Mem[Reg[R] + D], <code>(Rb,Ri)</code>, <code>D(Rb,Ri)</code>, <code>(Rb,Ri,S)</code>. Rb를 비우면 0.</p>
+<p>예) <code>%rdx = 0xf000</code>, <code>%rcx = 0x0100</code></p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Expression</th>
+<th>계산</th>
+<th>Address</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0x8(%rdx)</code></td>
+<td>0xf000 + 0x8</td>
+<td>0xf008</td>
+</tr>
+<tr>
+<td><code>(%rdx,%rcx)</code></td>
+<td>0xf000 + 0x100</td>
+<td>0xf100</td>
+</tr>
+<tr>
+<td><code>(%rdx,%rcx,4)</code></td>
+<td>0xf000 + 4 × 0x100</td>
+<td>0xf400</td>
+</tr>
+<tr>
+<td><code>0x80(,%rdx,2)</code></td>
+<td>2 × 0xf000 + 0x80</td>
+<td>0x1e080</td>
+</tr>
+<tr>
+<td><code>0x10(%rcx,%rcx,8)</code></td>
+<td>0x100 + 8 × 0x100 + 0x10</td>
+<td>0x910</td>
+</tr>
+<tr>
+<td><code>-0x8(%rdx,%rcx,2)</code></td>
+<td>0xf000 + 2 × 0x100 − 0x8</td>
+<td>0xf1f8</td>
+</tr>
+</tbody></table></div>
+<h3 id="s13">예: swap()</h3><pre><small>plaintext</small><button class="copy">복사</button><code><span class="comment"># void swap(long *xp, long *yp)    xp: %rdi, yp: %rsi</span>
+swap:
+    movq  (%rdi), %rax    <span class="comment"># t0 = *xp   (load)</span>
+    movq  (%rsi), %rdx    <span class="comment"># t1 = *yp   (load)</span>
+    movq  %rdx, (%rdi)    <span class="comment"># *xp = t1   (store)</span>
+    movq  %rax, (%rsi)    <span class="comment"># *yp = t0   (store)</span>
+    ret</code></pre><p><img loading="lazy" alt="그림 5" src="./media/p49-05.webp"></p>
+<p><code>%rdi</code> = xp = 0x120, <code>%rsi</code> = yp = 0x100일 때. register에 든 address는 그대로이고, 그 address의 memory 값만 바뀜.</p>
+<h2 id="s14">4. Arithmetic &amp; Logical Operations</h2><h3 id="s15">leaq Src, Dst</h3><p>Load Effective Address: Src의 address 식을 계산해 <strong>그 address 값</strong>을 Dst에 저장. <strong>Memory에 접근하지 않음.</strong></p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Assembly</th>
+<th>C</th>
+<th>Memory</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>mov 6(%rbx,%rdi,8), %ax</code></td>
+<td><code>ax = *(rbx + rdi*8 + 6)</code></td>
+<td>load</td>
+</tr>
+<tr>
+<td><code>xor %ax, 6(%rbx,%rdi,8)</code></td>
+<td><code>*(rbx + rdi*8 + 6) ^= ax</code></td>
+<td>load + store</td>
+</tr>
+<tr>
+<td><code>lea 6(%rbx,%rdi,8), %rax</code></td>
+<td><code>rax = rbx + rdi*8 + 6</code></td>
+<td>없음</td>
+</tr>
+</tbody></table></div>
+<p>용도: ① memory 참조 없이 address 계산 (<code>p = &amp;x[i];</code>) ② <code>x + k*y</code> (k = 1, 2, 4, 8) 꼴의 산술</p>
+<p>Compiler가 산술에 즐겨 쓰는 이유: 복잡한 계산을 instruction 하나로 / 몇 안 되는 three-operand instruction (source를 보존한 채 다른 register에 결과) / condition code를 안 건드림</p>
+<pre><small>plaintext</small><button class="copy">복사</button><code><span class="comment"># long m12(long x) { return x*12; }</span>
+leaq  (%rdi,%rdi,<span class="kw">2</span>), %rax   <span class="comment"># t = x + 2x = 3x</span>
+salq  $<span class="kw">2</span>, %rax              <span class="comment"># t &lt;&lt; 2 = 12x  (imulq 없이 곱셈)</span>
+ret</code></pre><h3 id="s16">Arithmetic Operations</h3><div class="scroll"><table>
+<thead>
+<tr>
+<th>Format</th>
+<th>Computation</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>addq Src, Dest</code></td>
+<td>Dest = Dest + Src</td>
+<td></td>
+</tr>
+<tr>
+<td><code>subq Src, Dest</code></td>
+<td>Dest = Dest − Src</td>
+<td>순서 주의</td>
+</tr>
+<tr>
+<td><code>imulq Src, Dest</code></td>
+<td>Dest = Dest × Src</td>
+<td></td>
+</tr>
+<tr>
+<td><code>salq Src, Dest</code></td>
+<td>Dest = Dest &lt;&lt; Src</td>
+<td><code>shlq</code>와 같음</td>
+</tr>
+<tr>
+<td><code>sarq Src, Dest</code></td>
+<td>Dest = Dest &gt;&gt; Src</td>
+<td>arithmetic</td>
+</tr>
+<tr>
+<td><code>shrq Src, Dest</code></td>
+<td>Dest = Dest &gt;&gt; Src</td>
+<td>logical</td>
+</tr>
+<tr>
+<td><code>xorq</code>, <code>andq</code>, <code>orq</code></td>
+<td>Dest = Dest ^ Src (&amp;, | 도 같은 꼴)</td>
+<td></td>
+</tr>
+<tr>
+<td><code>incq</code>, <code>decq</code>, <code>negq</code>, <code>notq</code> Dest</td>
+<td>Dest + 1, Dest − 1, −Dest, ~Dest</td>
+<td>one-operand</td>
+</tr>
+</tbody></table></div>
+<blockquote>
+<p>[주의] Argument 순서: <code>subq %rax, %rdx</code>는 rdx = rdx − rax.</p>
+</blockquote>
+<p>Signed/unsigned 구분이 없는 이유: add, sub, (하위 w bit) mul은 bit-level 동작이 같음 (1주차). Right shift만 달라서 <code>sarq</code>와 <code>shrq</code>가 따로 있음.</p>
+<h3 id="s17">예: arith()</h3><pre><small>plaintext</small><button class="copy">복사</button><code><span class="comment"># long arith(long x, long y, long z)   x: %rdi, y: %rsi, z: %rdx</span>
+arith:
+    leaq  (%rdi,%rsi), %rax     <span class="comment"># t1 = x + y</span>
+    addq  %rdx, %rax            <span class="comment"># t2 = z + t1</span>
+    leaq  (%rsi,%rsi,<span class="kw">2</span>), %rdx   <span class="comment"># 3y (다 쓴 z 자리 재사용)</span>
+    salq  $<span class="kw">4</span>, %rdx              <span class="comment"># t4 = 3y &lt;&lt; 4 = 48y</span>
+    leaq  <span class="kw">4</span>(%rdi,%rdx), %rcx    <span class="comment"># t5 = x + 4 + t4 (t3 생략)</span>
+    imulq %rcx, %rax            <span class="comment"># rval = t2 * t5</span>
+    ret                         <span class="comment"># return value: %rax</span></code></pre><p>C의 <code>*</code>는 두 번인데 <code>imulq</code>는 한 번 (y*48 → lea + shift). Compiler는 결과만 같으면 C와 다른 순서·조합을 고름.</p>
+<h2 id="s18">5. 기출</h2><p><strong>(1) [2023, 2024 Midterm]</strong> 초기값 <code>%rax = 0x32</code>, <code>%rbx = 0x73</code>, <code>%rcx = 0x10</code>, <code>%rdx = 0x04</code>, <code>%rbp = 0x00FFFA7300000000</code>, <code>%rsp = 0x0FFE001000183690</code>에서 (a)~(e)를 차례로 실행.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Instruction</th>
+<th>바뀐 register</th>
+<th>Memory access</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>(a) <code>addq %rbx, %rax</code></td>
+<td><code>%rax = 0xa5</code></td>
+<td>X</td>
+</tr>
+<tr>
+<td>(b) <code>sarq $2, %rax</code></td>
+<td><code>%rax = 0x29</code></td>
+<td>X</td>
+</tr>
+<tr>
+<td>(c) <code>leaq (%rsp,%rdx,4), %rbx</code></td>
+<td><code>%rbx = 0x0FFE0010001836A0</code></td>
+<td>X (lea)</td>
+</tr>
+<tr>
+<td>(d) <code>movq %rbp, 0x10(%rbx,%rcx,8)</code></td>
+<td>없음</td>
+<td>O (store), <code>0x0FFE001000183730</code></td>
+</tr>
+<tr>
+<td>(e) <code>movl %eax, %rbp</code></td>
+<td><code>%rbp = 0x29</code></td>
+<td>X</td>
+</tr>
+</tbody></table></div>
+<blockquote>
+<p>[주의] (e)는 실제로는 크기가 안 맞아 assembler error (<code>movl %eax, %ebp</code>가 맞는 형태). 답안 의도: 32-bit 쓰기라 상위 32 bit가 0 → <code>%rbp = 0x0000000000000029</code>.</p>
+</blockquote>
+<p><strong>(2) [2024 Midterm]</strong> <code>x * 20</code>을 leaq, salq, ret로</p>
+<pre><small>plaintext</small><button class="copy">복사</button><code>leaq  (%rdi,%rdi,<span class="kw">4</span>), %rax   <span class="comment"># 5x</span>
+salq  $<span class="kw">2</span>, %rax              <span class="comment"># 5x &lt;&lt; 2 = 20x</span>
+ret</code></pre><p><code>leaq (%rdi,%rdi,1), %rdi</code> 두 번 + <code>leaq (%rdi,%rdi,4), %rax</code>도 정답. 이점: <code>imulq</code>가 2 cycle보다 오래 걸리면 더 빠름.</p>
+<p><strong>(3) [2025 Midterm]</strong> ISA: (a) instruction format·addressing mode, (c) register 개수·크기, (f) condition flag의 의미, (h) binary encoding. 나머지 (b)(d)(e)(g)(i)(j)는 Microarchitecture (2절 표).</p>
+<p><strong>(4) [2025 Midterm]</strong> <code>x * 14</code>를 imul 없이 최소 instruction으로</p>
+<pre><small>plaintext</small><button class="copy">복사</button><code>leaq  (%rdi,%rdi,<span class="kw">2</span>), %rax   <span class="comment"># 3x</span>
+leaq  (%rdi,%rax,<span class="kw">4</span>), %rax   <span class="comment"># x + 4 * 3x = 13x</span>
+addq  %rdi, %rax            <span class="comment"># 14x</span>
+ret</code></pre><p>요즘 compiler가 imul을 쓰는 이유: 옛 CPU에서는 imul이 basic instruction 여러 개보다 훨씬 느렸음. 지금은 약 3 cycle이라 성능 손해가 없고, instruction 수는 줄어듦.</p>
+</div></article><aside><small>CONTENTS</small><a class="" href="#s1" >1. History of Intel Processors</a><a class="" href="#s2" >2. C, Assembly, and Machine Code</a><a class="" href="#s3" >ISA vs. Microarchitecture</a><a class="" href="#s4" >Programmer-Visible State</a><a class="" href="#s5" >C → Object Code</a><a class="" href="#s6" >Assembly의 특징</a><a class="" href="#s7" >Object Code와 Disassembly</a><a class="" href="#s8" >3. Registers, Operands, and Move</a><a class="" href="#s9" >x86-64 Integer Registers</a><a class="" href="#s10" >Moving Data: movq Src, Dest</a><a class="" href="#s11" >Suffix</a><a class="" href="#s12" >Memory Addressing Modes</a><a class="" href="#s13" >예: swap()</a><a class="" href="#s14" >4. Arithmetic &amp; Logical Operations</a><a class="" href="#s15" >leaq Src, Dst</a><a class="" href="#s16" >Arithmetic Operations</a><a class="" href="#s17" >예: arith()</a><a class="" href="#s18" >5. 기출</a></aside></div></main><footer class="wrap flex"><span>© 2026 qxxiit</span><a href="locked.html">잠긴 글</a><a href="#">맨 위로 ↑</a></footer>
+<dialog><div class="flex"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M17 10.5a6.7 6.7 0 1 1-13.4 0 6.7 6.7 0 0 1 13.4 0ZM15.6 15.6 21 21"/></svg><input type="search" aria-label="검색어" placeholder="제목, 과목, 키워드로 검색" autofocus><button aria-label="닫기"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14m0-14L5 19"/></svg></button></div><div id="results"></div></dialog><script src="catalog.js"></script><script src="app.js"></script></body></html>

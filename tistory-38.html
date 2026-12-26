@@ -1,0 +1,233 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="문정현의 컴퓨터과학 노트, 연구, 피아노 커버와 그림"><title>블로그 스킨 가이드 · qxxiit</title><link rel="icon" href="assets/mark.svg"><link rel="stylesheet" href="vendor/katex.min.css"><link rel="stylesheet" href="assets/main.css"><script src="assets/theme.js"></script></head><body>
+<header><div class="wrap flex"><a class="logo" href="index.html"><img src="assets/mark.svg" alt="">qxxiit</a>
+<nav><a class="" href="index.html" >Home</a><a class="active" href="notes.html" >Notes</a><a class="" href="research.html" >Research</a><a class="" href="playground.html" >Playground</a><a class="" href="studio.html" >Studio</a><a class="" href="about.html" >About</a><a class="" href="locked.html" >Locked</a></nav>
+<div class="actions"><button aria-label="검색" id="find"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M17 10.5a6.7 6.7 0 1 1-13.4 0 6.7 6.7 0 0 1 13.4 0ZM15.6 15.6 21 21"/></svg><kbd>/</kbd></button><button aria-label="테마 변경" id="theme"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button><button aria-label="메뉴" id="menu"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button></div></div></header><main class="wrap"><div class="reading"><article><a class="more" href="notes.html" >Notes<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a><h1>블로그 스킨 가이드</h1><div class="meta">Life · 2026-09-20 </div><div class="prose"><hr>
+<p>Claude Fable 5.1 Max에게 블로그 스킨 만들기를 시켜보았다.</p>
+<hr>
+<p><strong>qxxiit 스킨 가이드</strong></p>
+<p>Book Club 스킨의 치환자 구조는 그대로 두고, 화면(style.css)과 동작(skin.html 안의 스크립트)을 새로 썼습니다.<br>붙여넣기 두 번이면 적용됩니다. <code>images/script.js</code> 는 더 이상 쓰지 않습니다.<br>논문 정리 글을 쓴다면 <code>paper-note.css</code> 와 서식 북마클릿(6·7번)도 함께 쓰세요.</p>
+<h2 id="s1">1. 적용하기</h2><ol>
+<li><p><strong>백업</strong> — 관리 → 꾸미기 → 스킨 편집 → <code>html 편집</code>에서 지금의 HTML 탭과 CSS 탭 내용을 각각 메모장에 복사해 둡니다. (스킨 목록의 &quot;보관&quot;도 좋습니다.)</p>
+</li>
+<li><p><strong>HTML 탭</strong> 전체를 지우고 <code>skin.html</code> 내용을 붙여넣습니다.</p>
+</li>
+<li><p><strong>CSS 탭</strong> 전체를 지우고 <code>style.css</code> 내용을 붙여넣은 뒤, 그 <strong>맨 아래에 <code>paper-note.css</code></strong>(22 논문 노트)를 이어 붙이고 <code>적용</code>을 누릅니다. 논문 서식을 쓰지 않는다면 <code>paper-note.css</code> 는 빼도 됩니다.</p>
+</li>
+<li><p>같은 화면 오른쪽 <strong>스킨 설정</strong></p>
+<ul>
+<li>사이드바 위치: <strong>좌측</strong> 권장 (카테고리 왼쪽 · 본문 가운데 · 목차 오른쪽). 우측으로 두면 좌우가 뒤집힌 배치로 나옵니다.</li>
+<li>리스트 타입: 기본(북리뷰) 권장. &quot;뉴스레터&quot;는 썸네일 없는 목록, &quot;베스트셀러/뉴북&quot;은 카드형 목록입니다.</li>
+<li>포인트 컬러: Book Club 기본 청록(<code>#04beb8</code>)이면 무시하고 스킨의 파란색을 씁니다. 다른 색을 직접 고르면 그 색이 링크·잔디·강조에 반영되고, 라이트/다크에서 읽기 좋은 명도로 자동 보정됩니다.</li>
+</ul>
+</li>
+<li><p><strong>꾸미기 → 사이드바</strong> — HTML 을 바꾸면 모듈 배치가 초기화될 수 있습니다. 카테고리·방문자·소셜 채널 등 원하는 것만 다시 배치하세요. (어떤 조합이든 모양이 맞도록 만들었습니다.)</p>
+</li>
+<li><p><strong>꾸미기 → 모바일</strong> — &quot;모바일웹 자동 연결&quot;을 <strong>사용하지 않음</strong>으로 바꿔야 휴대폰에서도 이 스킨(반응형)이 보입니다. 켜져 있으면 티스토리 기본 모바일 화면(<code>/m</code>)으로 넘어갑니다.</p>
+</li>
+<li><p>플러그인 — &quot;코드 문법 강조&quot;는 켜져 있어도, 꺼져 있어도 됩니다(꺼져 있으면 스킨이 highlight.js 를 직접 불러옵니다). MathJax 는 스킨에 들어 있고, <strong>수식이 있는 글에서만</strong> 불러옵니다.</p>
+</li>
+</ol>
+<h2 id="s2">2. 글 쓸 때 자동으로 되는 것</h2><div class="scroll"><table>
+<thead>
+<tr>
+<th>이렇게 쓰면</th>
+<th>이렇게 보입니다</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>제목을 <code>[CSED341] Final Exam Note</code> 처럼 대괄호로 시작</td>
+<td>과목 코드가 색 칩으로 분리됩니다. 같은 코드는 항상 같은 색이라 목록에서 과목별로 눈에 들어옵니다.</td>
+</tr>
+<tr>
+<td>카테고리 이름을 <code>CSED341: Automata…</code> 형식으로</td>
+<td>사이드바에서 코드와 과목명이 두 줄로 정리됩니다.</td>
+</tr>
+<tr>
+<td>본문에 제목1·2·3 (h2·h3·h4) 사용</td>
+<td>목차가 생깁니다(넓은 화면은 옆, 좁은 화면은 오른쪽 아래 버튼). 제목 옆 <code>#</code> 을 누르면 그 위치의 링크가 복사됩니다.</td>
+</tr>
+<tr>
+<td>문단을 굵은 <code>Definition:</code> <code>Idea:</code> <code>Objective:</code> 같은 라벨로 시작</td>
+<td>라벨에 형광펜이 그어집니다. (굵게 + 콜론으로 끝나면 됩니다. 한글도 가능)</td>
+</tr>
+<tr>
+<td><strong>인용구</strong>를 <code>[정의]</code> <code>[정리 2.1]</code> <code>[핵심]</code> <code>[주의]</code> <code>TL;DR</code> 등으로 시작</td>
+<td>라벨이 붙은 콜아웃 상자로 바뀝니다. 아래 표 참고</td>
+</tr>
+<tr>
+<td>논문 서식 맨 위의 정보 카드 (<code>&lt;div class=&quot;paper-card&quot;&gt;</code>)</td>
+<td>저자·발표·링크·키워드가 왼쪽 라벨에 맞춰 정렬되고, 링크는 알약 모양 버튼이 됩니다. 마지막 &quot;읽은 날&quot; 줄은 점선 아래에 따로 표시됩니다. (<code>paper-note.css</code> 필요)</td>
+</tr>
+<tr>
+<td>코드블럭에서 언어 선택</td>
+<td>언어 이름 + 복사 버튼이 붙고, 라이트/다크에 맞는 색으로 강조됩니다. 긴 줄은 상자 안에서만 가로 스크롤</td>
+</tr>
+<tr>
+<td><code>$…$</code>, <code>$$…$$</code>, <code>\begin{equation}…\end{equation}</code></td>
+<td>수식. <code>\label{eq:ls}</code> 와 <code>\eqref{eq:ls}</code> 로 번호 참조 가능. 긴 식은 식 안에서만 스크롤</td>
+</tr>
+<tr>
+<td>이미지에 캡션 입력</td>
+<td>본문과 &quot;크게 보기&quot; 양쪽에 표시됩니다. 크게 보기: 휠/핀치 확대, 드래그 이동, 더블클릭 확대, ←/→ 이전·다음, Esc 닫기</td>
+</tr>
+<tr>
+<td>표 삽입</td>
+<td>좁은 화면에서는 표만 가로로 스크롤됩니다.</td>
+</tr>
+</tbody></table></div>
+<p><strong>콜아웃 키워드</strong> — <code>[키워드]</code> 또는 <code>키워드:</code> 로 인용구를 시작하세요. 번호를 붙여도 됩니다(<code>[정리 2.1]</code>).</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>색</th>
+<th>키워드</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>파랑</td>
+<td>정의, 정리, 보조정리, 명제, 따름정리, 공리, 성질 / Definition, Theorem, Lemma, Proposition, Corollary …</td>
+</tr>
+<tr>
+<td>노랑</td>
+<td>핵심, 요약, 결론, 아이디어, 직관, TL;DR / Key, Idea, Intuition, Summary, Takeaway</td>
+</tr>
+<tr>
+<td>주황</td>
+<td>주의, 함정, 경고, 오해 / Warning, Caution, Pitfall</td>
+</tr>
+<tr>
+<td>회색</td>
+<td>메모, 참고, 질문, 예시, 예제, 증명, 풀이, 느낀 점, 회고 / Note, Remark, Question, Example, Proof</td>
+</tr>
+</tbody></table></div>
+<p><strong>미리 넣어 둔 수식 매크로</strong> — <code>\R \N \Z \C \E</code>, <code>\Var \KL \softmax \diag \tr</code>, <code>\argmin \argmax</code>, <code>\bm{x}</code>, <code>\norm{x}</code>, <code>\abs{x}</code>, <code>A^\T</code>.<br>더 필요하면 <code>skin.html</code> 위쪽 <code>window.MathJax</code> 의 <code>macros</code> 에 한 줄씩 추가하면 됩니다.</p>
+<p><strong>그 밖의 편의 기능</strong> — <code>/</code> 키로 검색, 읽는 시간 표시, 읽기 진행 막대, 맨 위로 버튼, 바깥 링크 새 탭, 다크 모드(시스템 설정을 따르고 직접 바꾸면 기억), 다크 모드에서 에디터가 넣은 검은 글자색·밝은 형광 배경 자동 보정, 제목·코드·표 옆에 습관적으로 넣은 빈 줄 자동 정리.</p>
+<h2 id="s3">3. 홈 화면</h2><ul>
+<li>큰 문장은 <strong>블로그 설명</strong>(관리 → 블로그 → 설명)입니다. 세션당 한 번, 마스크된 토큰이 풀리듯 나타납니다(모션 줄이기 설정이면 생략).</li>
+<li><strong>기록 잔디</strong>는 블로그의 <code>sitemap.xml</code> 과 <code>rss</code> 를 읽어 만듭니다. 공개 글만 집계되고(보호·비공개 글 제외), RSS 에 없는 오래된 글은 &quot;마지막 수정일&quot; 기준으로 찍힙니다. 읽기에 실패하면 조용히 숨습니다.</li>
+<li>로그인한 <strong>블로그 주인에게만</strong> 헤더의 <code>글쓰기</code> 버튼과 잔디 아래의 &quot;마지막 기록 N일 전 + 글쓰기&quot;가 보입니다. 빈 카테고리에도 글쓰기 버튼이 나옵니다.</li>
+</ul>
+<h2 id="s4">4. 고치고 싶을 때 (style.css 맨 위 <code>01 토큰</code>)</h2><ul>
+<li>색: <code>--accent-raw</code> 한 줄. 형광펜은 <code>--hl</code>.</li>
+<li>본문 한 줄 길이: <code>--measure: 760px</code>, 본문 글자 크기: <code>09 본문 타이포</code>의 <code>#article-view { font-size }</code>.</li>
+<li>사이드바·목차 폭: <code>--rail-w</code>, <code>--toc-w</code>.</li>
+<li>논문 정보 카드: <code>22 논문 노트</code>. 라벨 칸 폭은 <code>.paper-row</code> 의 <code>grid-template-columns</code> 첫 값(<code>4.2em</code>, 모바일 <code>3.9em</code>). 색은 위 토큰(<code>--line</code>, <code>--ink-3</code>, <code>--accent</code>)을 그대로 따릅니다.</li>
+</ul>
+<h2 id="s5">5. 제가 확인하지 못한 것</h2><p>실제 티스토리 서버에서는 테스트할 수 없어서, 치환자를 샘플 데이터로 채운 미리보기로 360~1500px · 라이트/다크를 확인했습니다. 아래는 적용 후 한 번 봐 주세요.</p>
+<ul>
+<li><strong>댓글·방명록의 다크 모드, 공감/구독 버튼</strong> — 티스토리가 넣는 마크업의 클래스 이름을 기준으로 색을 덮었습니다. 어긋난 곳이 있으면 화면을 캡처해 알려 주세요.</li>
+<li><strong>우상단 티스토리 메뉴바(구독·T 버튼)</strong> — 헤더 버튼과 겹치면 스킨이 자리를 비키도록 했지만, 어색하면 꾸미기 → 메뉴바/구독 설정에서 위치를 바꾸거나 숨기는 편이 깔끔합니다.</li>
+<li><strong>기존 style.css</strong> 는 제가 보지 못했습니다. 그 안에 직접 추가해 둔 규칙이 있었다면 새 CSS 에는 없습니다.</li>
+<li>기존 HTML 의 추가 스크립트 3개(읽기 시간, 이미지 확대, 자동 목차)와 떠 있는 다크 모드 버튼은 새 스크립트·헤더 버튼으로 대체했습니다.</li>
+<li><strong>논문 정보 카드의 class</strong> — 에디터가 저장할 때 <code>class=&quot;paper-card&quot;</code> 같은 속성을 지우면 카드가 평범한 문단으로 보입니다. 서식을 저장한 뒤 HTML 모드로 다시 열어 남아 있는지 한 번 확인해 주세요.</li>
+<li><strong>서식 북마클릿</strong> — 티스토리 관리 화면이 내부적으로 쓰는 주소(<code>/manage/post/templates-v1.json</code>, <code>/manage/template/번호</code>)를 읽습니다. 티스토리가 이 주소나 형식을 바꾸면 &quot;서식 내용을 읽지 못했습니다&quot;가 뜰 수 있는데, 그때는 에디터의 서식 기능으로 넣으면 됩니다.</li>
+</ul>
+<h2 id="s6">6. 글 서식 (관리 → 콘텐츠 → 서식 관리)</h2><p>서식 관리에서 새 서식을 만들고, 에디터를 <strong>HTML 모드</strong>로 바꿔 아래 코드를 붙여넣은 뒤 기본 모드로 돌아와 저장하세요. 글을 쓸 때는 7번의 북마클릿으로 커서 위치에 바로 넣을 수 있습니다.</p>
+<h3 id="s7">논문 정리 — 제목 예: <code>[Paper] Structured Denoising Diffusion Models in Discrete State-Spaces</code></h3><ol>
+<li>CSS 탭 맨 아래에 <code>paper-note.css</code> 가 붙어 있어야 맨 위 정보 카드가 제 모양으로 나옵니다(1번 3단계).</li>
+<li>서식 이름에 <strong><code>Paper Template</code></strong> 을 넣어 저장하세요. 북마클릿이 이 이름의 서식을 기본값으로 골라 둡니다.</li>
+<li>쓸 때는 카드부터 채웁니다. 링크 버튼은 있는 것만 남기고 지우면 되고, 다시 읽을 때마다 &quot;읽은 날&quot; 줄에 날짜와 회차를 덧붙이면 기록이 됩니다(예: <code>2026.10.10, 정독 1회차 / 2026.10.17, 2회차</code>).</li>
+<li>참고 논문의 BibTeX 은 맨 아래 &quot;BibTeX 보기&quot; 접기 상자 안에 넣습니다.</li>
+</ol>
+<pre><small>xml</small><button class="copy">복사</button><code>&lt;div <span class="kw">class</span>=<span class="str">&quot;paper-card&quot;</span>&gt;
+&lt;p <span class="kw">class</span>=<span class="str">&quot;paper-row&quot;</span>&gt;&lt;span <span class="kw">class</span>=<span class="str">&quot;paper-key&quot;</span>&gt;저자&lt;/span&gt; &lt;span <span class="kw">class</span>=<span class="str">&quot;paper-val&quot;</span>&gt;저자 이름, 저자 이름&lt;/span&gt;&lt;/p&gt;
+&lt;p <span class="kw">class</span>=<span class="str">&quot;paper-row&quot;</span>&gt;&lt;span <span class="kw">class</span>=<span class="str">&quot;paper-key&quot;</span>&gt;발표&lt;/span&gt; &lt;span <span class="kw">class</span>=<span class="str">&quot;paper-val&quot;</span>&gt;학회 연도 (예: ICLR <span class="kw">2014</span>)&lt;/span&gt;&lt;/p&gt;
+&lt;p <span class="kw">class</span>=<span class="str">&quot;paper-row&quot;</span>&gt;&lt;span <span class="kw">class</span>=<span class="str">&quot;paper-key&quot;</span>&gt;링크&lt;/span&gt; &lt;span <span class="kw">class</span>=<span class="str">&quot;paper-val paper-links&quot;</span>&gt;&lt;a href=<span class="str">&quot;https://arxiv.org/&quot;</span>&gt;arXiv&lt;/a&gt; &lt;a href=<span class="str">&quot;https://arxiv.org/&quot;</span>&gt;PDF&lt;/a&gt; &lt;a href=<span class="str">&quot;https://github.com/&quot;</span>&gt;Code&lt;/a&gt;&lt;/span&gt;&lt;/p&gt;
+&lt;p <span class="kw">class</span>=<span class="str">&quot;paper-row&quot;</span>&gt;&lt;span <span class="kw">class</span>=<span class="str">&quot;paper-key&quot;</span>&gt;키워드&lt;/span&gt; &lt;span <span class="kw">class</span>=<span class="str">&quot;paper-val&quot;</span>&gt;키워드, 키워드&lt;/span&gt;&lt;/p&gt;
+&lt;p <span class="kw">class</span>=<span class="str">&quot;paper-row paper-log&quot;</span>&gt;&lt;span <span class="kw">class</span>=<span class="str">&quot;paper-key&quot;</span>&gt;읽은 날&lt;/span&gt; &lt;span <span class="kw">class</span>=<span class="str">&quot;paper-val&quot;</span>&gt;<span class="kw">2026.10</span>.<span class="kw">10</span>, 정독 <span class="kw">1</span>회차&lt;/span&gt;&lt;/p&gt;
+&lt;/div&gt;
+&lt;blockquote data-ke-style=<span class="str">&quot;style2&quot;</span>&gt;TL;DR 한두 문장으로: 무엇을, 어떻게, 그래서 뭐가 좋아졌나.&lt;/blockquote&gt;
+&lt;h2 data-ke-size=<span class="str">&quot;size26&quot;</span>&gt;<span class="kw">1</span>. 문제와 동기&lt;/h2&gt;
+&lt;p data-ke-size=<span class="str">&quot;size16&quot;</span>&gt;이 논문이 풀려는 문제는 무엇인가. 입력, 출력, 목표를 한 문장으로.&lt;/p&gt;
+&lt;p data-ke-size=<span class="str">&quot;size16&quot;</span>&gt;기존 방법은 어디에서 막혔나. 구체적인 예를 하나 들면 좋다.&lt;/p&gt;
+&lt;p data-ke-size=<span class="str">&quot;size16&quot;</span>&gt;저자들이 내세우는 기여는 다음과 같다.&lt;/p&gt;
+&lt;ol style=<span class="str">&quot;list-style-type: decimal;&quot;</span> data-ke-list-type=<span class="str">&quot;decimal&quot;</span>&gt;
+&lt;li&gt;기여 <span class="kw">1</span>&lt;/li&gt;
+&lt;li&gt;기여 <span class="kw">2</span>&lt;/li&gt;
+&lt;/ol&gt;
+&lt;h2 data-ke-size=<span class="str">&quot;size26&quot;</span>&gt;<span class="kw">2</span>. 방법&lt;/h2&gt;
+&lt;p data-ke-size=<span class="str">&quot;size16&quot;</span>&gt;&lt;b&gt;Idea:&lt;/b&gt; 핵심 아이디어를 내 말로 한 문장.&lt;/p&gt;
+&lt;h3 data-ke-size=<span class="str">&quot;size23&quot;</span>&gt;핵심 수식&lt;/h3&gt;
+&lt;p data-ke-size=<span class="str">&quot;size16&quot;</span>&gt;$$ q(x_t \mid x_{t-<span class="kw">1</span>}) = \mathrm{Cat}(x_t;\, p = x_{t-<span class="kw">1</span>} Q_t) $$&lt;/p&gt;
+&lt;p data-ke-size=<span class="str">&quot;size16&quot;</span>&gt;여기서 $x_t$는 …, $Q_t$는 … . 각 항이 하는 일을 한 줄씩 적어 두면 다시 읽을 때 빠르다.&lt;/p&gt;
+&lt;h3 data-ke-size=<span class="str">&quot;size23&quot;</span>&gt;학습과 추론&lt;/h3&gt;
+&lt;p data-ke-size=<span class="str">&quot;size16&quot;</span>&gt;손실 함수와 학습 절차, 추론할 때 달라지는 점.&lt;/p&gt;
+&lt;blockquote data-ke-style=<span class="str">&quot;style2&quot;</span>&gt;[정의] 용어: 이 논문에서 쓰는 뜻으로 한 줄.&lt;/blockquote&gt;
+&lt;h2 data-ke-size=<span class="str">&quot;size26&quot;</span>&gt;<span class="kw">3</span>. 실험&lt;/h2&gt;
+&lt;p data-ke-size=<span class="str">&quot;size16&quot;</span>&gt;어떤 데이터셋에서, 무엇과 비교해, 어떤 지표로 쟀나.&lt;/p&gt;
+&lt;table style=<span class="str">&quot;border-collapse: collapse; width: 100%;&quot;</span> border=<span class="str">&quot;1&quot;</span> data-ke-align=<span class="str">&quot;alignLeft&quot;</span> data-ke-style=<span class="str">&quot;style1&quot;</span>&gt;
+&lt;tbody&gt;
+&lt;tr&gt;
+&lt;td&gt;방법&lt;/td&gt;
+&lt;td&gt;데이터셋&lt;/td&gt;
+&lt;td&gt;지표&lt;/td&gt;
+&lt;td&gt;결과&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;Baseline&lt;/td&gt;
+&lt;td&gt;&amp;nbsp;&lt;/td&gt;
+&lt;td&gt;&amp;nbsp;&lt;/td&gt;
+&lt;td&gt;&amp;nbsp;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;&lt;b&gt;제안 방법&lt;/b&gt;&lt;/td&gt;
+&lt;td&gt;&amp;nbsp;&lt;/td&gt;
+&lt;td&gt;&amp;nbsp;&lt;/td&gt;
+&lt;td&gt;&amp;nbsp;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p data-ke-size=<span class="str">&quot;size16&quot;</span>&gt;&lt;b&gt;Ablation:&lt;/b&gt; 무엇을 빼면 얼마나 떨어지나. 그게 무엇을 뜻하나.&lt;/p&gt;
+&lt;blockquote data-ke-style=<span class="str">&quot;style2&quot;</span>&gt;[주의] 비교가 공정한가? 같은 데이터와 연산량에서 잰 결과인지 확인.&lt;/blockquote&gt;
+&lt;h2 data-ke-size=<span class="str">&quot;size26&quot;</span>&gt;<span class="kw">4</span>. 느낀 점&lt;/h2&gt;
+&lt;p data-ke-size=<span class="str">&quot;size16&quot;</span>&gt;&lt;b&gt;좋았던 점:&lt;/b&gt; 설득력 있던 부분, 배울 만한 서술이나 실험 설계.&lt;/p&gt;
+&lt;p data-ke-size=<span class="str">&quot;size16&quot;</span>&gt;&lt;b&gt;아쉬운 점:&lt;/b&gt; 빠진 비교, 약한 근거, 가정이 강한 부분.&lt;/p&gt;
+&lt;blockquote data-ke-style=<span class="str">&quot;style2&quot;</span>&gt;[질문] 읽고도 남은 의문.&lt;/blockquote&gt;
+&lt;blockquote data-ke-style=<span class="str">&quot;style2&quot;</span>&gt;[아이디어] 내 연구(UGRP)에 가져올 수 있는 것.&lt;/blockquote&gt;
+&lt;h2 data-ke-size=<span class="str">&quot;size26&quot;</span>&gt;참고&lt;/h2&gt;
+&lt;ul style=<span class="str">&quot;list-style-type: disc;&quot;</span> data-ke-list-type=<span class="str">&quot;disc&quot;</span>&gt;
+&lt;li&gt;&lt;a href=<span class="str">&quot;https://arxiv.org/&quot;</span>&gt;관련 논문 제목 (학회 연도)&lt;/a&gt;: 이 논문과 어떤 관계인지&lt;/li&gt;
+&lt;li&gt;&lt;a href=<span class="str">&quot;https://arxiv.org/&quot;</span>&gt;관련 논문 제목 (학회 연도)&lt;/a&gt;: 이 논문과 어떤 관계인지&lt;/li&gt;
+&lt;/ul&gt;
+&lt;div data-ke-type=<span class="str">&quot;moreLess&quot;</span> data-text-more=<span class="str">&quot;BibTeX 보기&quot;</span> data-text-less=<span class="str">&quot;닫기&quot;</span>&gt;&lt;a <span class="kw">class</span>=<span class="str">&quot;btn-toggle-moreless&quot;</span>&gt;BibTeX 보기&lt;/a&gt;
+&lt;div <span class="kw">class</span>=<span class="str">&quot;moreless-content&quot;</span>&gt;
+&lt;pre <span class="kw">class</span>=<span class="str">&quot;plaintext&quot;</span> data-ke-language=<span class="str">&quot;plaintext&quot;</span> data-ke-type=<span class="str">&quot;codeblock&quot;</span>&gt;&lt;code&gt;@inproceedings{key,
+  title     = {Paper Title},
+  author    = {Last, First and Last, First},
+  booktitle = {Conference},
+  year      = {<span class="kw">2014</span>}
+}&lt;/code&gt;&lt;/pre&gt;
+&lt;/div&gt;
+&lt;/div&gt;</code></pre><h3 id="s8">개념 정리 — 제목 예: <code>[CSED341] Pumping Lemma for CFL</code></h3><pre><small>xml</small><button class="copy">복사</button><code>&lt;h2&gt;I. 개념&lt;/h2&gt;
+&lt;blockquote data-ke-style=<span class="str">&quot;style2&quot;</span>&gt;[정의] 용어의 정확한 정의.&lt;/blockquote&gt;
+&lt;p&gt;&lt;b&gt;Intuition:&lt;/b&gt; 직관적으로는 무엇인가.&lt;/p&gt;
+&lt;blockquote data-ke-style=<span class="str">&quot;style2&quot;</span>&gt;[정리 <span class="kw">1.1</span>] 핵심 정리와 조건.&lt;/blockquote&gt;
+&lt;blockquote data-ke-style=<span class="str">&quot;style2&quot;</span>&gt;[증명] 증명 스케치.&lt;/blockquote&gt;
+&lt;h2&gt;II. 예제&lt;/h2&gt;
+&lt;p&gt;손으로 풀어 본 예제 하나.&lt;/p&gt;
+&lt;blockquote data-ke-style=<span class="str">&quot;style2&quot;</span>&gt;[주의] 시험에서 자주 틀리는 부분.&lt;/blockquote&gt;
+&lt;h2&gt;III. 한 줄 요약&lt;/h2&gt;
+&lt;blockquote data-ke-style=<span class="str">&quot;style2&quot;</span>&gt;[핵심] 일주일 뒤의 내가 이 글에서 기억해야 할 한 문장.&lt;/blockquote&gt;</code></pre><h3 id="s9">실습 코드 — 제목 예: <code>[Lab] Masked Discrete Diffusion 을 100줄로</code></h3><pre><small>xml</small><button class="copy">복사</button><code>&lt;p&gt;&lt;b&gt;Objective:&lt;/b&gt; 이 실습으로 확인하려는 것.&lt;/p&gt;
+&lt;h2&gt;<span class="kw">1</span>. 환경&lt;/h2&gt;
+&lt;pre <span class="kw">class</span>=<span class="str">&quot;bash&quot;</span> data-ke-language=<span class="str">&quot;bash&quot;</span> data-ke-type=<span class="str">&quot;codeblock&quot;</span>&gt;&lt;code&gt;pip install torch numpy&lt;/code&gt;&lt;/pre&gt;
+&lt;h2&gt;<span class="kw">2</span>. 구현&lt;/h2&gt;
+&lt;pre <span class="kw">class</span>=<span class="str">&quot;python&quot;</span> data-ke-language=<span class="str">&quot;python&quot;</span> data-ke-type=<span class="str">&quot;codeblock&quot;</span>&gt;&lt;code&gt;<span class="comment"># 핵심 부분만. 전체 코드는 저장소 링크로.&lt;/code&gt;&lt;/pre&gt;</span>
+&lt;h2&gt;<span class="kw">3</span>. 결과&lt;/h2&gt;
+&lt;p&gt;그래프나 출력 이미지 + 캡션.&lt;/p&gt;
+&lt;h2&gt;<span class="kw">4</span>. 막혔던 곳&lt;/h2&gt;
+&lt;blockquote data-ke-style=<span class="str">&quot;style2&quot;</span>&gt;[함정] 에러 메시지, 원인, 해결.&lt;/blockquote&gt;</code></pre><h2 id="s10">7. 서식 북마클릿 (글쓰기 화면에서 서식 바로 넣기)</h2><p>저장해 둔 서식 목록을 불러와 번호로 고르면, 지금 커서가 있는 자리에 그 서식을 넣어 줍니다. 제목에 <code>paper template</code> 이 들어간 서식(대소문자 무관)이 있으면 그 번호가 기본값으로 채워져 있어 Enter 만 누르면 됩니다.</p>
+<p><strong>설치</strong></p>
+<ol>
+<li>브라우저 북마크바에 아무 페이지나 북마크로 추가한 뒤 <strong>수정</strong>을 엽니다.</li>
+<li>이름은 <code>서식 넣기</code> 처럼 알아보기 쉽게, <strong>URL 칸</strong>에는 아래 한 줄을 통째로 붙여넣고 저장합니다.</li>
+</ol>
+<pre><small>javascript</small><button class="copy">복사</button><code>javascript:(<span class="kw">async</span> () =&gt; { try { var ed = window.tinymce &amp;&amp; tinymce.activeEditor; <span class="kw">if</span> (!ed || !/\/manage\<span class="comment">//.test(location.pathname)) { alert(&#39;티스토리 글쓰기 화면에서 눌러 주세요.&#39;); return; } if (ed.isHidden &amp;&amp; ed.isHidden()) { alert(&#39;기본모드로 바꾼 뒤 다시 눌러 주세요.&#39;); return; } var list = [], page = 1, pages = 1; do { var j = await fetch(&#39;/manage/post/templates-v1.json?page=&#39; + page, { credentials: &#39;same-origin&#39; }).then(function (r) { return r.json(); }); list = list.concat(j.templates || []); pages = j.pages || 1; page++; } while (page &lt;= pages); if (!list.length) { alert(&#39;저장된 서식이 없습니다.&#39;); return; } var def = list.findIndex(function (t) { return /paper template/i.test(t.title); }); if (def &lt; 0) def = 0; var menu = list.map(function (t, i) { return (i + 1) + &#39;. &#39; + t.title; }).join(&#39;\n&#39;); var pick = prompt(&#39;넣을 서식 번호를 입력하세요.\n\n&#39; + menu, String(def + 1)); if (pick === null) return; var t = list[parseInt(pick, 10) - 1]; if (!t) { alert(&#39;번호를 다시 확인해 주세요.&#39;); return; } var html = await fetch(&#39;/manage/template/&#39; + t.id, { credentials: &#39;same-origin&#39; }).then(function (r) { return r.text(); }); var m = html.match(/\bpost:\s*(\{.*\}),?\s*\n/); if (!m) { alert(&#39;서식 내용을 읽지 못했습니다.&#39;); return; } ed.focus(); ed.insertContent(JSON.parse(m[1]).content); } catch (e) { alert(&#39;서식을 넣지 못했습니다: &#39; + e.message); } })();</span></code></pre><p><strong>쓰는 법</strong></p>
+<ol>
+<li>글쓰기 화면을 <strong>기본 모드</strong>로 두고, 서식을 넣을 자리에 커서를 둡니다.</li>
+<li>북마크바의 <code>서식 넣기</code> 를 누르고, 뜨는 목록에서 번호를 입력합니다.</li>
+</ol>
+<blockquote>
+<p>[참고] &quot;티스토리 글쓰기 화면에서 눌러 주세요&quot;가 뜨면 관리 화면(<code>/manage/</code>)의 글쓰기 페이지가 아닌 것이고, &quot;기본모드로 바꾼 뒤 다시 눌러 주세요&quot;가 뜨면 HTML/마크다운 모드인 것입니다. 북마클릿은 내 블로그 관리 화면에서 내 서식만 읽고, 어디에도 보내지 않습니다.</p>
+</blockquote>
+</div></article><aside><small>CONTENTS</small><a class="" href="#s1" >1. 적용하기</a><a class="" href="#s2" >2. 글 쓸 때 자동으로 되는 것</a><a class="" href="#s3" >3. 홈 화면</a><a class="" href="#s4" >4. 고치고 싶을 때 (style.css 맨 위 `01 토큰`)</a><a class="" href="#s5" >5. 제가 확인하지 못한 것</a><a class="" href="#s6" >6. 글 서식 (관리 → 콘텐츠 → 서식 관리)</a><a class="" href="#s7" >논문 정리 — 제목 예: `[Paper] Structured Denoising Diffusion Models in Discrete State-Spaces`</a><a class="" href="#s8" >개념 정리 — 제목 예: `[CSED341] Pumping Lemma for CFL`</a><a class="" href="#s9" >실습 코드 — 제목 예: `[Lab] Masked Discrete Diffusion 을 100줄로`</a><a class="" href="#s10" >7. 서식 북마클릿 (글쓰기 화면에서 서식 바로 넣기)</a></aside></div></main><footer class="wrap flex"><span>© 2026 qxxiit</span><a href="locked.html">잠긴 글</a><a href="#">맨 위로 ↑</a></footer>
+<dialog><div class="flex"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M17 10.5a6.7 6.7 0 1 1-13.4 0 6.7 6.7 0 0 1 13.4 0ZM15.6 15.6 21 21"/></svg><input type="search" aria-label="검색어" placeholder="제목, 과목, 키워드로 검색" autofocus><button aria-label="닫기"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14m0-14L5 19"/></svg></button></div><div id="results"></div></dialog><script src="catalog.js"></script><script src="app.js"></script></body></html>

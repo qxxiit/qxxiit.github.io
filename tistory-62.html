@@ -1,0 +1,301 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="문정현의 컴퓨터과학 노트, 연구, 피아노 커버와 그림"><title>10/13 SMP · qxxiit</title><link rel="icon" href="assets/mark.svg"><link rel="stylesheet" href="vendor/katex.min.css"><link rel="stylesheet" href="assets/main.css"><script src="assets/theme.js"></script></head><body>
+<header><div class="wrap flex"><a class="logo" href="index.html"><img src="assets/mark.svg" alt="">qxxiit</a>
+<nav><a class="" href="index.html" >Home</a><a class="active" href="notes.html" >Notes</a><a class="" href="research.html" >Research</a><a class="" href="playground.html" >Playground</a><a class="" href="studio.html" >Studio</a><a class="" href="about.html" >About</a><a class="" href="locked.html" >Locked</a></nav>
+<div class="actions"><button aria-label="검색" id="find"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M17 10.5a6.7 6.7 0 1 1-13.4 0 6.7 6.7 0 0 1 13.4 0ZM15.6 15.6 21 21"/></svg><kbd>/</kbd></button><button aria-label="테마 변경" id="theme"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></svg><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button><button aria-label="메뉴" id="menu"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button></div></div></header><main class="wrap"><div class="reading"><article><a class="more" href="notes.html" >Notes<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a><h1>10/13 SMP</h1><div class="meta">CSED211 · 2026-10-13 </div><div class="prose"><h2 id="s1">1. Condition Codes</h2><p><img loading="lazy" alt="그림 1" src="./media/p62-01.webp"></p>
+<p>이전 연산의 결과를 1-bit register 4개에 기억해 두고, 그 값을 보고 jump → if, loop, switch.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Flag</th>
+<th>1이 되는 조건</th>
+<th>용도</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>CF (Carry)</td>
+<td>MSB에서 carry/borrow 발생</td>
+<td>unsigned</td>
+</tr>
+<tr>
+<td>ZF (Zero)</td>
+<td>결과 == 0</td>
+<td></td>
+</tr>
+<tr>
+<td>SF (Sign)</td>
+<td>결과 &lt; 0 (signed로 볼 때)</td>
+<td>signed</td>
+</tr>
+<tr>
+<td>OF (Overflow)</td>
+<td>two&#39;s complement overflow</td>
+<td>signed</td>
+</tr>
+</tbody></table></div>
+<p>Implicit setting: arithmetic instruction이 결과를 저장하면서 side effect로 set. 예) <code>addq</code>로 t = a + b면 OF = <code>(a&gt;0 &amp;&amp; b&gt;0 &amp;&amp; t&lt;0) || (a&lt;0 &amp;&amp; b&lt;0 &amp;&amp; t&gt;=0)</code></p>
+<p><code>leaq</code>는 set하지 않음. Logical 연산 (xor, and, or)은 CF = OF = 0 (예: <code>xorq %rax, %rax</code> → ZF = 1).</p>
+<h3 id="s2">결과를 저장하지 않는 instruction 두 개</h3><div class="scroll"><table>
+<thead>
+<tr>
+<th>Instruction</th>
+<th>계산 (결과는 버림)</th>
+<th>Flags</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>cmpq b, a</code></td>
+<td>a − b</td>
+<td>CF: borrow (unsigned a &lt; b), ZF: a == b, SF: a − b &lt; 0, OF: signed overflow</td>
+</tr>
+<tr>
+<td><code>testq b, a</code></td>
+<td>a &amp; b</td>
+<td>ZF: a &amp; b == 0, SF: a &amp; b &lt; 0, CF = OF = 0</td>
+</tr>
+</tbody></table></div>
+<blockquote>
+<p>[주의] <code>cmpq b, a</code>는 a − b (subq와 같은 순서). <code>cmpq %rsi, %rdi</code>는 x − y, 즉 x:y 비교.</p>
+</blockquote>
+<p><code>testq %rax, %rax</code>: %rax가 0인지 (ZF), 음수인지 (SF) 보는 관용구. operand 하나를 mask로 쓰기도 함.</p>
+<h3 id="s3">Reading: setX</h3><p><code>setX dst</code>: 조건에 따라 dst의 <strong>하위 1 byte</strong>를 0 또는 1로 (나머지 7 bytes는 그대로). jX도 같은 조건을 씀.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>X</th>
+<th>Condition</th>
+<th>의미 (cmpq b, a 직후)</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>e</code> / <code>ne</code></td>
+<td>ZF / ~ZF</td>
+<td>a == b / a != b</td>
+</tr>
+<tr>
+<td><code>s</code> / <code>ns</code></td>
+<td>SF / ~SF</td>
+<td>a − b &lt; 0 / a − b ≥ 0</td>
+</tr>
+<tr>
+<td><code>g</code></td>
+<td>~(SF^OF) &amp; ~ZF</td>
+<td>a &gt; b (signed)</td>
+</tr>
+<tr>
+<td><code>ge</code></td>
+<td>~(SF^OF)</td>
+<td>a ≥ b (signed)</td>
+</tr>
+<tr>
+<td><code>l</code></td>
+<td>SF^OF</td>
+<td>a &lt; b (signed)</td>
+</tr>
+<tr>
+<td><code>le</code></td>
+<td>(SF^OF) | ZF</td>
+<td>a ≤ b (signed)</td>
+</tr>
+<tr>
+<td><code>a</code></td>
+<td>~CF &amp; ~ZF</td>
+<td>a &gt; b (unsigned)</td>
+</tr>
+<tr>
+<td><code>b</code></td>
+<td>CF</td>
+<td>a &lt; b (unsigned)</td>
+</tr>
+</tbody></table></div>
+<p>외우는 법: l = SF^OF → le = l | ZF → ge = ~l → g = ~le = ~(SF^OF) &amp; ~ZF (De Morgan). Unsigned는 b = CF → a = ~(CF | ZF).</p>
+<p>l이 SF^OF인 이유: a − b에 overflow가 없으면 a &lt; b ⇔ SF = 1. Overflow가 나면 부호가 뒤집혀서 SF = 0일 때가 a &lt; b. Unsigned는 a &lt; b ⇔ borrow ⇔ CF = 1.</p>
+<pre><small>plaintext</small><button class="copy">복사</button><code><span class="comment"># int gt(long x, long y) { return x &gt; y; }</span>
+cmpq    %rsi, %rdi    <span class="comment"># x:y</span>
+setg    %al           <span class="comment"># x &gt; y면 %al = 1</span>
+movzbl  %al, %eax     <span class="comment"># 나머지를 0으로</span>
+ret</code></pre><p><code>movzbl</code>: byte → long zero-extend (<code>movsbl</code>은 sign-extend, <code>movsbq</code>는 byte → quad). 32-bit 쓰기라 상위 32 bit도 0이 됨. 이전 상위 bit와 합칠 필요가 없어서 앞 값에 대한 의존이 생기지 않음 (16·8-bit 쓰기는 호환성 때문에 나머지 유지).</p>
+<h3 id="s4">예: Trace</h3><p><img loading="lazy" alt="그림 2" src="./media/p62-02.webp"></p>
+<p><code>cmpq $2, %rax</code>: %rax는 그대로. −1 − 2 = −3이라 SF = 1, unsigned로는 0xFF…F − 2라 borrow가 없어 CF = 0. setX와 movzbl은 flag를 바꾸지 않음.</p>
+<p>Q. setl 대신 setb면? CF = 0이라 %al = 0. setb는 unsigned 비교 (0xFF…F &lt; 2는 거짓), setl은 signed 비교 (−1 &lt; 2는 참).</p>
+<h2 id="s5">2. Conditional Branches</h2><h3 id="s6">Jumping: jX</h3><p><code>jX Label</code>: 조건이 참이면 Label로 jump, 거짓이면 다음 instruction. 조건은 setX와 같고 <code>jmp</code>는 무조건 jump.</p>
+<pre><small>plaintext</small><button class="copy">복사</button><code><span class="comment"># long absdiff(long x, long y)    gcc -Og -fno-if-conversion</span>
+absdiff:
+    cmpq  %rsi, %rdi    <span class="comment"># x:y</span>
+    jle   .L4           <span class="comment"># x &lt;= y면 else로</span>
+    movq  %rdi, %rax
+    subq  %rsi, %rax    <span class="comment"># result = x - y</span>
+    ret
+.L4:                    <span class="comment"># x &lt;= y</span>
+    movq  %rsi, %rax
+    subq  %rdi, %rax    <span class="comment"># result = y - x</span>
+    ret</code></pre><p>C 조건은 x &gt; y인데 assembly는 <code>jle</code>: 조건을 뒤집어서 else로 jump.</p>
+<p>Goto로 쓰면: <code>if (!test) goto Else; val = then; goto Done; Else: val = else; Done:</code></p>
+<h3 id="s7">Conditional Moves: cmovX Src, Dest</h3><p><code>if (test) Dest = Src</code>. then과 else를 <strong>둘 다 계산</strong>해 두고 조건에 맞는 값을 고름. Control transfer가 없어서 branch misprediction (예측이 틀려 pipeline을 비우는 비용)이 없음.</p>
+<pre><small>plaintext</small><button class="copy">복사</button><code>absdiff:
+    movq    %rdi, %rax
+    subq    %rsi, %rax    <span class="comment"># result = x - y</span>
+    movq    %rsi, %rdx
+    subq    %rdi, %rdx    <span class="comment"># eval = y - x</span>
+    cmpq    %rsi, %rdi    <span class="comment"># x:y</span>
+    cmovle  %rdx, %rax    <span class="comment"># x &lt;= y면 result = eval</span>
+    ret</code></pre><p>Bad cases (빈출): 둘 다 계산해서 생기는 문제. 그래서 compiler는 안전하고 값쌀 때만 cmov를 씀.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Case</th>
+<th>예</th>
+<th>문제</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Bad performance</td>
+<td><code>val = Test(x) ? Hard1(x) : Hard2(x);</code></td>
+<td>비싼 계산 하나는 결국 버려짐</td>
+</tr>
+<tr>
+<td>Unsafe</td>
+<td><code>val = p ? *p : 0;</code></td>
+<td>p가 NULL이어도 *p를 계산 → null pointer dereference</td>
+</tr>
+<tr>
+<td>Illegal</td>
+<td><code>val = x &gt; 0 ? x*=7 : x+=3;</code></td>
+<td>side effect가 둘 다 일어나서 의미가 바뀜</td>
+</tr>
+</tbody></table></div>
+<h2 id="s8">3. Loops</h2><p>Loop 전용 instruction은 없음: condition code + conditional jump로 만듦.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Loop</th>
+<th>Goto 형태</th>
+<th>비고</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>do-while</td>
+<td><code>Loop: body; if (test) goto Loop;</code></td>
+<td>기본 형태</td>
+</tr>
+<tr>
+<td>while ①</td>
+<td><code>goto Test; Loop: body; Test: if (test) goto Loop;</code></td>
+<td>jump-to-middle (<code>-Og</code>)</td>
+</tr>
+<tr>
+<td>while ②</td>
+<td><code>if (!test) goto Done; Loop: body; if (test) goto Loop; Done:</code></td>
+<td>do-while conversion (<code>-O1</code>). loop 안은 do-while과 같고 guard는 처음 한 번</td>
+</tr>
+<tr>
+<td>for</td>
+<td><code>init; while (test) { body; update; }</code></td>
+<td>while로 바꾼 뒤 위와 같이. 첫 test가 항상 참이면 지움</td>
+</tr>
+</tbody></table></div>
+<p>예: popcount (x에서 1인 bit 수)를 do-while로</p>
+<pre><small>plaintext</small><button class="copy">복사</button><code><span class="comment"># do { result += x &amp; 0x1; x &gt;&gt;= 1; } while (x);    x: %rdi, result: %rax</span>
+    movl  $<span class="kw">0</span>, %eax      <span class="comment"># result = 0</span>
+.L2:                    <span class="comment"># loop:</span>
+    movq  %rdi, %rdx
+    andl  $<span class="kw">1</span>, %edx      <span class="comment"># t = x &amp; 0x1</span>
+    addq  %rdx, %rax    <span class="comment"># result += t</span>
+    shrq  %rdi          <span class="comment"># x &gt;&gt;= 1</span>
+    jne   .L2           <span class="comment"># if (x) goto loop</span>
+    ret</code></pre><p><code>shrq</code>가 set한 ZF를 그대로 써서 <code>if (x)</code>용 test가 따로 없음.</p>
+<p>for 예: <code>for (i = 0; i &lt; WSIZE; i++)</code>는 i = 0이라 처음 test가 항상 참 → compiler가 initial test를 지울 수 있음.</p>
+<h2 id="s9">4. Switch Statements</h2><p>Case 값이 촘촘하면 <strong>jump table</strong> (case별 code address 배열)을 만들고 <code>goto *JTab[x]</code> 한 번으로 jump. 듬성듬성하면 if-else (decision tree).</p>
+<p><img loading="lazy" alt="그림 3" src="./media/p62-03.webp"></p>
+<h3 id="s10">예: switch_eg()</h3><p>fall through (case 2), multiple labels (case 5, 6), missing case (case 4)가 다 들어 있음.</p>
+<p><img loading="lazy" alt="그림 4" src="./media/p62-04.webp"></p>
+<pre><small>plaintext</small><button class="copy">복사</button><code>switch_eg:                <span class="comment"># x: %rdi, y: %rsi, z: %rdx</span>
+    movq  %rdx, %rcx
+    cmpq  $<span class="kw">6</span>, %rdi        <span class="comment"># x:6</span>
+    ja    .L8             <span class="comment"># default</span>
+    jmp   *.L4(,%rdi,<span class="kw">8</span>)   <span class="comment"># goto *JTab[x]</span></code></pre><p><code>ja</code>는 unsigned 비교라 x &lt; 0도 아주 큰 수로 보여서 default로 감 → 비교 한 번으로 x &lt; 0과 x &gt; 6을 모두 처리.</p>
+<p>Direct jump <code>jmp .L8</code>: label로 바로. Indirect jump <code>jmp *.L4(,%rdi,8)</code>: Mem[.L4 + 8x]에 든 address로 (entry가 8-byte address라 scale 8).</p>
+<p>Jump table은 read-only data (<code>.rodata</code>)에 있음. Missing case 4는 default와 같은 .L8, case 5·6은 같은 .L7.</p>
+<p>Fall through: case 2 끝에서 merge 지점 .L6으로 <code>jmp</code>하고, case 3은 w = 1을 한 뒤 같은 .L6으로 들어옴.</p>
+<p>Binary에서는 gdb로 table을 읽음 (<code>x/8xg 0x4007f0</code>):</p>
+<pre><small>plaintext</small><button class="copy">복사</button><code>0x4007f0: 0x0000000000400614  0x00000000004005f0    <span class="comment"># x = 0, 1</span>
+0x400800: 0x00000000004005f8  0x0000000000400602    <span class="comment"># x = 2, 3</span>
+0x400810: 0x0000000000400614  0x000000000040060b    <span class="comment"># x = 4, 5</span>
+0x400820: 0x000000000040060b  ...                   <span class="comment"># x = 6 (그 뒤는 table 아님)</span></code></pre><p>예: x = 3 → Mem[0x4007f0 + 0x18] = 0x400602 (case 3 block). x = 0, 4는 0x400614 (default).</p>
+<h2 id="s11">5. 기출</h2><p><strong>(1) [2023 Midterm]</strong> 차례로 실행한 뒤의 %rax와 flag (위 trace에서 cmpq 대신 addq)</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Instruction</th>
+<th>%rax</th>
+<th>CF</th>
+<th>SF</th>
+<th>ZF</th>
+<th>OF</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>(a) <code>xorq %rax, %rax</code></td>
+<td><code>0x0000000000000000</code></td>
+<td>0</td>
+<td>0</td>
+<td>1</td>
+<td>0</td>
+</tr>
+<tr>
+<td>(b) <code>subq $1, %rax</code></td>
+<td><code>0xFFFFFFFFFFFFFFFF</code></td>
+<td>1</td>
+<td>1</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>(c) <code>addq $2, %rax</code></td>
+<td><code>0x0000000000000001</code></td>
+<td>1</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>(d) <code>setl %al</code></td>
+<td><code>0x0000000000000000</code></td>
+<td>1</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>(e) <code>movzbl %al, %eax</code></td>
+<td><code>0x0000000000000000</code></td>
+<td>1</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+</tbody></table></div>
+<p>(c) unsigned로 0xFF…F + 2는 carry → CF = 1, signed로 −1 + 2 = 1은 overflow 아님. (d) SF^OF = 0이라 %al = 0, flag는 그대로.</p>
+<p><strong>(2) [2024, 2025 Midterm]</strong> (a) jump 없이 순서대로 실행되므로 branch misprediction 비용이 없음. (b) 2절 표의 세 경우 (bad performance, unsafe, illegal).</p>
+<p><strong>(3) [2024, 2025 Midterm]</strong> table entry: s = 0, 2, 4 → 0x400480 / 1 → 0x400491 / 3, 7 → 0x400496 / 5 → 0x400489 / 6 → 0x400485. 0x400485의 imul 뒤에 ret이 없어서 0x400489로 이어짐 (fall through).</p>
+<pre><small>c</small><button class="copy">복사</button><code>switch (s) {          <span class="comment">// a: %rdi, b: %rsi, s: %rdx</span>
+case <span class="kw">3</span>:
+case <span class="kw">7</span>:
+    result = b - <span class="kw">1</span>;   <span class="comment">// 400496: lea -1(%rsi)</span>
+    <span class="kw">break</span>;
+case <span class="kw">6</span>:
+    b = a * b;        <span class="comment">// 400485: imul %rdi,%rsi  /* Fall through */</span>
+case <span class="kw">5</span>:
+    result = a &amp; b;   <span class="comment">// 400489: mov, and</span>
+    <span class="kw">break</span>;
+case <span class="kw">1</span>:
+    result = a + b;   <span class="comment">// 400491: lea (%rdi,%rsi,1)</span>
+    <span class="kw">break</span>;
+default:
+    result = <span class="kw">2</span> * a;   <span class="comment">// 400480: lea (%rdi,%rdi,1)  (s = 0, 2, 4)</span>
+}</code></pre><p><strong>(4) [2023 Midterm]</strong> <code>addq $5</code>라 index = x + 5, <code>ja .L15</code>라 .L15 = default.</p>
+<blockquote>
+<p>[주의] <code>cmpq $13</code>이면 entry가 14개 (x = −5 ~ 8)여야 하는데 자료에는 8개뿐. 아래는 주어진 8개 (x = −5 ~ 2) 기준. 표가 잘린 것이라면 bound가 최대 label이므로 8도 case label.</p>
+</blockquote>
+<p>(a) case label: −5, −4, −3, −2, 0, 2 (entry 위치 − 5). (b) multiple labels: .L5 (−5, 0), .L8 (−3, −2). (c) 빠진 label: −1, 1 (.L15 = default로 감).</p>
+</div></article><aside><small>CONTENTS</small><a class="" href="#s1" >1. Condition Codes</a><a class="" href="#s2" >결과를 저장하지 않는 instruction 두 개</a><a class="" href="#s3" >Reading: setX</a><a class="" href="#s4" >예: Trace</a><a class="" href="#s5" >2. Conditional Branches</a><a class="" href="#s6" >Jumping: jX</a><a class="" href="#s7" >Conditional Moves: cmovX Src, Dest</a><a class="" href="#s8" >3. Loops</a><a class="" href="#s9" >4. Switch Statements</a><a class="" href="#s10" >예: switch_eg()</a><a class="" href="#s11" >5. 기출</a></aside></div></main><footer class="wrap flex"><span>© 2026 qxxiit</span><a href="locked.html">잠긴 글</a><a href="#">맨 위로 ↑</a></footer>
+<dialog><div class="flex"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M17 10.5a6.7 6.7 0 1 1-13.4 0 6.7 6.7 0 0 1 13.4 0ZM15.6 15.6 21 21"/></svg><input type="search" aria-label="검색어" placeholder="제목, 과목, 키워드로 검색" autofocus><button aria-label="닫기"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14m0-14L5 19"/></svg></button></div><div id="results"></div></dialog><script src="catalog.js"></script><script src="app.js"></script></body></html>
