@@ -250,6 +250,14 @@ const pagePanel=(()=>{
     const row=button('',()=>{select('list');editCaption(p)},p.title+' 문구 수정')
     row.append(node('small',p.tag),node('strong',cap?.title||p.title),node('span',cap?.summary||p.summary))
     box.append(row)
+   }else if(key==='about'){
+    const row=node('div','','archiveEntry')
+    const date=node('time',p.date||'—')
+    if(p.date)date.dateTime=p.date
+    const content=node('span')
+    content.append(node('strong',p.title),node('small',p.subject||p.tag))
+    row.append(date,content)
+    box.append(row)
    }else{
     const row=node('div')
     row.append(node('strong',p.title),node('small',p.tag))
