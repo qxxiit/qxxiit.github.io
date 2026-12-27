@@ -5,7 +5,6 @@ function layoutValues(){
 function paintLayout(){
  const c=layoutValues()
  el('previewMotto').textContent=c.motto;el('previewBio').textContent=c.bio
- el('portrait').src=['tea.jpg','light.jpg','violet.jpg','pink.jpg'][c.cover]
  el('previewOrder').textContent='최근 글 '+c.limit+'편'+(c.activity?' · 발행 기록':'')
  el('previewPin').textContent=c.pin&&el('pin').selectedOptions[0]?'고정 · '+el('pin').selectedOptions[0].textContent:''
  const box=el('previewCV')
@@ -35,11 +34,9 @@ function loadLayout(state){
  layoutState=state;layoutDirty=false;confirmLayout=false;revertLayout=false
  for(const field of ['motto','bio','limit','cv'])el(field).value=state.config[field]
  el('activity').checked=state.config.activity
- el('cover').replaceChildren(...state.covers.map((title,k)=>new Option(title,k)))
- el('cover').value=state.config.cover
  el('pin').replaceChildren(new Option('고정하지 않음',''),...state.pins.map(p=>new Option(p.title,p.slug)))
  el('pin').value=state.config.pin
- studioPanel.load(state.config.studio)
+ studioPanel.load(state.config.studio,state.config.cover)
  paintLayout()
 }
 const showLayout=safeAction(async(studio=false)=>{
@@ -60,7 +57,10 @@ el('studioButton').onclick=()=>showLayout(true)
 el('layoutHomeTab').onclick=()=>layoutTab(false)
 el('layoutStudioTab').onclick=()=>layoutTab(true)
 el('previewCV').onclick=e=>e.preventDefault()
-el('layoutInputs').oninput=()=>{layoutChanged();paintLayout()}
+el('layoutInputs').oninput=ev=>{
+ if(ev.target===el('cover'))return
+ layoutChanged();paintLayout()
+}
 el('layoutRevert').onclick=()=>{
  if(layoutBusy||!layoutDirty)return
  if(!revertLayout){
@@ -104,6 +104,7 @@ el('layout').oncancel=ev=>{ev.preventDefault();el('layoutClose').click()}
 // the original image and position. Only an explicit publication changes Pages.
 const studioPanel=(()=>{
  const names={scores:'악보',music:'피아노 커버',art:'그림'}
+ const headings={scores:['scoreHeading','Sheet music'],music:['musicHeading','Piano covers'],art:['artHeading','Illustration']}
  const links={scores:'악보 링크',music:'연주 영상 링크',art:'작품 링크'}
  const kinds={piano:'피아노',band:'밴드',keyboard:'키보드'}
  const templates={
@@ -115,16 +116,64 @@ const studioPanel=(()=>{
  const groups=[...el('studioGroups').querySelectorAll('button')]
  const list=el('studioEntries'),search=el('studioSearch'),videos=el('studioPickVideo')
  const positions={scores:0,music:0,art:0}
- let config,section='scores',removed=null
+ let config,section='scores',removed=null,featured=null
  const entries=()=>config[section]
  const active=()=>entries()[positions[section]]
  const name=item=>item.title.trim()||'제목 없음'
+ const heading=()=>{
+  const [key,fallback]=headings[section]
+  return config[key]?.trim()||fallback
+ }
  const host=url=>{try{return new URL(url).hostname.replace(/^www\./,'')}catch{return ''}}
  const summary=()=>Object.keys(names).map(k=>names[k]+' '+config[k].length+'개').join(' · ')+'.'
  const description=item=>[item.artist,section==='scores'?kinds[item.kind]:item.time,section==='art'?host(item.url):'',item.wip?'작업 중':''].filter(Boolean).join(' · ')
  const element=(tag,text='')=>{const n=document.createElement(tag);n.textContent=text;return n}
- function load(source){
+ // References survive renames, URL edits, duplicate titles and reordering.
+ // Persist the index in the full art list, including works without an image.
+ function syncCover(){
+  const cover=el('cover'),portrait=el('portrait'),options=[]
+  if(!featured?.img||!config.art.includes(featured))featured=config.art.find(a=>a.img)||null
+  config.art.forEach((a,i)=>{
+   if(a.img)options.push(new Option(name(a),String(i)))
+  })
+  cover.disabled=!featured
+  cover.replaceChildren(...(featured?options:[new Option('사진이 있는 그림이 없어요','0')]))
+  cover.value=String(featured?config.art.indexOf(featured):0)
+  el('editArtwork').textContent=featured?'그림 제목 수정':'그림 편집'
+  el('editPortrait').hidden=!featured
+  if(featured){
+   if(portrait.getAttribute('src')!==featured.img)portrait.src=featured.img
+   el('portraitTitle').textContent=name(featured)
+   el('editPortrait').setAttribute('aria-label','대표 그림 편집 · '+name(featured))
+  }else{
+   portrait.removeAttribute('src')
+   el('portraitTitle').textContent=''
+  }
+ }
+ function pickCover(item){
+  if(!item?.img||item===featured)return
+  featured=item
+  if(removed)removed.wasFeatured=false
+  syncCover()
+  if(section==='art'){drawList();sample()}
+  layoutChanged('홈 대표 그림을 바꿨어요.')
+ }
+ function focusTitle(){
+  el('studioTitle').focus();el('studioTitle').select()
+ }
+ el('cover').oninput=el('cover').onchange=()=>pickCover(config.art[Number(el('cover').value)])
+ el('editArtwork').onclick=el('editPortrait').onclick=()=>{
+  if(layoutBusy)return
+  layoutTab(true);choose('art',config.art.indexOf(featured))
+  if(active())focusTitle()
+  else el('studioAdd').focus()
+ }
+ el('studioFeature').onclick=()=>pickCover(active())
+ el('studioRename').onclick=focusTitle
+ function load(source,cover){
   config=source?structuredClone(source):{intro:'',musescore:'',scores:[],music:[],art:[]}
+  featured=config.art[cover]
+  syncCover()
   section='scores';removed=null
   for(const key of Object.keys(names))positions[key]=0
   el('studioIntro').value=config.intro
@@ -134,14 +183,21 @@ const studioPanel=(()=>{
   draw();list.scrollTop=0
  }
  function updateRow(button,item,index){
-  const badge=element('span',String(index+1).padStart(2,'0'))
-  if(item.img){
-   const thumb=element('img');thumb.alt='';thumb.src=item.img
-   badge.replaceChildren(thumb)
+  // Editing a title should never reload the artwork on each keystroke.
+  if(!button.firstElementChild){
+   const info=element('span')
+   info.append(element('strong'),element('small'))
+   button.append(element('span'),info)
   }
-  const info=element('span')
-  info.append(element('strong',name(item)),element('small',description(item)))
-  button.replaceChildren(badge,info)
+  const badge=button.firstElementChild
+  if(item.img){
+   const thumb=badge.firstElementChild||element('img')
+   thumb.alt=''
+   if(thumb.getAttribute('src')!==item.img)thumb.src=item.img
+   if(!thumb.parentElement)badge.replaceChildren(thumb)
+  }else badge.textContent=String(index+1).padStart(2,'0')
+  button.querySelector('strong').textContent=name(item)
+  button.querySelector('small').textContent=(item===featured?'홈 대표 · ':'')+description(item)
   button.setAttribute('aria-pressed',String(active()===item))
  }
  function drawList(){
@@ -164,6 +220,7 @@ const studioPanel=(()=>{
     for(const opt of list.querySelectorAll('button'))opt.setAttribute('aria-pressed',String(opt===b))
     drawEditor()
    }
+   b.ondblclick=focusTitle
    list.append(b)
   })
   if(!list.childElementCount)list.append(element('p',needle?'일치하는 작품이 없어요.':'첫 작품을 추가해 보세요.'))
@@ -179,13 +236,20 @@ const studioPanel=(()=>{
   thumb.hidden=!item.img
   if(item.img){if(thumb.getAttribute('src')!==item.img)thumb.src=item.img}
   else thumb.removeAttribute('src')
-  el('studioEyebrow').textContent=names[section]+(item.video?'  ·  연주 영상 연결됨':'')
+  el('studioEyebrow').textContent=heading()+(item.video?'  ·  연주 영상 연결됨':'')
   el('studioSampleTitle').textContent=name(item)
+  el('studioRename').setAttribute('aria-label','제목 수정 · '+name(item))
   el('studioSampleDetail').textContent=[description(item),section!=='art'?host(item.url):''].filter(Boolean).join(' · ')
   const row=list.querySelector('[aria-pressed=true]')
   if(row)updateRow(row,item,positions[section])
   el('studioClear').disabled=!item.img
   el('studioPick').textContent=item.img?'사진 바꾸기':'사진 선택'
+  const feature=el('studioFeature')
+  feature.hidden=section!=='art'
+  feature.disabled=!item.img||item===featured
+  feature.setAttribute('aria-pressed',String(item===featured))
+  feature.textContent=item===featured?'✓ 홈 대표 그림':'홈 대표 그림으로'
+  feature.title=item.img?'홈에 처음 표시될 그림':'먼저 사진을 선택하세요.'
  }
  function drawEditor(){
   const item=active(),index=positions[section]
@@ -198,6 +262,7 @@ const studioPanel=(()=>{
   el('studioPosition').textContent=names[section]+' '+(index+1)+' / '+entries().length
   el('studioUp').disabled=index===0;el('studioDown').disabled=index===entries().length-1
   el('studioURLLabel').textContent=links[section]
+  el('studioTitleLabel').textContent=names[section]+' 제목'
   el('studioCredits').hidden=section==='art'
   el('studioKindField').hidden=el('studioScoreExtras').hidden=section!=='scores'
   el('studioTimeField').hidden=section!=='music'
@@ -222,10 +287,15 @@ const studioPanel=(()=>{
    }
   }
   el('studioItemHelp').textContent=section==='scores'?'공개할 악보 링크를 넣으세요. 연주 영상은 기존 커버를 선택하거나 직접 연결할 수 있어요.':
-   section==='art'?'그림을 공개한 페이지 주소를 넣으세요. 선택한 사진은 Studio에 함께 공개됩니다.':'영상 주소를 넣고 썸네일을 선택하세요. 재생 시간은 3:45 또는 1:23:45처럼 입력하세요.'
+   section==='art'?'섹션 제목은 그림 목록 위에, 그림 제목은 각 작품 아래에 표시됩니다. 사진이 있는 그림은 홈에서도 볼 수 있어요.':'영상 주소를 넣고 썸네일을 선택하세요. 재생 시간은 3:45 또는 1:23:45처럼 입력하세요.'
   sample()
  }
  function draw(){
+  const fallback=headings[section][1]
+  el('studioHeadingLabel').textContent=names[section]+' 섹션 제목'
+  el('studioHeading').placeholder=fallback
+  el('studioHeading').value=heading()
+  el('studioHeadingReset').disabled=heading()===fallback
   drawList();drawEditor()
   list.querySelector('[aria-pressed=true]')?.scrollIntoView?.({block:'nearest'})
  }
@@ -236,7 +306,30 @@ const studioPanel=(()=>{
   const item=active()
   if(!item||!Object.hasOwn(item,field))return
   item[field]=value
+  if(section==='art'&&field==='img'){
+   syncCover();drawList()
+  }else if(section==='art'&&field==='title'&&item.img){
+   const choice=el('cover').querySelector('option[value="'+positions.art+'"]')
+   if(choice)choice.textContent=name(item)
+   if(featured===item){
+    el('portraitTitle').textContent=name(item)
+    el('editPortrait').setAttribute('aria-label','대표 그림 편집 · '+name(item))
+   }
+  }
   layoutChanged();sample()
+ }
+ el('studioHeading').oninput=()=>{
+  const [key,fallback]=headings[section]
+  const title=el('studioHeading').value.trim()
+  if(!title||title===fallback)delete config[key]
+  else config[key]=title
+  el('studioHeadingReset').disabled=heading()===fallback&&!!title
+  layoutChanged();sample()
+ }
+ el('studioHeading').onblur=()=>{el('studioHeading').value=heading()}
+ el('studioHeadingReset').onclick=()=>{
+  el('studioHeading').value=headings[section][1]
+  el('studioHeading').oninput()
  }
  groups.forEach(b=>{b.onclick=()=>choose(b.dataset.section,positions[b.dataset.section])})
  search.oninput=()=>{
@@ -266,13 +359,15 @@ const studioPanel=(()=>{
   if(!active()||next<0||next>=entries().length)return
   const item=entries().splice(index,1)[0]
   entries().splice(next,0,item)
+  if(section==='art')syncCover()
   choose(section,next);layoutChanged('사이트에 표시할 순서를 변경했어요.')
  }
  el('studioUp').onclick=()=>move(-1);el('studioDown').onclick=()=>move(1)
  el('studioRemove').onclick=()=>{
   if(!active())return
   const index=positions[section]
-  removed={item:entries().splice(index,1)[0],section,index}
+  removed={wasFeatured:active()===featured,item:entries().splice(index,1)[0],section,index}
+  if(section==='art')syncCover()
   el('studioRemoved').textContent=name(removed.item)+' 삭제됨'
   el('studioTrash').hidden=false
   choose(section,Math.max(0,Math.min(index,entries().length-1)))
@@ -282,6 +377,8 @@ const studioPanel=(()=>{
   if(!removed)return
   if(config[removed.section].length>=100){layoutStatus('작품이 100개예요. 한 개를 뺀 뒤 복구하세요.');return}
   config[removed.section].splice(removed.index,0,removed.item)
+  if(removed.wasFeatured)featured=removed.item
+  if(removed.section==='art')syncCover()
   choose(removed.section,removed.index)
   removed=null;el('studioTrash').hidden=true;layoutChanged('목록으로 복구했어요.')
  }

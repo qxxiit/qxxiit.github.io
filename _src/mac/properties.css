@@ -1,0 +1,59 @@
+/* The inspector docks beside the page when there is enough space. */
+#draftArea{position:relative;display:flex;flex:1;flex-direction:column;min-height:0;min-width:0}
+#details{display:inline-flex;gap:5px;align-items:center;min-height:30px;color:var(--ink)}
+#details[aria-expanded=true]{background:var(--accent-soft);color:var(--red);border-color:color-mix(in srgb,var(--red) 25%,transparent)}
+#settings{
+ --floating:1;
+ position:absolute;inset:0 0 0 auto;z-index:3;
+ display:flex;flex-direction:column;gap:0;width:min(374px,100%);min-width:0;margin:0;
+ border:1px solid var(--line);border-right:0;border-bottom:0;background:var(--paper);
+ box-shadow:-10px 12px 36px #211b1012;border-top-left-radius:14px;
+ font:13px/1.45 var(--sans);color:var(--ink)
+}
+@container (min-width:1120px){
+ #draftArea:has(#settings:not([hidden])){padding-right:364px}
+ #settings{width:364px;--floating:0;box-shadow:none;border-radius:0}
+}
+#settings .propertyHead{padding:10px 16px 10px 20px;display:flex;align-items:center;gap:9px;border-bottom:1px solid var(--line)}
+#propertyHeading{font:650 16px var(--sans);letter-spacing:-.035em}
+#propertyScope{color:var(--muted);font-size:12px}
+#propertyClose{padding:6px;color:var(--muted)}
+#propertyClose:hover{background:var(--soft);color:var(--ink)}
+#settings .propertyScroll{min-height:0;flex:1;overflow:auto;padding:16px 20px 24px;overscroll-behavior:contain;scroll-padding-block:16px}
+#settings .propertyPair{display:grid;grid-template-columns:minmax(142px,1fr) minmax(0,1fr);gap:10px}
+#settings .seriesPair{grid-template-columns:minmax(0,1fr) 80px}
+#settings label,#settings label:first-child{display:flex;align-items:stretch;flex-direction:column;gap:5px;max-width:none;min-width:0;font:570 12px/1.45 var(--sans);color:var(--ink)}
+#settings .propertyLabel{display:flex;align-items:center;gap:6px;min-height:19px;margin-bottom:5px}
+#settings .propertyCount{margin-left:auto;color:var(--muted);font:11px var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap}
+#settings :is(input:not([type=checkbox]),textarea),#keywordField{
+ width:100%;display:block;min-width:0;max-width:100%;flex:auto;
+ color:var(--ink);font:400 13px/1.5 var(--sans);background:var(--field);
+ border:1px solid var(--line);border-radius:7px;padding:6px 9px
+}
+#settings input:not([type=checkbox]){height:34px}
+#settings input:disabled{color:var(--muted);opacity:1}
+#settings textarea{resize:vertical;min-height:60px;max-height:30vh;white-space:pre-wrap}
+#settings :is(input,textarea)::placeholder{color:var(--muted);opacity:.9}
+#settings input[aria-invalid=true]{border-color:var(--red)}
+#settings textarea:focus-visible,#keywordField:focus-within{outline:2px solid color-mix(in srgb,var(--red) 55%,transparent);outline-offset:1px}
+#settings #keywordField{display:flex;align-items:center;gap:4px;flex-wrap:wrap;cursor:text;padding:5px;min-height:36px}
+#settings #keywordEntry{flex:1 1 88px;background:none;border:none;outline:0;padding:2px 4px;height:24px}
+#keywordChips{display:contents}
+#keywordChips button{gap:5px;padding:2px 7px;max-width:100%;min-height:24px;background:var(--paper);border:1px solid var(--line);font:530 12px/1.45 var(--sans);white-space:normal;overflow-wrap:anywhere;text-align:left}
+#keywordChips button:after{content:'×';color:var(--muted);font-size:14px;line-height:1}
+#keywordChips button:hover{background:var(--accent-soft);color:var(--red)}
+#settings .propertyHelp,#seriesInfo{margin-top:5px;color:var(--muted);font-size:11.5px;line-height:1.5;word-break:keep-all}
+#settings .propertyAlert{color:var(--red)}
+#settings .propertyScroll>:is(label,.propertyLabel,.seriesPair,#summaryField,#addressField){margin-top:14px}
+#partTools{display:flex;align-items:baseline;justify-content:space-between;gap:5px;margin-top:1px}
+#settings :is(#nextPart,#fillSummary){padding:1px 4px;font-size:11.5px;color:var(--red);white-space:nowrap}
+#settings .propertyOptions{display:flex;flex-wrap:wrap;align-items:center;gap:12px 22px;margin-top:17px;padding-top:14px;border-top:1px solid var(--line)}
+#settings .propertyOptions label{flex:none;flex-direction:row;align-items:center;cursor:pointer;gap:7px}
+#settings .propertyOptions input[type=checkbox]{appearance:auto;flex:none;width:15px;height:15px;min-width:0;padding:0;margin:0;accent-color:var(--red);cursor:pointer}
+#propertyPreview{display:grid;gap:4px;padding-top:14px;margin-top:15px;border-top:1px solid var(--line);font-size:12px}
+#propertyPreview h3{font:600 12px/1.45 var(--sans);margin:0 0 3px}
+#previewAddress{font:11px/1.45 var(--mono);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--muted)}
+#propertyPreview :is(strong,#previewDescription){display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
+#propertyPreview strong{font-size:15px;letter-spacing:-.02em}
+#previewDescription{color:var(--muted);line-height:1.6}
+@media(prefers-color-scheme:dark){#settings{box-shadow:-8px 10px 28px #0002}}

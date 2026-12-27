@@ -144,6 +144,28 @@ body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--sans
  .scorePlay{flex-direction:column;gap:0;font-size:12px;padding-inline:7px}
 }
 
+/* The masthead, favicon and desktop icon use the same outline. */
+.logo img{width:30px;height:30px}
+html[data-theme=dark] :is(.logo,.vault-title) img{filter:brightness(1.6) saturate(.86)}
+.logo{gap:7px}
+.hero.noGallery{grid-template-columns:1fr}
+.collage.solo .print{left:28%}
+.collage.solo .score{width:70%;left:15%;top:21%;transform:rotate(-7deg)}
+.print span{max-width:100%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;padding:0 3px;font-family:var(--serif),var(--sans);font-style:normal;font-size:clamp(11px,1.15vw,14px);line-height:2.55;letter-spacing:-.025em}
+.print:focus-visible,.score:focus-visible{outline:3px solid var(--red);outline-offset:5px}
+.changer button{border-radius:50%}
+.changer button:is(:hover,:focus-visible){background:var(--soft)}
+.studioLayout .section h2,.seriesHead{min-width:0;overflow-wrap:anywhere}
+.studioLayout .section h2{line-height:1.18}
+.studioLayout .section{flex-wrap:wrap;row-gap:6px}
+.studioLayout .section .studioSource{margin-left:auto}
+.studioArt .artwork span,.coverName strong{overflow-wrap:anywhere}
+@media(max-width:650px){
+ .logo img{width:26px;height:26px}
+ .changer button{min-width:42px;min-height:42px}
+ .print span{font-size:11.5px}
+}
+
 /* Archive, reader and CV. */
 html{scroll-behavior:smooth}
 .bio .eyebrow{text-transform:none;font:italic 18px/1.4 var(--serif);letter-spacing:0}
@@ -400,3 +422,22 @@ header button,.changer button{min-width:35px;min-height:36px}
 .changer{bottom:-6%;right:-2%}
 @media(max-width:1020px){.changer{bottom:-11%}.hero{padding-bottom:46px}}
 @media(max-width:650px){.changer{bottom:-12%;right:-4%}.hero{padding-bottom:42px}}
+
+/* Article labels also work as shareable filters in Notes. */
+.noteRefinements,.articleLabels{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;min-width:0}
+.noteRefinements{margin:8px 0 16px}
+.noteRefinements :is(select,button){min-height:34px;max-width:100%;font:500 13px var(--sans);color:var(--muted);border:0;background:none;padding:4px 0;overflow-wrap:anywhere}
+.noteRefinements :is(.seriesBox,.noteChip){max-width:min(100%,360px);font-size:13px;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--paper)}
+.noteRefinements .noteChip{color:var(--red);background:var(--soft);border-color:transparent}
+.noteRefinements .shareNotes{margin-left:auto}
+.noteRefinements button:is(:hover,:focus-visible),.articleLabels a:is(:hover,:focus-visible){color:var(--red);text-decoration:underline;text-underline-offset:4px}
+.articleLabels{flex-basis:100%;font:500 13px/1.45 var(--sans);padding-top:4px}
+.articleLabels .keywordLink{color:var(--muted)}
+.articleLabels .seriesLink{padding:4px 9px;background:var(--soft);color:var(--ink);border-radius:6px}
+.seriesName,.articleLabels a,.seriesHead{overflow-wrap:anywhere;max-width:100%}
+#lockedMeta{flex-wrap:wrap;overflow-wrap:anywhere}
+@media(max-width:650px){
+ .noteRefinements{gap:6px 14px}
+ .noteRefinements .seriesBox{flex:1 1 100%}
+ .noteRefinements :is(select,button){min-height:40px}
+}

@@ -9,6 +9,8 @@ let records=[],session=0,ids=[]
 // Keep plain search text in memory only while the group is unlocked.
 // Re-parsing the embedded image bytes on each keystroke can stall typing.
 const visualText=new Map()
+const lockTags=p=>Array.isArray(p.keywords)?p.keywords.map(k=>'#'+k).join(' '):''
+const lockSeries=p=>p.series?p.series+(p.part?' · '+p.part+'편':''):''
 function words(p){
  if(p.format!=='rich')return p.format==='text'?plainSearchText(p.body):p.body
  if(!visualText.has(p))visualText.set(p,richText(p.body))
@@ -36,17 +38,18 @@ function selectTarget(){
 function lock(){
  ++session;records=[];visualText.clear();input.value='';filter.value=''
  for(const id of ['#lockedBody','#lockedTitle','#lockedMeta','#privateCount','#lockList'])q(id).replaceChildren()
+ if(q('#lockedBody').dataset)delete q('#lockedBody').dataset.toc
  q('#listArea').hidden=true;panel.hidden=true;read.hidden=true;form.hidden=false
  q('#listMessage').textContent=''
  restoreControls();selectTarget()
 }
 function showList(){
- read.hidden=true;q('#lockedBody').replaceChildren();q('#listArea').hidden=false
+ read.hidden=true;q('#lockedBody').replaceChildren();q('#lockedTitle').replaceChildren();q('#lockedMeta').replaceChildren();q('#listArea').hidden=false
  const term=filter.value.trim().toLowerCase();list.replaceChildren()
  for(const p of records){
- if(term&&![p.title,p.subject,words(p),p.date].join(' ').toLowerCase().includes(term))continue
+ if(term&&![p.title,p.subject,p.tag,p.summary,lockSeries(p),lockTags(p),words(p),p.date].join(' ').toLowerCase().includes(term))continue
  const b=document.createElement('button');b.className='row'
- for(const [cls,t] of [['meta',p.subject],['rowtitle',p.title],['date',p.date]]){
+ for(const [cls,t] of [['meta',lockSeries(p)||p.subject],['rowtitle',p.title],['date',p.date]]){
  const x=document.createElement(cls==='date'?'time':'div');x.className=cls;x.textContent=t;b.append(x)
  }
  b.onclick=()=>show(p);list.append(b)
@@ -56,8 +59,9 @@ function showList(){
 function show(p){
  q('#listArea').hidden=true;read.hidden=false;q('#returnList').hidden=records.length===1&&!same.checked
  q('#lockedTitle').textContent=p.title
- q('#lockedMeta').textContent=[p.subject,p.date,window.qxxiitReadingTime?'약 '+window.qxxiitReadingTime(p.format==='rich'?words(p):p.body)+'분':''].filter(Boolean).join(' · ')
+ q('#lockedMeta').textContent=[p.subject,lockSeries(p),lockTags(p),p.date,window.qxxiitReadingTime?'약 '+window.qxxiitReadingTime(p.format==='rich'?words(p):p.body)+'분':''].filter(Boolean).join(' · ')
  const box=q('#lockedBody')
+ if(box.dataset)box.dataset.toc=p.showToc===false?'off':'on'
  box.innerHTML=render(p.body,true,p.format).html
  for(const image of box.querySelectorAll('img[data-private]')){
  const source=image.dataset.private

@@ -57,7 +57,7 @@ let openedScope='public'
 function draw(){
  const search=el('search').value.normalize().trim().toLowerCase().split(/\s+/)
  const shown=entries.filter(x=>{
-  const query=[x.title,x.suggestedTitle,x.slug,x.date,scopeNames[scopeOf(x)],x.secret?'잠긴 글':'공개',x.live?'발행됨':'미발행'].join(' ').normalize().toLowerCase()
+  const query=[x.title,x.suggestedTitle,x.slug,x.date,x.tag,x.subject,x.series,...(x.keywords||[]),scopeNames[scopeOf(x)],x.secret?'잠긴 글':'공개',x.live?'발행됨':'미발행'].join(' ').normalize().toLowerCase()
   return (tab==='all'||tab===scopeOf(x)||tab==='draft'&&x.draft||tab==='secret'&&x.secret)&&search.every(word=>query.includes(word))
  })
  const left=shown.filter(p=>p.secret&&!p.live).length
@@ -109,12 +109,199 @@ function scope(){
  el('scope').title=el('scope').textContent
  el('publish').textContent=transition?scopeNames[next]+'로 발행':locked?'비밀번호 설정 및 발행':current.live?'수정 발행':'발행'
  el('slug').disabled=!!current.slugFixed
- el('addressField').hidden=el('summaryField').hidden=locked
- el('details').textContent=el('settings').hidden?'글 설정 ⌄':'설정 닫기 ⌃'
- el('details').setAttribute('aria-expanded',String(!el('settings').hidden))
+ properties.sync()
  el('view').hidden=el('copy').hidden=!current.link
  for(const button of [el('copy'),el('view')])button.title=was?'현재 발행된 '+scopeNames[was]+' 글의 링크':''
 }
+// Keep private and unfinished manuscripts out of every suggestion list.
+const properties=(()=>{
+ const panel=el('settings'),entry=el('keywordEntry'),series=el('series'),part=el('part')
+ const help='쉼표로 나눠 여러 개를 넣을 수 있어요.'
+ const clean=value=>String(value??'').normalize().replace(/[\x00-\x1f\x7f-\x9f]/g,' ').trim().replace(/\s+/g,' ')
+ const lower=value=>clean(value).toLowerCase()
+ const size=s=>Array.from(s).length
+ const clip=(s,n)=>Array.from(s).slice(0,n).join('')
+ const publicRows=()=>entries.filter(p=>!p.draft&&!p.secret&&liveScopeOf(p)==='public')
+ function suggest(id,items){
+  const seen=new Set(),options=[]
+  for(const item of items){
+   const text=clean(item),key=lower(text)
+   if(!text||seen.has(key))continue
+   seen.add(key);options.push(new Option(text,text))
+  }
+  el(id).replaceChildren(...options)
+ }
+ let keywords=[],composing=false,publicSeries=[]
+ function keywordList(){
+  const result=[...keywords]
+  let message=''
+  for(const token of entry.value.split(/[,，\n\r\t]+|\s+(?=#)/)){
+   const word=clean(token).replace(/^#+/,'').trim()
+   if(!word)continue
+   if(result.some(x=>lower(x)===lower(word))){message='이미 넣은 키워드예요.';continue}
+   if(size(word)>32){message='키워드 하나에 32자까지 넣을 수 있어요.';continue}
+   if(result.length>=12){message='키워드는 12개까지 넣을 수 있어요.';break}
+   result.push(word)
+  }
+  return {result,message}
+ }
+ function hint(message){
+  el('keywordHint').textContent=message||help
+  el('keywordHint').classList.toggle('propertyAlert',!!message)
+ }
+ function drawKeywords(message=''){
+  el('keywordChips').replaceChildren(...keywords.map((word,index)=>{
+   const b=document.createElement('button')
+   b.type='button';b.textContent=word;b.setAttribute('aria-label',word+' 키워드 삭제');b.title=word+' 삭제'
+   b.onclick=()=>{keywords.splice(index,1);drawKeywords();entry.focus();change()}
+   return b
+  }))
+  el('keywordCount').textContent=keywords.length+' / 12'
+  hint(message)
+  suggest('knownKeywords',publicRows().flatMap(p=>p.keywords||[]).filter(w=>!keywords.some(x=>lower(x)===lower(w))))
+ }
+ function commitKeywords(){
+  if(composing||!entry.value)return
+  const {result,message}=keywordList()
+  const added=result.length!==keywords.length
+  keywords=result;entry.value='';drawKeywords(message)
+  if(added)change()
+ }
+ entry.oncompositionstart=()=>{composing=true}
+ entry.oncompositionend=()=>{composing=false;typed()}
+ function typed(){
+  if(composing)return
+  if(/[,，\n\r\t]/.test(entry.value))commitKeywords()
+  else{hint(keywordList().message);change()}
+ }
+ entry.oninput=e=>{if(!e.isComposing)typed()}
+ entry.onblur=()=>{composing=false;commitKeywords()}
+ entry.onkeydown=e=>{
+  if(e.isComposing||composing||e.keyCode===229||e.metaKey||e.ctrlKey)return
+  if(['Enter',',','，'].includes(e.key)){e.preventDefault();commitKeywords()}
+  else if(e.key==='Backspace'&&!entry.value&&keywords.length){e.preventDefault();keywords.pop();drawKeywords();change()}
+ }
+ entry.onpaste=e=>{
+  const text=e.clipboardData?.getData('text/plain')
+  if(!text||composing)return
+  e.preventDefault()
+  entry.setRangeText(text.replace(/[\r\n\t]+/g,','),entry.selectionStart,entry.selectionEnd,'end')
+  commitKeywords()
+ }
+ el('keywordField').onclick=e=>{if(e.target===el('keywordField'))entry.focus()}
+ function guideSeries(){
+  const term=lower(series.value)
+  part.disabled=!term
+  if(!term)part.value=''
+  const matches=term?publicSeries.filter(p=>lower(p.series)===term):[]
+  const highest=matches.reduce((n,p)=>Math.max(n,Number(p.part)||0),0)
+  const conflict=part.value&&matches.some(p=>p.part===+part.value)
+  el('partTools').hidden=!matches.length
+  el('seriesInfo').textContent=conflict?'같은 회차의 공개 글이 있어요.':'같은 시리즈에 공개 글 '+matches.length+'편'
+  el('seriesInfo').classList.toggle('propertyAlert',!!conflict)
+  el('nextPart').hidden=!highest||highest>=9999||highest+1===+part.value
+  el('nextPart').textContent=(highest+1)+'회로 설정'
+  el('nextPart').onclick=()=>{part.value=String(highest+1);guideSeries();change()}
+ }
+ series.oninput=e=>{
+  if(e.isComposing)return
+  if(size(series.value.normalize())>80){
+   series.value=clip(series.value.normalize(),80);toast('시리즈 이름은 80자까지 저장돼요.')
+  }
+  guideSeries();change()
+ }
+ series.oncompositionend=()=>series.oninput({isComposing:false})
+ part.oninput=e=>{
+  if(e.isComposing)return
+  part.value=part.value.normalize('NFKC').replace(/\D/g,'').replace(/^0+/,'').slice(0,4)
+  guideSeries();change()
+ }
+ function addressProblem(){
+  const slug=el('slug').value
+  if(el('visibility').value!=='public'||current?.slugFixed)return ''
+  if(!slug)return '발행할 때 사용할 주소를 입력하세요.'
+  if(!/^[a-z0-9][a-z0-9-]{0,79}$/.test(slug))return '영문 소문자, 숫자, 하이픈으로 80자까지 입력하세요. 첫 글자는 영문이나 숫자여야 해요.'
+  if(['index','notes','research','playground','studio','about','editor','locked','passwords','cv','404'].includes(slug)||
+     entries.some(p=>p.key!==current?.key&&liveScopeOf(p)==='public'&&p.slug===slug))return '이미 사용 중인 주소예요. 다른 주소를 입력하세요.'
+  return ''
+ }
+ function refreshPreview(){
+  if(panel.hidden)return
+  const summary=el('summary').value.trim(),slug=el('slug').value
+  const locked=el('visibility').value!=='public'
+  el('summaryCount').textContent=size(summary)+'자'
+  el('fillSummary').hidden=!!summary
+  const issue=addressProblem()
+  el('slugNote').textContent=issue||(current.slugFixed?'기존 링크를 유지하려고 주소를 고정했어요.':'영문 소문자와 숫자, 하이픈을 쓸 수 있어요.')
+  el('slugNote').classList.toggle('propertyAlert',!!issue)
+  el('slug').setAttribute('aria-invalid',String(!!issue))
+  el('publicInfo').textContent=locked?'글 속성도 본문과 함께 암호화돼요. 잠긴 글은 조회수를 집계하지 않아요.':
+   el('showHits').checked?'조회수는 방문자의 브라우저가 hits.sh에 공개 글 주소를 보내 집계해요.':'이 글에서 새 조회수를 집계하지 않아요.'
+  el('propertyPreview').hidden=locked
+  el('previewAddress').textContent=locked||issue?'':'qxxiit.github.io/'+slug+'.html'
+  el('previewTitle').textContent=locked?'':el('title').value.trim()||'제목 없음'
+  el('previewDescription').textContent=locked?'':summary||[el('tag').value,el('subject').value].filter(Boolean).join(' · ')
+ }
+ el('fillSummary').onclick=()=>{
+  const source=isVisual()?visual.text:el('body').value
+  const lines=source.split('\n').map(t=>t.trim()).filter(t=>t&&!/data:image\/|attachment:[a-f0-9]{12}/i.test(t)&&!/^(?:#{1,6} |!\[|\x60{3}|\$\$|:::|\|)/.test(t))
+  const first=(lines.find(t=>size(t)>12)||lines[0]||'').replace(/!\[[^\]]*\]\([^)]+\)/g,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/\s+/g,' ')
+  if(!first){toast('요약에 사용할 본문을 먼저 적어 주세요.');return}
+  const sentence=first.split(/(?<=[.!?。])\s/)[0]
+  el('summary').value=size(sentence)>160?clip(sentence,159)+'…':sentence
+  el('summary').focus();el('summary').select();refreshPreview();change()
+ }
+ el('slug').addEventListener('paste',e=>{
+  if(el('slug').disabled)return
+  const match=e.clipboardData?.getData('text/plain').trim().match(/^https?:\/\/qxxiit\.github\.io\/([a-z0-9-]+)\.html(?:[?#].*)?$/i)
+  if(match){e.preventDefault();el('slug').value=match[1].toLowerCase();change();refreshPreview()}
+ })
+ for(const id of ['title','summary','slug','tag','subject'])el(id).addEventListener('input',refreshPreview)
+ for(const id of ['showToc','showHits'])el(id).onchange=()=>{refreshPreview();change()}
+ function reset(p){
+  composing=false;entry.value='';keywords=Array.isArray(p.keywords)?[...p.keywords]:[]
+  series.value=p.series||'';part.value=p.part||''
+  el('showToc').checked=p.showToc!==false
+  el('showHits').checked=p.showHits!==false
+  publicSeries=[];guideSeries();drawKeywords()
+ }
+ function values(){
+  return {keywords:keywordList().result,series:clean(series.value),part:clean(series.value)&&part.value?Number(part.value):null,showToc:el('showToc').checked,showHits:el('showHits').checked}
+ }
+ function sync(){
+  const scopeKey=el('visibility').value
+  el('propertyScope').textContent=scopeNames[scopeKey]
+  el('addressField').hidden=el('hitsField').hidden=scopeKey!=='public'
+  el('details').setAttribute('aria-expanded',String(!panel.hidden))
+  refreshPreview()
+ }
+ function open(field){
+  if(!current)return
+  const rows=publicRows()
+  publicSeries=rows.filter(p=>p.key!==current.key&&p.series)
+  suggest('knownTags',rows.map(p=>p.tag));suggest('knownSubjects',rows.map(p=>p.subject))
+  suggest('knownSeries',rows.map(p=>p.series));guideSeries();drawKeywords()
+  panel.hidden=false;el('propertyClose').focus({preventScroll:true})
+  panel.querySelector('.propertyScroll').scrollTop=0
+  sync()
+  if(field)el(field).focus()
+ }
+ function close(returnFocus=true){
+  commitKeywords();panel.hidden=true;sync()
+  if(returnFocus)el('details').focus({preventScroll:true})
+ }
+ function toggle(){
+  if(focused)toggleFocus()
+  if(panel.hidden)open();else close()
+ }
+ el('propertyClose').onclick=()=>close()
+ // Dismiss the floating inspector when the author resumes writing.
+ document.addEventListener('focusin',e=>{
+  if(!panel.hidden&&e.target.closest('#panes,#visualBar,#format,#findBar')&&getComputedStyle(panel).getPropertyValue('--floating').trim()==='1')close(false)
+ })
+ return {reset,values,sync,open,close,toggle,addressProblem,commitKeywords}
+})()
+
 // Keep image bytes out of the text view. Tokens belong only to this manuscript
 // and are resolved to original data URLs before the draft leaves this window.
 const images=new Map()
@@ -180,7 +367,7 @@ function preview(){
 function record(){
  const data=Object.fromEntries(fields.filter(k=>k!=='body').map(k=>[k,el(k).value]))
  const content=isVisual()?(original&&!visual.changed?original:{format:'rich',body:visual.expanded()}):{format:writingFormat,body:expand(el('body').value)}
- return {...data,...content,key:current.key,rev:current.rev,visibility:el('visibility').value,secret:el('visibility').value!=='public'}
+ return {...data,...content,...properties.values(),key:current.key,rev:current.rev,visibility:el('visibility').value,secret:el('visibility').value!=='public'}
 }
 async function flush(){
  clearTimeout(timer)
@@ -200,7 +387,7 @@ async function flush(){
    }
    if(before===version){dirty=false;el('saveState').textContent='Mac에 저장됨'}
    const row=entries.find(x=>x.key===doc.key)
-   if(row)Object.assign(row,{title:doc.title,suggestedTitle:doc.title.trim()?'':titleIdea(doc.body,doc.format),date:doc.date,draft:true,secret:doc.secret,rev:res.rev,visibility:scopeOf(current),liveVisibility:liveScopeOf(current),slug:current.slug||''})
+   if(row)Object.assign(row,{tag:doc.tag,subject:doc.subject,series:doc.series,part:doc.part,keywords:doc.keywords,title:doc.title,suggestedTitle:doc.title.trim()?'':titleIdea(doc.body,doc.format),date:doc.date,draft:true,secret:doc.secret,rev:res.rev,visibility:scopeOf(current),liveVisibility:liveScopeOf(current),slug:current.slug||''})
    draw()
   }
   saving=task()
@@ -261,7 +448,7 @@ function show(p){
  el('body').setSelectionRange(0,0)
  openedScope=liveScopeOf(p)||(/^[ps]\d\d$/.test(p.key)?p.key.startsWith('s')?'private':'protected':scopeOf(p))
  el('visibility').value=scopeOf(p)
- el('settings').hidden=true
+ el('settings').hidden=true;properties.reset(p)
  el('publish').disabled=false
  el('saveState').textContent=p.draft?'저장된 초안':p.live?'발행됨':'백업에서 가져옴'
  scope();preview();draw()
@@ -359,16 +546,18 @@ const beginPublish=safeAction(async()=>{
  if(importingImages){toast('이미지를 불러오는 중이에요. 잠시 후 발행하세요.');return}
  working=true
  try{
+ properties.commitKeywords()
  await flush()
  if(isVisual()?visual.empty:!current.body?.trim()){toast('본문을 먼저 적어 주세요.');focusBody();return}
  if(!current.title?.trim()&&!titleIdea(current.body,current.format||'markdown')){toast('제목을 입력하세요.');el('title').focus();return}
- if(!current.date){el('settings').hidden=false;scope();el('date').focus();toast('작성일을 확인하세요.');return}
+ if(!current.date){properties.open('date');toast('작성일을 확인하세요.');return}
  preview()
  if(isVisual()?visual.missing:el('preview').querySelector('.missing')&&current.secret){toast('불러올 수 없는 이미지가 있어요. 파일을 직접 첨부하세요.');return}
  if(isVisual()&&migratedSource(current)){
   original=null;change();await flush()
  }
- if(!current.secret&&!current.slug){el('settings').hidden=false;scope();el('slug').focus();toast('발행할 글 주소를 입력하세요.');return}
+ const issue=properties.addressProblem()
+ if(issue){properties.open('slug');toast(issue);return}
  if(!auth.connected)openLogin(true)
  else confirmPublication()
  }finally{working=false}
@@ -423,7 +612,7 @@ el('publish').onclick=beginPublish
 el('view').onclick=()=>post('view',{url:current.link})
 el('copy').onclick=()=>{post('copy',{url:current.link});toast('글 링크를 복사했어요.')}
 el('toggle').onclick=()=>el('shell').classList.toggle('collapsed')
-el('details').onclick=()=>{el('settings').hidden=!el('settings').hidden;scope()}
+el('details').onclick=properties.toggle
 el('new').onclick=el('createDoc').onclick=el('start').onclick=()=>switchTo(null)
 el('fromBackup').onclick=()=>{el('shell').classList.remove('collapsed');tab='secret';selected('filter','tab',tab);el('search').value='';draw();el('search').focus()}
 el('search').oninput=draw
@@ -478,6 +667,7 @@ function mode(value,paint=true){
 for(const b of el('modes').querySelectorAll('button'))b.onclick=()=>mode(b.dataset.mode)
 function toggleFocus(){
  if(!current)return
+ if(!el('settings').hidden)properties.close(false)
  focused=!focused
  if(focused)previousMode=el('panes').dataset.mode
  el('shell').classList.toggle('focused',focused)
@@ -832,6 +1022,7 @@ el('restore').onclick=safeAction(async()=>{
   toast('잠긴 버전은 공개되지 않게 잠금 초안으로 복원합니다.')
  }
  for(const f of fields)if(f!=='slug')doc[f]=prior[f]||''
+ for(const f of ['keywords','series','part','showToc','showHits'])doc[f]=prior[f]
  el('historyDialog').close()
  show(doc);change();await flush()
  toast('이전 버전을 초안으로 저장했어요.')
@@ -859,11 +1050,13 @@ document.onkeydown=e=>{
  if(document.querySelector('dialog[open]'))return
  if(e.key==='Escape'){
   if(document.querySelector('.popup:not([hidden])'))hideMenus()
+  else if(!el('settings').hidden)properties.close()
   else if(!el('findBar').hidden)el('closeFind').click()
   else if(focused)toggleFocus()
   return
  }
  if(!e.metaKey||e.altKey||e.ctrlKey||working)return
+ if(current&&e.shiftKey&&key==='i'){e.preventDefault();properties.toggle();return}
  if(current&&['Equal','Minus','Digit0'].includes(e.code)){
   e.preventDefault();zoomText(e.code==='Digit0'?0:e.code==='Minus'?-1:1);return
  }

@@ -92,6 +92,11 @@ export function normalizeStudio(value=defaultStudio){
    return {title,artist,url,kind,wip,video:address(item.video,name+' 연주 영상',true)}
   })
  }
- return {intro:text(value.intro,'소개',240),musescore:address(value.musescore,'MuseScore 프로필',true),
+ const headings={}
+ for(const [key,fallback] of Object.entries({scoreHeading:'Sheet music',musicHeading:'Piano covers',artHeading:'Illustration'})){
+  const label=text(value[key],'섹션 제목',60)
+  if(label&&label!==fallback)headings[key]=label
+ }
+ return {...headings,intro:text(value.intro,'소개',240),musescore:address(value.musescore,'MuseScore 프로필',true),
   art:group('art','그림'),music:group('music','연주'),scores:group('scores','악보')}
 }

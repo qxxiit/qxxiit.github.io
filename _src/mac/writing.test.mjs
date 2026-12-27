@@ -5,7 +5,7 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {save,content,list} from '../storage.mjs'
 import {storeFor,draftId} from '../access-store.mjs'
-import {fileDraft,migratedSource,titleIdea,isWritingFile,portableRichFile,checkRichManuscript} from './writing.mjs'
+import {fileDraft,migratedSource,titleIdea,isWritingFile,portableRichFile,checkRichManuscript,normalizePostOptions,publishPostOptions} from './writing.mjs'
 
 test('Plain text files keep their first line, blank lines, indentation and punctuation',()=>{
  const raw='# 첫 줄\n\n    들여쓰기\n**그대로** $식$\n'
@@ -33,6 +33,25 @@ const inline={...photo,src:'data:image/webp;base64,'+bytes}
 const chart={tag:'chart',kind:'line',title:'성능',labels:['A','B'],series:[{name:'초',values:[1.4,1.1]}]}
 const demo={tag:'demo',kind:'DenoiseDemo'}
 const math={tag:'math',tex:'x^2',block:true}
+test('Post options travel with .qxxiit files and older manuscripts keep their defaults',()=>{
+ const blank={keywords:[],series:'',part:null,showToc:true,showHits:true}
+ assert.deepEqual(normalizePostOptions(),blank)
+ assert.deepEqual(publishPostOptions(blank),{})
+ const options={keywords:['C#','그래프 필터','📚'.repeat(32)],series:'신호 처리',part:8,showToc:false,showHits:false}
+ const edited={...options,series:' 신호  처리 ',keywords:[' #C# ','c#','그래프   필터','그래프 필터'.normalize('NFD'),'📚'.repeat(32)]}
+ assert.deepEqual(normalizePostOptions(edited),options)
+ const file=portableRichFile({body:documentBody('문단'),...edited})
+ const raw=JSON.parse(file)
+ assert.deepEqual(normalizePostOptions(fileDraft('a.qxxiit',Buffer.from(file))),options)
+ for(const invalid of [
+  {series:''},{series:'x'.repeat(81)},{series:'a\nb'},{part:0},{part:1.5},{part:10000},{part:'2'},
+  {keywords:'평균'},{keywords:['a,b']},{keywords:['#']},{keywords:['x'.repeat(33)]},
+  {keywords:['a\nb']},{keywords:[null]},{keywords:Array.from({length:13},(_,i)=>String(i))},
+  {showHits:0},{showToc:'false'}
+ ]){
+  assert.throws(()=>fileDraft('a.qxxiit',Buffer.from(JSON.stringify({...raw,...invalid}))))
+ }
+})
 test('Portable rich manuscripts keep editable blocks and only their own images',()=>{
  const heading={tag:'h2',children:['실험 ',{tag:'b',children:['결과']}]}
  const body=documentBody(heading,chart,demo,math,inline)

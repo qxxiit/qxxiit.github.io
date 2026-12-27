@@ -13,7 +13,10 @@
    <label>첫 문장<input id="motto" maxlength="80"></label>
    <label>소개<input id="bio" maxlength="200"></label>
    <div class="layoutPair">
-    <label>대표 그림<select id="cover"></select></label>
+    <div class="coverPicker">
+     <div><label for="cover">대표 그림</label><button id="editArtwork" type="button">그림 제목 수정</button></div>
+     <select id="cover"></select>
+    </div>
     <label>최근 글 수<input id="limit" type="number" min="3" max="12"></label>
    </div>
    <label>고정할 공개 글<select id="pin"></select></label>
@@ -21,7 +24,9 @@
    <label>CV · Markdown<textarea id="cv" spellcheck="false" maxlength="20000"></textarea></label>
   </fieldset>
   <section id="layoutPreview">
-   <div class="mockHero"><div><i id="previewMotto"></i><h2>qxxiit<span>.</span></h2><p id="previewBio"></p></div><img id="portrait" alt="대표 그림"></div>
+   <div class="mockHero"><div><i id="previewMotto"></i><h2>qxxiit<span>.</span></h2><p id="previewBio"></p></div>
+    <button type="button" id="editPortrait" title="Studio에서 대표 그림 편집"><img id="portrait" alt=""><span id="portraitTitle"></span></button>
+   </div>
    <small id="previewOrder"></small><p id="previewPin"></p>
    <div class="eyebrow">CURRICULUM VITAE</div><article class="prose" id="previewCV"></article>
   </section>
@@ -35,6 +40,11 @@
    </details>
    <div class="switch" id="studioGroups" role="group" aria-label="작품 종류">
     <button data-section="scores">악보</button><button data-section="music">피아노 커버</button><button data-section="art">그림</button>
+   </div>
+   <div class="studioHeadingField">
+    <label for="studioHeading" id="studioHeadingLabel">섹션 제목</label>
+    <button type="button" id="studioHeadingReset">기본값</button>
+    <input type="text" id="studioHeading" maxlength="60" spellcheck="false">
    </div>
    <div class="studioActions">
     <input id="studioSearch" type="search" placeholder="곡명 또는 아티스트 검색" aria-label="작품 검색">
@@ -53,15 +63,19 @@
     </div>
     <div class="studioSample" aria-label="작품 미리보기">
      <img id="studioThumb" alt="작품 미리보기" hidden>
-     <div><small id="studioEyebrow"></small><h3 id="studioSampleTitle"></h3><p id="studioSampleDetail"></p></div>
+     <div><small id="studioEyebrow"></small>
+      <h3><button type="button" id="studioRename" title="제목 수정"><span id="studioSampleTitle"></span><svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5l3 3M2.5 17.5l.8-3.8L14.4 2.6a1.7 1.7 0 0 1 2.4 0l.6.6a1.7 1.7 0 0 1 0 2.4L6.3 16.7z"/></svg></button></h3>
+      <p id="studioSampleDetail"></p>
+     </div>
     </div>
     <div class="studioActions" id="studioMedia">
      <button id="studioPick">사진 선택</button>
      <input type="file" accept="image/jpeg,image/png,image/webp" id="studioFile" hidden>
      <button id="studioClear">사진 빼기</button>
+     <button type="button" id="studioFeature" hidden>홈 대표 그림으로</button>
      <small>끌어놓기 또는 ⌘V</small>
     </div>
-    <label>제목<input id="studioTitle" maxlength="160" placeholder="작품 제목"></label>
+    <label><span id="studioTitleLabel">작품 제목</span><input id="studioTitle" maxlength="160" placeholder="작품 제목"></label>
     <div id="studioCredits">
      <label>아티스트<input id="studioArtist" maxlength="120" placeholder="아티스트 또는 작곡가"></label>
      <label id="studioKindField">편곡<select id="studioKind"><option value="band">밴드</option><option value="piano">피아노</option><option value="keyboard">키보드</option></select></label>

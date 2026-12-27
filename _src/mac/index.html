@@ -9,7 +9,7 @@
 <div id="shell">
  <section id="rail">
   <div class="brand"><img src="mark.svg" width="25" height="25" alt="">qxxiit <span>Editor</span><button id="new" title="새 글  ⌘N" aria-label="새 글">＋</button></div>
-  <input id="search" type="search" placeholder="제목 · 주소 · 날짜 검색" aria-label="제목 · 주소 · 날짜 검색" title="보관함 검색  ⇧⌘F">
+  <input id="search" type="search" placeholder="제목 · 키워드 · 주제 · 시리즈 검색" aria-label="제목 · 키워드 · 주제 · 시리즈 검색" title="보관함 검색  ⇧⌘F">
   <div class="switch" id="filter"><button data-tab="all" class="chosen">전체</button><button data-tab="public">공개</button><button data-tab="protected">보호</button><button data-tab="private">비공개</button><button data-tab="draft">초안</button></div>
   <div id="counts"></div><div id="items"></div>
   <button id="layoutButton">홈 · CV 편집 <span class="chevron">›</span></button>
@@ -52,17 +52,66 @@
       <button type="button" data-scope="protected" title="글마다 비밀번호를 정해 공유해요">보호</button>
       <button type="button" data-scope="private" title="내 전용 비밀번호로 잠가 모아 볼 수 있어요">비공개</button>
      </div>
-     <button id="details" aria-expanded="false" aria-controls="settings">글 설정 ⌄</button>
+     <button id="details" aria-expanded="false" aria-controls="settings" title="글 속성 열기 또는 닫기  ⇧⌘I" aria-keyshortcuts="Meta+Shift+I">
+      <svg width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none" aria-hidden="true"><path d="M2 4h2m4 0h6M2 12h6m4 0h2"/><circle cx="6" cy="4" r="2"/><circle cx="10" cy="12" r="2"/></svg>글 속성</button>
     </div>
     <div id="scopeChange" hidden><span id="changeHint" role="status"></span><button type="button" id="resetScope">원래대로</button></div>
-    <div id="settings" hidden>
-     <label>작성일 <input id="date" type="date" aria-label="작성일"></label>
-     <label>분류 <input id="tag" placeholder="분류" aria-label="분류"></label>
-     <label>주제 <input id="subject" placeholder="주제" aria-label="주제"></label>
-     <label id="addressField">글 주소 <input id="slug" spellcheck="false" placeholder="my-first-note"></label>
-     <label id="summaryField">요약 <input id="summary" placeholder="글 목록에 표시할 한 줄 소개"></label>
-    </div>
    </div>
+   <div id="draftArea">
+    <aside id="settings" aria-labelledby="propertyHeading" hidden>
+     <div class="propertyHead">
+      <h2 id="propertyHeading">글 속성</h2>
+      <span id="propertyScope"></span>
+      <span class="grow"></span>
+      <button id="propertyClose" type="button" aria-label="글 속성 닫기" title="닫기  Esc">
+       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 3L13 13M13 3L3 13"/></svg>
+      </button>
+     </div>
+     <div class="propertyScroll">
+      <div class="propertyPair">
+       <label for="date"><span>작성일</span><input id="date" type="date" aria-label="작성일"></label>
+       <label for="tag"><span>분류</span><input id="tag" list="knownTags" placeholder="예) 공부" autocomplete="off"></label>
+      </div>
+      <datalist id="knownTags"></datalist>
+      <label for="subject"><span>주제</span><input id="subject" list="knownSubjects" placeholder="예) 선형대수" autocomplete="off"></label>
+      <datalist id="knownSubjects"></datalist>
+      <div class="propertyLabel"><label for="keywordEntry">키워드</label><span class="propertyCount" id="keywordCount"></span></div>
+      <div id="keywordField">
+       <div id="keywordChips"></div>
+       <input id="keywordEntry" aria-describedby="keywordHint" autocomplete="off" list="knownKeywords" placeholder="입력 후 ↵" spellcheck="false">
+      </div>
+      <datalist id="knownKeywords"></datalist>
+      <p id="keywordHint" class="propertyHelp" role="status"></p>
+      <div class="propertyPair seriesPair">
+       <label for="series"><span>시리즈</span><input id="series" list="knownSeries" autocomplete="off" placeholder="예) 확산 모델 노트"></label>
+       <label for="part"><span>회차</span><input id="part" inputmode="numeric" type="text" maxlength="4" placeholder="선택" disabled></label>
+      </div>
+      <datalist id="knownSeries"></datalist>
+      <div id="partTools" hidden><span id="seriesInfo"></span><button type="button" id="nextPart"></button></div>
+      <div id="summaryField">
+       <div class="propertyLabel"><label for="summary">요약</label>
+        <button type="button" id="fillSummary" title="현재 본문의 첫 문장으로 요약 채우기">본문에서 가져오기</button>
+        <span class="propertyCount" id="summaryCount"></span>
+       </div>
+       <textarea id="summary" rows="3" aria-describedby="summaryCount" placeholder="글을 소개하는 문장을 적어 보세요."></textarea>
+      </div>
+      <div id="addressField">
+       <label for="slug"><span>글 주소</span><input id="slug" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="my-first-note" aria-describedby="slugNote"></label>
+       <p class="propertyHelp" id="slugNote"></p>
+      </div>
+      <div class="propertyOptions">
+       <label id="tocField"><input id="showToc" type="checkbox" checked>목차 표시</label>
+       <label id="hitsField"><input id="showHits" type="checkbox" checked>조회수 표시</label>
+      </div>
+      <p class="propertyHelp" id="publicInfo"></p>
+      <div id="propertyPreview">
+       <h3>공개 글 미리보기</h3>
+       <span id="previewAddress"></span>
+       <strong id="previewTitle"></strong>
+       <span id="previewDescription"></span>
+      </div>
+     </div>
+    </aside>
    <div id="visualBar" hidden></div>
    <div id="format" role="group" aria-label="Markdown 서식">
     <button data-tool="h" title="소제목">H₂</button><button data-tool="b" title="굵게  ⌘B"><b>B</b></button><button data-tool="i" title="기울임  ⌘I"><em>I</em></button>
@@ -93,6 +142,7 @@
     <article class="prose" id="preview" aria-label="미리보기" tabindex="0"></article>
    </div>
    <div id="bottom"><span id="scope"></span><button id="textSizeDown" aria-label="본문 글자 축소" title="작게  ⌘−">가−</button><button id="textSizeUp" aria-label="본문 글자 확대" title="크게  ⌘+">가＋</button><span class="grow"></span><span id="length"></span><select id="outline" aria-label="목차로 이동" hidden></select></div>
+   </div>
   </div>
   <div id="startup" role="status">
    <img src="mark.svg" width="36" alt="">
