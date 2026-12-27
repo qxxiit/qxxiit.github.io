@@ -215,6 +215,23 @@ function hitBadge(post){
  badge.src=path+'.svg?view=today-total&label='+encodeURIComponent('조회')+'&color=665d53&labelColor=81766d'
  link.textContent='조회 통계 ↗';q('.reading article>.meta').append(link)
 }
+// Keep old fragment URLs from the import, even for blank separators.
+function outlineHeadings(root){
+ return all('h1[id],h2[id],h3[id],h4[id]',root).filter(h=>{
+  if(h.textContent.trim()||h.querySelector('img,.katex'))return true
+  const marker=make('div','sectionMarker')
+  marker.id=h.id
+  marker.setAttribute('aria-hidden','true')
+  h.replaceWith(marker)
+  return false
+ })
+}
+function outlineLabel(h){
+ const clean=h.cloneNode(true)
+ for(const math of all('.katex',clean))math.replaceWith(math.querySelector('annotation')?.textContent||'수식')
+ for(const img of all('img',clean))img.replaceWith(img.alt?.trim()||'그림')
+ return clean.textContent.trim()||'소제목'
+}
 function articleTools(post){
  const reader=q('.reading'),meta=q('.reading article>.meta'),box=q('.reading .prose'),aside=q('.reading>aside')
  const edit=meta.querySelector('a')
@@ -224,7 +241,7 @@ function articleTools(post){
  hitBadge(post)
  const bar=make('div','readingBar'),fill=make('div')
  bar.append(fill);bar.setAttribute('aria-hidden','true');document.body.append(bar)
- const heads=all('h1[id],h2[id],h3[id],h4[id]',box)
+ const heads=outlineHeadings(box)
  const toc=make('div','tocList'),line=make('i','indicator')
  const outline=make('div','tocHead','목차'),percent=make('output','','0%')
  outline.append(percent);aside.replaceChildren(outline,toc)
@@ -238,9 +255,7 @@ function articleTools(post){
  let fade
  const base=Math.min(...heads.map(el=>Number(el.tagName[1])))
  const anchors=heads.map(h=>{
-  const clean=h.cloneNode(true)
-  for(const math of all('.katex',clean))math.replaceWith(math.querySelector('annotation')?.textContent||'')
-  const label=clean.textContent.trim()
+  const label=outlineLabel(h)
   const a=go('#'+h.id,label,'chapter')
   a.dataset.depth=Math.min(2,Number(h.tagName[1])-base)
   toc.append(a)
@@ -289,11 +304,11 @@ if(current&&q('.reading'))articleTools(current)
 if(q('#lockedBody'))new MutationObserver(()=>{
  const root=q('#lockedBody')
  if(!root.childElementCount||root.querySelector('details.inlineToc'))return
- const headings=all('h1[id],h2[id],h3[id],h4[id]',root)
+ const headings=outlineHeadings(root)
  if(headings.length<2)return
  const d=make('details','inlineToc');d.append(make('summary','','목차 · '+headings.length+'개 항목'))
  for(const h of headings){
-  const btn=make('button','',h.textContent)
+  const btn=make('button','',outlineLabel(h))
   btn.onclick=()=>{d.open=false;h.scrollIntoView({behavior:motion.matches?'instant':'smooth'})}
   d.append(btn)
  }

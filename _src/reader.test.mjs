@@ -47,3 +47,25 @@ test('Locked reader opens only opted-in private articles and forgets content on 
  const late=open(owner);events.pagehide();await late
  assert.ok(personal.hidden);assert.equal(lockedBody.innerHTML,'')
 })
+
+test('Public and locked outlines keep fragment IDs and skip empty headings',()=>{
+ const source=readFileSync('assets/reader.js','utf8')
+ const code=source.slice(source.indexOf('function outlineHeadings('),source.indexOf('function articleTools('))
+ const make=()=>({setAttribute(name,val){this[name]=val}})
+ const {outlineHeadings,outlineLabel}=vm.runInNewContext(code+';({outlineHeadings,outlineLabel})',{make,all:(selector,root)=>root.querySelectorAll(selector)})
+ const blank={id:'s3',textContent:'  ',querySelector(){return null},replaceWith(node){this.replacement=node}}
+ const text={id:'s4',textContent:' RMSProp ',querySelectorAll(){return []},cloneNode(){return this}}
+ const media={id:'s5',textContent:'',querySelector(){return {}},querySelectorAll(selector){
+  if(selector==='img')return [{alt:' 그림 A ',replaceWith:label=>{this.textContent=label}}]
+  return []
+ },cloneNode(){return this}}
+ const math={id:'s6',textContent:'xx',querySelectorAll(selector){
+  if(selector==='.katex')return [{querySelector:()=>({textContent:'x'}),replaceWith:label=>{this.textContent=label}}]
+  return []
+ },cloneNode(){return this}}
+ const out=outlineHeadings({querySelectorAll:()=>[blank,text,media,math]})
+ assert.equal(blank.replacement.id,'s3')
+ assert.equal(blank.replacement['aria-hidden'],'true')
+ assert.deepEqual(Array.from(out,h=>h.id),['s4','s5','s6'])
+ assert.deepEqual(Array.from(out,outlineLabel),['RMSProp','그림 A','x'])
+})
