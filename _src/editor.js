@@ -108,6 +108,7 @@ function openDoc(p){
  const subject=q('#subject')
  if(subject.options&&p.subject&&![...subject.options].some(x=>x.value===p.subject))subject.add(new Option(p.subject,p.subject))
  for(const k of fields)q('#'+k).value=p[k]||''
+ syncDate()
  body.value=source.format==='rich'?'':source.body
  q('#slug').disabled=!!p.slug;q('#docs').value=p.slug||''
  status(warning||(p.draft?'비공개 초안':p.slug?(server?'블로그에 반영됨':'예시 글'):'새 초안'))
@@ -169,10 +170,36 @@ format.onchange=()=>{
  if(mode==='rich'){refresh();visual.focus()}
  else{changed();body.focus()}
 }
-q('#settings').onclick=ev=>{
- const fields=q('#fields')
- fields.hidden=!fields.hidden
- ev.currentTarget.setAttribute('aria-expanded',String(!fields.hidden))
+function dateWarning(value){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return '발행일을 선택하세요.'
+ return value>today()?'미래 날짜를 선택해도 예약되지 않고 GitHub에 올리면 바로 발행돼요.':''
+}
+function syncDate(){
+ const value=q('#date').value,hint=dateWarning(value)
+ q('#dateValue').textContent=value||'선택'
+ q('#dateHint').hidden=!hint
+ q('#dateHint').textContent=hint
+}
+function showFields(open){
+ q('#fields').hidden=!open
+ for(const id of ['#settings','#editDate'])q(id).setAttribute('aria-expanded',String(open))
+ if(open)syncDate()
+}
+function editPublicationDate(){showFields(true);q('#date').focus()}
+q('#settings').onclick=()=>showFields(q('#fields').hidden)
+q('#editDate').onclick=editPublicationDate
+q('#date').addEventListener('input',syncDate)
+q('#dateToday').onclick=()=>{
+ const date=q('#date'),value=today()
+ if(date.value!==value){
+  date.value=value
+  date.dispatchEvent(new Event('input',{bubbles:true}))
+ }
+ date.focus()
+}
+function publicationDateLine(){
+ const value=q('#date').value
+ return ['발행일 '+value,dateWarning(value)].filter(Boolean).join(' · ')
 }
 q('#useTitle').onclick=()=>{
  const idea=suggestTitle(data())
@@ -194,10 +221,14 @@ if(server){
 q('#new').onclick=run(async()=>{await flush();openDoc(newDraft())})
 q('#save').onclick=run(()=>save())
 q('#publish').hidden=q('#backupLabel').hidden=!server
-q('#publish').onclick=run(()=>{if(checkTitle()&&confirm('이 글과 본문 이미지를 공개용 posts 폴더에 저장하고 로컬 블로그를 다시 만듭니다. 계속할까요?'))return save('publish')})
+q('#publish').onclick=run(()=>{
+ if(!checkTitle())return
+ if(!q('#date').value||q('#date').validity?.valid===false){editPublicationDate();status('발행일을 확인하세요.');return}
+ if(confirm(publicationDateLine()+'\n\n이 글과 본문 이미지를 로컬 블로그에 반영할까요?'))return save('publish')
+})
 q('#push').onclick=run(async()=>{
  if(dirty||current.draft||!current.published)throw Error('먼저 글을 블로그에 반영하세요.')
- if(confirm(data().title+' 글을 qxxiit/qxxiit.github.io의 master 브랜치에 push하여 공개할까요?')){
+ if(confirm(publicationDateLine()+'\n\n'+data().title+' 글을 qxxiit/qxxiit.github.io의 master 브랜치에 push하여 공개할까요?')){
  status('전송 중');await api('push',{slug:current.slug});status('전송 완료 · Actions에서 배포 확인')
  }
 })

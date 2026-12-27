@@ -17,6 +17,11 @@ output{color:var(--muted);font-size:13px}
 .fields{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
 .fields>*{flex:1;min-width:135px;font-size:13px;background:var(--soft)}
 .fields #summary{flex:2}
+.fields .dateField{display:flex;align-items:center;gap:6px;min-width:min(245px,100%);flex:1.4;background:none;white-space:nowrap}
+#date{flex:1;min-width:0;background:var(--soft);font:inherit}
+#dateToday{font-size:12px;padding:6px 8px;color:var(--red)}
+#dateHint{flex:0 0 100%;background:none;color:var(--red);word-break:keep-all}
+#editDate{white-space:nowrap;font-variant-numeric:tabular-nums}
 .split{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .split>div{min-width:0}.split>div+div{border-left:1px solid var(--line)}
 .split.single{grid-template-columns:1fr}.split.single>div+div{display:none}
@@ -61,7 +66,9 @@ main:has(#format option[value=text]:checked) #body{font:17px/1.85 var(--sans)}
  <input id="slug" placeholder="글 주소 (a-z, 0-9, -)" aria-label="글 주소">
  <input id="tag" placeholder="과목 / 태그" aria-label="과목">
  <select id="subject" aria-label="분류"><option>Notes</option><option>Playground</option><option>Research</option><option>Studio</option><option>Life</option></select>
- <input type="date" id="date" aria-label="날짜"><input id="summary" placeholder="한 줄 소개" aria-label="한 줄 소개">
+ <div class="dateField"><label for="date">발행일</label><input type="date" id="date" max="9999-12-31" aria-describedby="dateHint"><button type="button" id="dateToday" title="한국 시간 기준 오늘로 변경">오늘</button></div>
+ <input id="summary" placeholder="한 줄 소개" aria-label="한 줄 소개">
+ <p id="dateHint" role="status" hidden></p>
 </div>
 <div class="tools">
  <select id="format" aria-label="편집 방식"><option value="rich">서식 편집</option><option value="text">일반 텍스트</option><option value="markdown">Markdown</option></select>
@@ -71,6 +78,7 @@ main:has(#format option[value=text]:checked) #body{font:17px/1.85 var(--sans)}
  <label class="openFile">파일 열기<input type="file" accept=".qxxiit,.txt,.md,.markdown" id="md"></label>
  <button id="downloadText" title="서식과 이미지 없이 본문만 저장">본문 .txt 저장</button>
  <label class="openFile" id="backupLabel" hidden>티스토리 가져오기<input type="file" id="backup" webkitdirectory multiple></label>
+ <button type="button" id="editDate" aria-controls="fields" aria-expanded="false" title="발행일 변경">발행일 <span id="dateValue"></span></button>
  <button id="settings" aria-expanded="false" aria-controls="fields">글 설정</button>
  <button id="useTitle" hidden></button><button id="toggle" aria-pressed="false">미리보기</button>
 </div>

@@ -14,6 +14,7 @@
 
 # Preserve ciphertext and media bytes in every checkout.
 /sealed/*.bin binary
+/_src/posts/*.md.enc binary linguist-generated=true
 *.woff2 binary
 *.webp binary
 *.avif binary

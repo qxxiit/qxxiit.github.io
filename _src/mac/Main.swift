@@ -209,7 +209,7 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                     // application before handing the project to the child.
                     do {
                         let names = try FileManager.default.contentsOfDirectory(atPath:project + "/posts")
-                        guard names.contains("csed232-lecture-8.md") else {
+                        guard names.contains(where: { $0.hasSuffix(".md.enc") }) || FileManager.default.fileExists(atPath:project + "/.private/keys/post-source.key") else {
                             fail("원고가 있는 기존 qxxiit-pages의 _src 폴더를 확인하세요.");return
                         }
                     } catch {

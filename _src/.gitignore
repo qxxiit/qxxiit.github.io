@@ -4,3 +4,6 @@ dist/
 node_modules/
 *.tmp
 QxxiitEditor.app/
+# Never stage plaintext public manuscripts.
+/posts/*
+!/posts/*.md.enc

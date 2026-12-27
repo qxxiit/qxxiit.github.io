@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import {readSource,readSourceKey} from './post-source.mjs'
 import {createHash} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 import {esc as e,render,plainSearchText} from './render.mjs'
@@ -8,12 +9,22 @@ import {richText} from './assets/rich.mjs'
 import {readingTime} from './assets/reading-time.js'
 import {icon as i} from './assets/visuals.mjs'
 export const slugOk=s=>typeof s==='string'&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(s)&&!['index','notes','research','playground','studio','about','editor','locked','passwords','cv','404'].includes(s)
-export function readPost(slug){
+function parsePost(slug,bytes){
  if(!slugOk(slug))throw Error('잘못된 주소')
- const [,meta,body]=/^---\r?\n(.*?)\r?\n---\r?\n([\s\S]*)$/.exec(fs.readFileSync('posts/'+slug+'.md','utf8'))
+ const [,meta,body]=/^---\r?\n(.*?)\r?\n---\r?\n([\s\S]*)$/.exec(bytes.toString('utf8'))
  return {...JSON.parse(meta),body,slug,url:slug+'.html'}
 }
-export const published=()=>fs.readdirSync('posts').filter(f=>f.endsWith('.md')).map(f=>readPost(f.slice(0,-3)))
+export function readPost(slug){return parsePost(slug,readSource(slug))}
+export function published(){
+ const files=fs.readdirSync('posts',{withFileTypes:true}).filter(f=>!f.name.startsWith('.'))
+ if(!files.length)return []
+ const key=readSourceKey()
+ return files.map(file=>{
+  const slug=file.name.match(/^([a-z0-9-]+)\.md\.enc$/)?.[1]
+  if(!file.isFile()||!slugOk(slug))throw Error('공개 원고 폴더에는 암호화한 .md.enc 파일만 둘 수 있어요.')
+  return parsePost(slug,readSource(slug,key))
+ })
+}
 const link=(url,inner,cls='')=>`<a class="${cls}" href="${e(url)}" ${/^https:/.test(url)?'target="_blank" rel="noopener noreferrer"':''}>${inner}</a>`
 const more=(url,title='전체 보기')=>link(url,title+i('arrow',16),'more')
 const img=(p,alt='')=>`<img src="assets/${e(p)}" alt="${e(alt)}">`
@@ -208,7 +219,10 @@ function studioPage(studio,posts,settings,journal,profiles){
 }
 
 
-export function build(local=false){
+export function build(local=false,sources){
+ // The Mac publisher supplies the authenticated remote snapshot in memory.
+ // Read and verify every source before replacing a previous build.
+ const posts=sources?Array.from(sources,([slug,bytes])=>parsePost(slug,bytes)):published()
  fs.rmSync('dist',{recursive:true,force:true});fs.mkdirSync('dist')
  fs.cpSync('assets','dist/assets',{recursive:true})
  fs.appendFileSync('dist/assets/main.css','\n'+fs.readFileSync('assets/experience.css','utf8'))
@@ -224,14 +238,14 @@ export function build(local=false){
    fs.copyFileSync('../sealed/'+entry.name,'dist/sealed/'+entry.name)
   }
  }
- if(fs.existsSync('posts/csed232-lecture-8.md')){
+ if(posts.some(p=>p.slug==='csed232-lecture-8')){
  const path='dist/CSE/2026-05-09-CSED232-Principles-of-Software-Construction'
  fs.mkdirSync(path,{recursive:true})
  fs.writeFileSync(path+'/index.html','<!doctype html><meta charset="utf-8"><title>Lecture 8</title><meta http-equiv="refresh" content="0; url=../../csed232-lecture-8.html"><a href="../../csed232-lecture-8.html">Lecture 8. Object Oriented Contracts</a>')
  }
  const ids=fs.existsSync('dist/sealed')?fs.readdirSync('dist/sealed').filter(f=>/^(owner|[ps](?:\d{2}|[a-f0-9]{24})|n[a-f0-9]{24})\.bin$/.test(f)).map(f=>f.slice(0,-4)).sort():[]
  fs.writeFileSync('dist/protected-index.json',JSON.stringify(ids))
- const posts=published().sort((a,b)=>(b.created||b.date).localeCompare(a.created||a.date))
+ posts.sort((a,b)=>(b.created||b.date).localeCompare(a.created||a.date))
  const entries=posts
  const home=loadHome()
  const studio=buildGallery(home.studio||normalizeStudio())

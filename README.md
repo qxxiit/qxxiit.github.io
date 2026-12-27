@@ -22,9 +22,10 @@ Use Node.js 22 or newer. The renderer includes its dependencies and fonts.
 ```sh
 cd _src
 npm test
-npm start
 ```
+
+The tests use disposable keys and a local Git repository. The author’s source key is required to run `npm start`, rebuild published posts or publish changes. See the [editor guide](_src/README.md) for local setup.
 
 Use `npm run mac` on macOS 14 or newer with the Xcode Command Line Tools to build Qxxiit Editor. After changing the site, run `node publish.mjs` to refresh local static output and `npm run verify` to check publication, links, feeds, search and visibility. Review the diff before pushing.
 
-Public articles can be read and indexed. Locked articles are stored in [`sealed/`](sealed) as encrypted files. Keep drafts, backups, passwords and built applications off GitHub. Changing a published article’s visibility does not erase previous commits or external copies.
+The [article sources](_src/posts) are encrypted with AES-256-GCM. Public pages, search indexes and media remain readable, as do earlier revisions of the source files. Locked articles are stored in [`sealed/`](sealed) as encrypted files. Keep drafts, backups, passwords and built applications off GitHub. Changing a published article’s visibility does not erase previous commits or external copies.
