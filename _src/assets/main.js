@@ -57,10 +57,11 @@ function selectResult(index){
  input.setAttribute('aria-activedescendant',target.id)
  if(target.offsetTop<results.scrollTop||target.offsetTop+target.clientHeight>results.scrollTop+results.clientHeight)results.scrollTop=Math.max(0,target.offsetTop-30)
 }
+const searchEnglish=document.documentElement.lang==='en'
 let searchRequest=0
 async function search(){
  const term=lower(input.value.trim()),seq=++searchRequest
- if(term&&!window.qxText){results.replaceChildren();matches.textContent='공개 글에서 찾고 있어요…';await getText()}
+ if(term&&!window.qxText){results.replaceChildren();matches.textContent=searchEnglish?'Searching…':'공개 글에서 찾고 있어요…';await getText()}
  if(seq!==searchRequest)return
  results.replaceChildren();input.removeAttribute('aria-activedescendant')
  const words=term?term.split(/\s+/):[]
@@ -82,7 +83,7 @@ async function search(){
   if(p.date)a.append(make('time','',p.date.slice(2).replaceAll('-','.')))
   results.append(a)
  }
- matches.textContent=!term?'최근 글':!window.qxText?'본문을 불러오지 못해 제목과 분류에서만 찾았어요.':hits.length?hits.length+'개 결과':'다른 검색어로 찾아보세요.'
+ matches.textContent=searchEnglish?(!term?'Recent posts':!window.qxText?'Searching titles and topics only':hits.length===1?'1 result':hits.length+' results'):!term?'최근 글':!window.qxText?'본문을 불러오지 못해 제목과 분류에서만 찾았어요.':hits.length?hits.length+'개 결과':'다른 검색어로 찾아보세요.'
  results.scrollTop=0;selectResult(0)
 }
 q('#find').onclick=()=>{menuOpen(false);dialog.showModal();input.focus();input.select();search()}

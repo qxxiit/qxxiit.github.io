@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {desk} from './engine.mjs'
+import {publishHome} from './publisher.mjs'
 import {decrypt} from '../assets/decrypt.mjs'
 
 test('Full publishing cycle against isolated Git with no network or account',async t=>{
@@ -18,7 +19,10 @@ test('Full publishing cycle against isolated Git with no network or account',asy
  const secret='fixture-'+crypto.randomUUID()
  try{
   fs.mkdirSync(join(src,'posts'),{recursive:true})
-  for(const f of ['build.mjs','archive.mjs','render.mjs','home.mjs','home.json','posts/csed232-lecture-8.md'])fs.copyFileSync(f,join(src,f))
+  for(const f of ['build.mjs','archive.mjs','render.mjs','home.mjs','posts/csed232-lecture-8.md'])fs.copyFileSync(f,join(src,f))
+  // Start with a legacy homepage. The real author's page placements,
+  // projects and thumbnails need not exist in this one-post checkout.
+  fs.writeFileSync(join(src,'home.json'),JSON.stringify({motto:'Hello',bio:'Test blog',cv:'Test CV',pin:'',limit:6,cover:0,activity:true}))
   const lecture=join(src,'posts/csed232-lecture-8.md')
   const lines=fs.readFileSync(lecture,'utf8').split('\n')
   lines[1]=JSON.stringify({...JSON.parse(lines[1]),keywords:['소프트웨어'],series:'설계',part:8,customField:'retain this'})
@@ -433,16 +437,102 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    assert.equal(before,head())
    assert.ok(!get('search.js').includes(item.slug))
   })
-  await t.test('Withdrawing a pinned public post updates the homepage and its revision atomically',async()=>{
-   const key=a.key,before=await send({action:'home'})
+  await t.test('Page edits publish all five pages using only published metadata, never a newer draft',async()=>{
+   const base=await open(a.key)
+   const hiddenTitle='초안 '+crypto.randomUUID()
+   await save({...base,title:hiddenTitle,tag:'draft tag',subject:'draft subject',date:'2035-01-03',summary:'draft summary'})
+   const home=await send({action:'home'})
+   const {title,tag,subject,date,slug,summary}=base
+   assert.deepEqual(home.pins.find(post=>post.slug===slug),{title,tag,subject,date,slug,summary})
+   assert.ok(!JSON.stringify(home.pins).includes(hiddenTitle))
+   const input=structuredClone(home.config)
+   const keys=['about','research','notes','playground','studio']
+   for(const name of keys)input.pages[name].body='Page copy for '+name
+   input.pages.research.order=[slug]
+   input.pages.about.hidden=[slug]
+   input.pages.playground.order=[slug]
+   input.pages.playground.captions[slug]={title:'An interactive example',summary:'Adjust the inputs.'}
+   input.pages.notes.order=['csed232-lecture-8',slug]
+   input.motto=''
+   input.homepage.activityTitle='Public activity'
+   input.homepage.recentTitle='Notes & articles'
+   input.pages.research.projects=[{title:'Working model',tag:'Code',summary:'Research preview',url:'https://example.org/model',img:''}]
+   const unpublished=await send({action:'new'})
+   const previous=head()
+   for(const [field,bad] of [['order',unpublished.slug],['hidden','p01']]){
+    const invalid=structuredClone(input)
+    invalid.pages.about[field]=[bad]
+    await assert.rejects(send({action:'saveHome',input:invalid,rev:home.rev}),/페이지/)
+    // Bypass the local picker to simulate another Mac withdrawing the post.
+    assert.throws(()=>publishHome(invalid,home.version,undefined,remote),/페이지/)
+   }
+   for(const bad of ['../outside',unpublished.slug,'s01']){
+    const invalid=structuredClone(input)
+    invalid.pages.playground.captions[bad]={title:'Must not publish'}
+    await assert.rejects(send({action:'saveHome',input:invalid,rev:home.rev}),/페이지/)
+    assert.throws(()=>publishHome(invalid,home.version,undefined,remote),/페이지/)
+   }
+   for(const workLimit of [0,13,1.5]){
+    const invalid={...input,homepage:{...input.homepage,workLimit}}
+    await assert.rejects(send({action:'saveHome',input:invalid,rev:home.rev}),/페이지/)
+   }
+   const invalid=structuredClone(input)
+   invalid.pages.research.projects[0].url='javascript:void(0)'
+   await assert.rejects(send({action:'saveHome',input:invalid,rev:home.rev}),/페이지/)
+   const draft=await send({action:'saveHome',input,rev:home.rev})
+   assert.equal(head(),previous)
+   assert.equal((await send({action:'home'})).config.pages.about.body,input.pages.about.body)
+   await send({action:'publishHome',input,rev:draft.rev})
+   for(const name of keys){
+    const html=get(name+'.html').toString()
+    assert.ok(html.includes(input.pages[name].body),name)
+    assert.ok(!html.includes(secret)&&!html.includes(hiddenTitle),name)
+   }
+   assert.ok(get('research.html').includes('Working model'))
+   assert.ok(get('catalog.js').includes('Working model'))
+   const front=get('index.html').toString()
+   assert.ok(front.includes('Public activity')&&front.includes('Notes &amp; articles'))
+   assert.ok(!front.includes('Hello from home'))
+   assert.ok(get('playground.html').includes('An interactive example'))
+   assert.ok(get('playground.html').includes('Adjust the inputs.'))
+   assert.ok(get('notes.html').includes(title))
+   for(const name of ['catalog.js','feed.xml','notes.html',slug+'.html','_src/posts/'+slug+'.md']){
+    assert.ok(!get(name).includes('An interactive example'),name)
+   }
+   assert.ok(!get('_src/home.json').includes(hiddenTitle))
+   assert.equal(get('keep.txt').toString(),'other')
+  })
+  await t.test('Withdrawing a pinned post cleans all placements and preserves unsent page edits',async()=>{
+   const key=a.key
+   const change=await changeScope(key,'private',{title:'Pending private title',summary:'Pending private text'})
+   const publishedHome=await send({action:'home'})
+   const visible=publishedHome.pins.find(p=>p.slug===edited.slug)
+   assert.equal(visible.title,edited.title)
+   assert.equal(visible.summary,edited.summary)
+   assert.ok(!JSON.stringify(publishedHome.pins).includes('Pending private'))
+   const input=structuredClone(publishedHome.config)
+   input.pages.about.body='Unpublished page draft'
+   input.pages.studio.order=[edited.slug]
+   await send({action:'saveHome',input,rev:publishedHome.rev})
+   const before=await send({action:'home'})
    assert.equal(before.config.pin,edited.slug)
-   const change=await changeScope(key,'private')
    const result=await commitScope(key,change.rev,next,{confirmRelock:true})
    assert.equal(result.liveVisibility,'private')
    assert.ok(!get('index.html').includes(edited.title))
    assert.equal(JSON.parse(get('_src/home.json')).pin,'')
    const after=await send({action:'home'})
    assert.equal(after.config.pin,'')
+   const remoteConfig=JSON.parse(get('_src/home.json'))
+   assert.ok(!JSON.stringify(remoteConfig.pages).includes(edited.slug))
+   assert.ok(!JSON.stringify(after.config.pages).includes(edited.slug))
+   assert.deepEqual(remoteConfig.pages.playground.captions,{})
+   assert.deepEqual(after.config.pages.playground.captions,{})
+   assert.ok(!get('playground.html').includes('An interactive example'))
+   assert.deepEqual(after.config.pages.notes.order,['csed232-lecture-8'])
+   assert.equal(after.draft,true)
+   assert.equal(after.config.pages.about.body,input.pages.about.body)
+   assert.equal(remoteConfig.pages.about.body,publishedHome.config.pages.about.body)
+   assert.equal(after.version,git('--git-dir',remote,'rev-parse','master:_src/home.json').toString().trim())
    assert.equal(after.rev,before.rev+1)
    assert.ok(!after.pins.some(x=>x.slug===edited.slug))
    assert.equal(after.config.motto,before.config.motto)
@@ -460,6 +550,8 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    const encrypted=get('sealed/'+live.liveId+'.bin')
    assert.equal((await decrypt(live.liveId,encrypted,next))[0].body,entry.body)
    absent(slug+'.html');absent('_src/posts/'+slug+'.md')
+   assert.deepEqual(JSON.parse(get('_src/home.json')).pages.notes.order,[])
+   assert.deepEqual((await send({action:'home'})).config.pages.notes.order,[])
    const alias='CSE/2026-05-09-CSED232-Principles-of-Software-Construction/index.html'
    absent(alias)
    const restore=await changeScope(key,'public')

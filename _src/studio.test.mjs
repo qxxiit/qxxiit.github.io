@@ -83,3 +83,40 @@ test('Studio build is static, ordered, escaped and free of cover bytes and share
   fs.rmSync(base,{recursive:true,force:true})
  }
 })
+
+test('Edited pages preserve authored text, shared links and the public archive',()=>{
+ const cwd=process.cwd(),base=fs.mkdtempSync(path.join(os.tmpdir(),'qx-pages-test-'))
+ try{
+  const dir=path.join(base,'source')
+  fs.mkdirSync(path.join(dir,'posts'),{recursive:true})
+  for(const name of ['assets','vendor','render.mjs','locked-fragment.html'])fs.cpSync(name,path.join(dir,name),{recursive:true})
+  const config=normalizeHome(JSON.parse(read('home.json')))
+  config.pages.about={...config.pages.about,title:'검색 & 메뉴',subject:'Life',heading:'A < B',order:[],hidden:['third'],showPosts:true}
+  config.pages.playground={...config.pages.playground,subject:'Playground',captions:{demo:{title:'Look here',summary:'Read more'}},order:[],hidden:[],showPosts:true}
+  config.homepage={...config.homepage,headline:'A < B',github:'https://example.org/writer',youtube:'',showWork:false,showStudio:false}
+  assert.throws(()=>normalizeHome({...config,homepage:{github:'javascript:alert(1)'}}))
+  assert.throws(()=>normalizeHome({...config,homepage:{art:'https://owner:pass@example.org'}}))
+  process.chdir(dir)
+  for(const [slug,day,subject] of [['first','01','Life'],['second','02','Life'],['third','03','Life'],['demo','04','Playground']]){
+   const meta={title:'Original '+slug,date:'2026-06-'+day,tag:'writing',subject}
+   fs.writeFileSync('posts/'+slug+'.md','---\n'+JSON.stringify(meta)+'\n---\n\nText')
+  }
+  fs.writeFileSync('home.json',JSON.stringify(config))
+  build(false)
+  const about=read('dist/about.html'),home=read('dist/index.html')
+  assert.ok(about.includes('<title>검색 &amp; 메뉴 · qxxiit</title>'))
+  assert.ok(about.includes('class="active" href="about.html"'))
+  assert.ok(about.includes('id="archive"')&&about.includes('A &lt; B'))
+  assert.deepEqual([...about.matchAll(/<time datetime="([^"]+)"/g)].map(r=>r[1]),['2026-06-02','2026-06-01'])
+  assert.ok(!about.includes('Original third')&&read('dist/feed.xml').includes('Original third'))
+  assert.match(home,/<h1>A &lt; B<span>/)
+  assert.ok(home.includes('singleColumn')&&!home.includes('class="project"'))
+  for(const page of [home,about,read('dist/cv.html')])assert.ok(page.includes('href="https://example.org/writer"'))
+  assert.ok(!home.includes('youtube.com/@qxxiit"')&&!read('dist/studio.html').includes('youtube.com/@qxxiit"'))
+  assert.ok(read('dist/playground.html').includes('Look here')&&home.includes('Look here'))
+  assert.ok(read('dist/notes.html').includes('Original demo')&&!read('dist/notes.html').includes('Look here'))
+ }finally{
+  process.chdir(cwd)
+  fs.rmSync(base,{recursive:true,force:true})
+ }
+})

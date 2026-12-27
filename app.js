@@ -198,10 +198,11 @@ function selectResult(index){
  input.setAttribute('aria-activedescendant',target.id)
  if(target.offsetTop<results.scrollTop||target.offsetTop+target.clientHeight>results.scrollTop+results.clientHeight)results.scrollTop=Math.max(0,target.offsetTop-30)
 }
+const searchEnglish=document.documentElement.lang==='en'
 let searchRequest=0
 async function search(){
  const term=lower(input.value.trim()),seq=++searchRequest
- if(term&&!window.qxText){results.replaceChildren();matches.textContent='공개 글에서 찾고 있어요…';await getText()}
+ if(term&&!window.qxText){results.replaceChildren();matches.textContent=searchEnglish?'Searching…':'공개 글에서 찾고 있어요…';await getText()}
  if(seq!==searchRequest)return
  results.replaceChildren();input.removeAttribute('aria-activedescendant')
  const words=term?term.split(/\s+/):[]
@@ -223,7 +224,7 @@ async function search(){
   if(p.date)a.append(make('time','',p.date.slice(2).replaceAll('-','.')))
   results.append(a)
  }
- matches.textContent=!term?'최근 글':!window.qxText?'본문을 불러오지 못해 제목과 분류에서만 찾았어요.':hits.length?hits.length+'개 결과':'다른 검색어로 찾아보세요.'
+ matches.textContent=searchEnglish?(!term?'Recent posts':!window.qxText?'Searching titles and topics only':hits.length===1?'1 result':hits.length+' results'):!term?'최근 글':!window.qxText?'본문을 불러오지 못해 제목과 분류에서만 찾았어요.':hits.length?hits.length+'개 결과':'다른 검색어로 찾아보세요.'
  results.scrollTop=0;selectResult(0)
 }
 q('#find').onclick=()=>{menuOpen(false);dialog.showModal();input.focus();input.select();search()}
@@ -324,8 +325,8 @@ if(q('.hero')){
  }catch{}
 
 }
-for(const a of all('a.row')){
- const p=postAt(a.getAttribute('href'));if(!p)continue
+function decorateRow(a,p){
+ if(!p)return
  if(p.tag)tint(a.querySelector('.meta span'),p.tag)
  const meta=a.querySelector('.meta')
  function addLabel(node){
@@ -333,14 +334,15 @@ for(const a of all('a.row')){
   meta.append(node)
  }
  if(p.series)addLabel(make('span','seriesName',seriesLabel(p)))
- addLabel(make('small','readTime','약 '+mins(p)+'분'))
+ addLabel(make('small','readTime',document.documentElement.lang==='en'?mins(p)+' min read':'약 '+mins(p)+'분'))
 }
+for(const a of all('a.row'))decorateRow(a,postAt(a.getAttribute('href')))
 if(q('.calendar')){
  const chart=q('.calendar'),yearChoice=q('#yearChoice'),hint=q('.dayHint'),today=todayKR()
  const dates=new Map()
  for(const p of articles){if(!dates.has(p.date))dates.set(p.date,[]);dates.get(p.date).push(p)}
  const years=[...new Set([today.slice(0,4),...articles.map(p=>p.date.slice(0,4))])].sort().reverse()
- for(const y of years)yearChoice.add(new Option(y+'년',y))
+ for(const y of years)yearChoice.add(new Option(y,y))
  function paintCalendar(){
   const year=Number(yearChoice.value),start=Date.UTC(year,0,1),offset=(new Date(start).getUTCDay()+6)%7
   const last=Date.UTC(year+1,0,1)
@@ -350,21 +352,21 @@ if(q('.calendar')){
    const key=new Date(t).toISOString().slice(0,10),posts=dates.get(key)||[]
    const col=1+Math.floor(i/7)
    if(key.endsWith('-01')){
-    const label=make('span','month',Number(key.slice(5,7))+'월')
+    const label=make('span','month',['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(key.slice(5,7))-1])
     label.style.gridArea='1 / '+col+' / 2 / '+(col+3);chart.append(label)
    }
    const day=posts.length?go('notes.html?date='+key,'','day filled'):make('span','day')
    if(posts.length){days++;count+=posts.length}
    day.dataset.level=key>today?'future':Math.min(4,posts.length)
-   const text=key+' · '+posts.length+'편'
+   const text=key+' · '+posts.length+(posts.length===1?' post':' posts')
    day.title=text+(posts.length?'\n'+posts.map(p=>p.title).join('\n'):'')
-   if(posts.length)day.setAttribute('aria-label',text+' 보기')
+   if(posts.length)day.setAttribute('aria-label','View '+text)
    day.style.gridArea=(2+i%7)+' / '+col
    day.onmouseenter=day.onfocus=()=>hint.textContent=text
    day.onmouseleave=day.onblur=()=>hint.textContent=summary
    chart.append(day)
   }
-  const summary=year+'년 · '+days+'일에 걸쳐 '+count+'편'
+  const summary=year+' · '+count+(count===1?' post':' posts')+' on '+days+(days===1?' day':' days')
   hint.textContent=summary
   const lastDay=all('.day.filled',chart).at(-1)
   chart.parentElement.scrollLeft=lastDay?lastDay.offsetLeft-chart.parentElement.clientWidth+48:0
@@ -379,13 +381,44 @@ function savedSlugs(){
  }catch{}
  return new Set()
 }
+// The Notes landing page may show a hand-picked list or no list at all.
+// Cross-page links and bookmarks refer to the complete public catalog.
+function noteView({date,onlySaved,series,keyword,course}){
+ return !!(date||onlySaved||series||keyword||course)
+}
+function publicNoteRow(p){
+ const a=go(p.url,'','row'),meta=make('div','meta')
+ if(p.tag)meta.append(make('span','',p.tag))
+ if(p.tag&&p.subject)meta.append(make('em','','·'))
+ if(p.subject)meta.append(p.subject)
+ a.append(meta,make('div','rowtitle',p.title),make('time','',p.date.replaceAll('-','.')))
+ decorateRow(a,p)
+ return a
+}
+function catalogRows(chosen){
+ const original=new Map(chosen.map(a=>[a.getAttribute('href'),a]))
+ return articles.map(p=>original.get(p.url)||publicNoteRow(p))
+}
 if(q('#entries')){
  const params=new URLSearchParams(location.search),searchBox=q('.filters input'),course=q('.filters select'),output=q('.filters output')
  const favorites=q('#favorites'),order=q('#order'),list=q('#entries')
- const rows=all('#entries .row')
+ const collection=q('#notesCollection'),startClosed=!!collection?.hidden
+ const chosen=all('#entries .row'),chosenPosts=chosen.map(row=>postAt(row.getAttribute('href'))).filter(Boolean)
+ const limited=startClosed||chosenPosts.length<articles.length
+ const openSaved=startClosed?make('button','topic','책갈피'):null
+ if(openSaved){
+  openSaved.setAttribute('aria-controls','notesCollection')
+  collection.before(openSaved)
+  openSaved.onclick=()=>{onlySaved=true;filter();favorites.focus()}
+ }
+ let rows=chosen,expanded,fullRows
  let topic=params.get('topic')||'',date=params.get('date')||'',onlySaved=params.get('saved')==='1'
  if(date&&!/^\d{4}-\d\d-\d\d$/.test(date))date=''
  searchBox.value=params.get('q')||''
+ if(limited){
+  const tags=[...new Set(articles.map(p=>p.tag).filter(t=>t?.trim()))].sort()
+  course.replaceChildren(course.options[0],...tags.map(t=>new Option(t,t)))
+ }
  if([...course.options].some(o=>o.value===params.get('course')))course.value=params.get('course')
  if(['short','old'].includes(params.get('sort')))order.value=params.get('sort')
  let keyword=params.get('keyword')||'',series=params.get('series')||''
@@ -393,16 +426,32 @@ if(q('#entries')){
  const seriesNames=[...bySeries.values()]
  series=bySeries.get(seriesKey(series))||''
  if(!articles.some(p=>isTag(p,keyword)))keyword=''
- const groups=new Map()
- for(const p of articles)if(p.subject?.trim())groups.set(p.subject,(groups.get(p.subject)||0)+1)
- if(!groups.has(topic))topic=''
  const filters=q('.topics')
- for(const [name,n] of [['',articles.length],...groups]){
-  const b=make('button','topic',name||'전체')
-  b.append(make('span','',n));b.dataset.group=name
-  b.onclick=()=>{topic=name;date='';course.value='';filter()};filters.append(b)
+ const day=make('button','dayFilter',date+' ×');day.onclick=()=>{date='';filter()}
+ function setScope(){
+  const full=limited&&noteView({date,onlySaved,series,keyword,course:course.value})
+  if(expanded===full)return
+  expanded=full
+  if(startClosed){
+   const restoreFocus=!full&&collection.contains(document.activeElement)
+   collection.hidden=!full;openSaved.hidden=full
+   if(restoreFocus)openSaved.focus()
+  }
+  const heading=collection?.querySelector('.collectionTitle')
+  if(heading)heading.hidden=full
+  if(full&&!fullRows)fullRows=catalogRows(chosen)
+  rows=full?fullRows:chosen
+  const posts=full?articles:chosenPosts,groups=new Map()
+  for(const p of posts)if(p.subject?.trim())groups.set(p.subject,(groups.get(p.subject)||0)+1)
+  if(!groups.has(topic))topic=''
+  filters.replaceChildren(day)
+  for(const [name,n] of [['',posts.length],...groups]){
+   const b=make('button','topic',name||'전체')
+   b.append(make('span','',n));b.dataset.group=name
+   b.onclick=()=>{topic=name;date='';course.value='';filter()};filters.append(b)
+  }
+  sortRows()
  }
- const day=make('button','dayFilter',date+' ×');day.onclick=()=>{date='';filter()};filters.prepend(day)
  // Deep links from a series or a keyword are visible and removable, including on mobile.
  const refinements=make('div','noteRefinements')
  const tagChip=make('button','noteChip','#'+keyword+' ×')
@@ -437,21 +486,23 @@ if(q('#entries')){
  }
  function sortRows(){
   const sequence=rows.slice()
-  order.querySelector('option[value="recent"]').textContent=series?'회차순':'최신순'
+  order.querySelector('option[value="recent"]').textContent=series?'회차순':!expanded&&list.dataset.ordered==='true'?'기본 순서':'최신순'
   if(series&&order.value==='recent')sequence.sort((a,b)=>compareParts(identify(a),identify(b)))
-  if(order.value==='old')sequence.reverse()
+  if(order.value==='old')sequence.sort((a,b)=>(identify(a).created||identify(a).date).localeCompare(identify(b).created||identify(b).date))
   if(order.value==='short')sequence.sort((a,b)=>mins(identify(a))-mins(identify(b)))
-  list.append(...sequence)
+  list.replaceChildren(...sequence)
  }
  let sequence=0
  async function filter(){
   const seq=++sequence
+  setScope()
   const words=lower(searchBox.value.trim()).split(/\s+/).filter(Boolean)
   if(words.length&&!window.qxText){output.textContent='검색 중';await getText()}
   if(seq!==sequence)return
   const saved=savedSlugs()
   favorites.setAttribute('aria-pressed',String(onlySaved))
   favorites.textContent='책갈피'+(saved.size?' '+saved.size:'')
+  if(openSaved)openSaved.textContent=favorites.textContent
   let count=0
   for(const a of rows){
    const p=identify(a);if(!p)continue
@@ -468,10 +519,11 @@ if(q('#entries')){
   tagChip.hidden=!keyword
   const filtered=!!(topic||date||course.value||words.length||series||keyword||onlySaved||order.value!=='recent')
   clearAll.hidden=!filtered
+  clearAll.textContent=expanded?(startClosed?'Notes로 돌아가기':'기본 목록으로'):'필터 초기화'
   // Local bookmarks belong to this browser.
   copyView.hidden=!filtered||onlySaved||!/^https?:$/.test(location.protocol)
   refinements.hidden=!filtered&&!seriesNames.length
-  for(const b of all('.topic'))b.setAttribute('aria-pressed',String(b.dataset.group===topic&&!date))
+  for(const b of all('.topic',filters))b.setAttribute('aria-pressed',String(b.dataset.group===topic&&!date))
   emptyText.textContent=onlySaved&&!saved.size?'공개 글에서 책갈피를 누르면 이 브라우저에서 다시 볼 수 있어요. ':words.length&&!window.qxText?'본문을 불러오지 못했어요. ':'조건에 맞는 글이 없어요. '
   none.hidden=count>0;output.textContent=count+'편'
   const query=new URLSearchParams()
@@ -484,7 +536,7 @@ if(q('#entries')){
  order.onchange=()=>{sortRows();filter()}
  window.addEventListener('pageshow',ev=>{if(ev.persisted)filter()})
  window.addEventListener('storage',ev=>{if(ev.key==='qx-saved')filter()})
- sortRows();filter()
+ filter()
 }
 function addReaderActions(post,box,note){
  const strip=make('div','readingActions')

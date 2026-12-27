@@ -5,7 +5,7 @@ import {execFileSync} from 'node:child_process'
 import {build,published} from './build.mjs'
 import {richText} from './assets/rich.mjs'
 import {readingTime} from './assets/reading-time.js'
-import {loadHome} from './home.mjs'
+import {loadHome,pagePosts} from './home.mjs'
 
 const read=p=>fs.readFileSync(p,'utf8')
 const entries=published()
@@ -35,9 +35,11 @@ try{
  assert.match(read('dist/robots.txt'),/Sitemap: https:\/\/qxxiit\.github\.io\/sitemap.xml/)
  const posts=JSON.parse(catalog.slice('window.catalog='.length,-1)).filter(p=>p.slug)
  assert.deepEqual(posts.map(p=>p.slug).sort(),entries.map(p=>p.slug).sort())
+ const listed=new Set(pagePosts('notes',home,entries).map(p=>p.slug))
+ const listMarkup=notes.match(/<section id="entries"[^>]*>([\s\S]*?)<\/section>/)?.[1]||''
  for(const item of entries){
   const page=read('dist/'+item.url)
-  assert.ok(notes.includes('href="'+item.url+'"'),item.url)
+  assert.equal(listMarkup.includes('href="'+item.url+'"'),listed.has(item.slug),item.url)
   assert.ok(page.includes('class="reading"'),item.url)
   const card=posts.find(p=>p.slug===item.slug)
   const words=item.format==='rich'?richText(item.body):item.body

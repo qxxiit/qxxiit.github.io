@@ -146,7 +146,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--sans
 
 /* The masthead, favicon and desktop icon use the same outline. */
 .logo img{width:30px;height:30px}
-html[data-theme=dark] :is(.logo,.vault-title) img{filter:brightness(1.6) saturate(.86)}
+html[data-theme=dark] :is(.logo,.vault-title) img{filter:invert(1)}
 .logo{gap:7px}
 .hero.noGallery{grid-template-columns:1fr}
 .collage.solo .print{left:28%}
