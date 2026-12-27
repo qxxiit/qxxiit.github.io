@@ -31,7 +31,7 @@ try{
  for(const file of ['mac/index.html','mac/studio.css','assets/main.css','assets/mark.svg','vendor'])copy(file,path.join(ui,path.basename(file)))
  for(const file of ['mac/engine.mjs','mac/publisher.mjs','mac/writing.mjs','home.mjs','assets','vendor','build.mjs','archive.mjs','render.mjs','access-store.mjs','locked-fragment.html','package.json'])copy(file,path.join(engine,file))
  fs.writeFileSync(path.join(ui,'index.html'),read('mac/index.html').replace('<!--LAYOUT-->',read('mac/home-fragment.html')+read('mac/migrate.html')).replace('<button id="layoutButton">','<button id="migrationButton">잠긴 글 이전 <span class="chevron">›</span></button><button id="layoutButton">'))
- fs.appendFileSync(path.join(ui,'studio.css'),'\n'+['mac/migrate.css','mac/visual.css','mac/insert.css'].map(read).join('\n'))
+ fs.appendFileSync(path.join(ui,'studio.css'),'\n'+['mac/migrate.css','mac/visual.css','mac/insert.css','mac/properties.css'].map(read).join('\n'))
  for(const img of ['tea.jpg','light.jpg','violet.jpg','pink.jpg','will.avif','lemon.avif'])copy('assets/'+img,path.join(ui,img))
  const script=[
  '"use strict";(()=>{',
@@ -42,7 +42,7 @@ try{
  fs.writeFileSync(path.join(ui,'bundle.js'),script)
  run(process.execPath,'--check',path.join(ui,'bundle.js'))
  const esc=v=>v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
- const info={CFBundleExecutable:'QxxiitEditor',CFBundleName:'Qxxiit Editor',CFBundleDisplayName:'Qxxiit Editor',CFBundleIdentifier:'io.github.qxxiit.editor',CFBundleVersion:'8',CFBundleShortVersionString:'2.1.0',NSDocumentsFolderUsageDescription:'블로그 원고와 티스토리 백업을 읽고 편집한 초안을 이 Mac에 저장합니다.',CFBundlePackageType:'APPL',CFBundleIconFile:'Qxxiit.icns',LSMinimumSystemVersion:'14.0',NSPrincipalClass:'NSApplication',WorkspacePath:process.cwd()}
+ const info={CFBundleExecutable:'QxxiitEditor',CFBundleName:'Qxxiit Editor',CFBundleDisplayName:'Qxxiit Editor',CFBundleIdentifier:'io.github.qxxiit.editor',CFBundleVersion:'9',CFBundleShortVersionString:'2.2.0',NSDocumentsFolderUsageDescription:'블로그 원고와 티스토리 백업을 읽고 편집한 초안을 이 Mac에 저장합니다.',CFBundlePackageType:'APPL',CFBundleIconFile:'Qxxiit.icns',LSMinimumSystemVersion:'14.0',NSPrincipalClass:'NSApplication',WorkspacePath:process.cwd()}
  fs.writeFileSync(path.join(root,'Info.plist'),'<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>'+Object.entries(info).map(([k,v])=>'<key>'+k+'</key><string>'+esc(v)+'</string>').join('')+'<key>NSHighResolutionCapable</key><true/></dict></plist>')
  run('/usr/bin/codesign','--force','--sign','-','--timestamp=none',path.dirname(root))
  run('/usr/bin/codesign','--verify','--strict',path.dirname(root))
@@ -52,17 +52,18 @@ try{
  }
  try{
   fs.renameSync(path.dirname(root),app)
-  // Finder may attach layout metadata just after a bundle is moved.
-  // Only remove it from our generated app. Leave security attributes intact.
-  for(const wait of [200,500,1000]){
-   await new Promise(resolve=>setTimeout(resolve,wait))
-   const attrs=execFileSync('/usr/bin/xattr',[app],{encoding:'utf8'}).split('\n')
-   if(attrs.includes('com.apple.FinderInfo'))run('/usr/bin/xattr','-d','com.apple.FinderInfo',app)
-   try{
-    run('/usr/bin/codesign','--verify','--strict',app)
-    break
-   }catch(error){if(wait===1000)throw error}
-  }
+  // File Provider can keep adding the Finder bundle flag after a move.
+  // Verify the installed signature, then strictly check the same bytes
+  // without root FinderInfo in a temporary copy. Keep all other metadata.
+  run('/usr/bin/codesign','--verify',app)
+  const attrs=execFileSync('/usr/bin/xattr',[app],{encoding:'utf8'}).split('\n')
+  if(attrs.includes('com.apple.FinderInfo')){
+   const check=path.join(dir,'installed.app')
+   run('/bin/cp','-R',app,check)
+   run('/usr/bin/xattr','-d','com.apple.FinderInfo',check)
+   run('/usr/bin/diff','-rq',app,check)
+   run('/usr/bin/codesign','--verify','--strict',check)
+  }else run('/usr/bin/codesign','--verify','--strict',app)
  }catch(error){
   if(fs.existsSync(app))fs.renameSync(app,path.join(dir,'failed.app'))
   if(fs.existsSync(path.join(dir,'previous.app')))fs.renameSync(path.join(dir,'previous.app'),app)

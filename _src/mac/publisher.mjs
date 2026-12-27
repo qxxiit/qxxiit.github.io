@@ -8,7 +8,7 @@ import {normalizeHome} from '../home.mjs'
 import {build,slugOk} from '../build.mjs'
 import {render,textImageLine} from '../render.mjs'
 import {encrypt,decrypt} from '../assets/decrypt.mjs'
-import {checkRichManuscript} from './writing.mjs'
+import {checkRichManuscript,normalizePostOptions,publishPostOptions} from './writing.mjs'
 
 const source=fileURLToPath(new URL('../',import.meta.url))
 const remote='https://github.com/qxxiit/qxxiit.github.io.git'
@@ -149,6 +149,53 @@ function stage(pending,name,expected,bytes){
  pending?.stage({name,expected:expected||null,version})
  return version
 }
+// The layout may produce content-addressed thumbnails. Never stage the rest
+// of dist/media, or replace an author's unrelated file with a colliding name.
+const studioPhoto=/^media\/studio-([a-f0-9]{64})\.(?:webp|png|jpg)$/
+const photoDigest=bytes=>createHash('sha256').update(bytes).digest('hex')
+function studioPhotos(repo,out,files){
+ const dir=path.join(out,'dist/media')
+ const stale=new Set([...repo.entries.keys()].filter(name=>studioPhoto.test(name)))
+ if(fs.existsSync(dir))for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
+  const name='media/'+entry.name,match=studioPhoto.exec(name)
+  if(!match||!entry.isFile())stop('Studio 이미지 경로를 확인하세요.')
+  const bytes=fs.readFileSync(path.join(dir,entry.name))
+  if(photoDigest(bytes)!==match[1])stop('Studio 이미지 파일을 확인하세요.')
+  if(stale.delete(name)){
+   if(repo.entries.get(name)!==oid(bytes))stop('같은 주소에 다른 이미지가 있어요. Studio 이미지를 확인하세요.')
+  }else files.set(name,bytes)
+ }
+ if(!stale.size)return
+ // Check the incoming settings and rendered pages, plus every retained file
+ // in this exact remote revision. A post or CV can still link to an old image.
+ const referenced=new Set()
+ const scan=text=>{
+  for(const [file] of text.matchAll(/studio-[a-f0-9]{64}\.(?:webp|png|jpg)/g))referenced.add('media/'+file)
+ }
+ for(const [name,bytes] of files)if(bytes&&!studioPhoto.test(name))scan(bytes.toString())
+ try{
+  const excludes=[...files.keys()].filter(name=>!studioPhoto.test(name)).map(name=>':(exclude)'+name)
+  scan(repo.git('grep','-I','-h','-o','-E','studio-[a-f0-9]{64}[.](webp|png|jpg)','HEAD','--','.',...excludes))
+ }catch(error){
+  if(error.status!==1)stop('이전 Studio 사진을 사용 중인 글을 확인할 수 없어요.')
+ }
+ for(const name of stale){
+  if(!referenced.has(name)&&photoDigest(repo.read(name))===studioPhoto.exec(name)[1])files.set(name,null)
+ }
+}
+function publicSource(repo,name,post){
+ const {body,...meta}=post
+ let original={}
+ if(repo.entries.has(name)){
+  // Retain custom frontmatter from this public version, never arbitrary
+  // fields on a local draft. Removed options must disappear when reset.
+  const header=/^---\r?\n(.*?)\r?\n---\r?\n/.exec(repo.read(name).toString())
+  if(!header)stop('발행된 글의 속성을 읽을 수 없어요.')
+  original=JSON.parse(header[1])
+  for(const key of ['format',...Object.keys(normalizePostOptions())])delete original[key]
+ }
+ return Buffer.from('---\n'+JSON.stringify({...original,...meta})+'\n---\n'+body)
+}
 function publicFiles(repo,p,key,layout){
  const withdraw=!layout&&!p&&slugOk(key)
  const out=path.join(repo.tmp,'builder')
@@ -194,8 +241,7 @@ function publicFiles(repo,p,key,layout){
    }
   }
  }else{
-  const {body,...meta}=p
-  const raw=Buffer.from('---\n'+JSON.stringify(meta)+'\n---\n'+body)
+  const raw=publicSource(repo,'_src/posts/'+key+'.md',p)
   fs.writeFileSync(path.join(out,'posts',key+'.md'),raw)
   files.set('_src/posts/'+key+'.md',raw)
   targets=[key+'.html',...publicNames]
@@ -207,6 +253,7 @@ function publicFiles(repo,p,key,layout){
   const bytes=fs.readFileSync(path.join(out,'dist',name))
   if(oid(bytes)!==repo.entries.get(name))files.set(name,bytes)
  }
+ if(layout)studioPhotos(repo,out,files)
  return files
 }
 export function publishHome(config,expected,kind,fixture,pending){
@@ -215,7 +262,7 @@ export function publishHome(config,expected,kind,fixture,pending){
   checkVersion(repo,'_src/home.json',expected,pending)
   const files=publicFiles(repo,null,null,config)
   const version=stage(pending,'_src/home.json',expected,files.get('_src/home.json'))
-  const sha=repo.commit(files,'Update homepage and CV')
+  const sha=repo.commit(files,'Update homepage, Studio and CV')
   return {version,sha}
  }finally{repo.close()}
 }
@@ -260,8 +307,9 @@ async function lockedBytes(row,recovered,repo){
    if(repo.entries.get(file)!==oid(fs.readFileSync(path.join(source,file))))stop('블로그와 앱의 서식 버전이 달라요. 최신 버전을 확인하세요.')
   }
  }
- const {title,body,date,subject}=post
- const records=[{title,body,date,subject,images:lockedImages(post),...storedFormat(post)}]
+ const {title,body,date,subject,tag,summary}=post
+ const records=[{title,body,date,subject,images:lockedImages(post),...storedFormat(post),
+  ...(tag?{tag}:{}),...(summary?{summary}:{}),...publishPostOptions(post)}]
  delete post.images
  if(recovered){
   try{
@@ -362,7 +410,8 @@ export async function publish({key,post,secret,expected,kind,pass,confirm,slug},
     if(ref.startsWith('attachment:')||ref.startsWith('./media/'))addPhoto(ref)
    }
   }
-  const files=publicFiles(repo,{title,date,tag,subject,summary,body,...storedFormat(post),...(created?{created:date+created.slice(10)}:{}),...(post.originalId?{originalId:post.originalId}:{})},slug)
+  const files=publicFiles(repo,{title,date,tag,subject,summary,body,...storedFormat(post),...publishPostOptions(post),
+   ...(created?{created:date+created.slice(10)}:{}),...(post.originalId?{originalId:post.originalId}:{})},slug)
   if(from){
    ids.delete(from.id);files.set(from.name,null)
    files.set('protected-index.json',indexBytes(ids))

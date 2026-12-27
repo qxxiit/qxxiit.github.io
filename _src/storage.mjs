@@ -43,6 +43,8 @@ export function save(p,publish=false){
  const meta={title,date,tag,subject,summary,...(format==='markdown'?{}:{format})}
  if(published){
   const existing=readPost(slug)
+  // Older browser clients omit options they cannot edit.
+  for(const key of ['keywords','series','part','showToc','showHits'])if(Object.hasOwn(existing,key))meta[key]=existing[key]
   if(existing.originalId)meta.originalId=existing.originalId
   if(existing.created)meta.created=date+existing.created.slice(10)
  }

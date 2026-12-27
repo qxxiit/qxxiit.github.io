@@ -254,3 +254,22 @@ header button,.changer button{min-width:35px;min-height:36px}
 .changer{bottom:-6%;right:-2%}
 @media(max-width:1020px){.changer{bottom:-11%}.hero{padding-bottom:46px}}
 @media(max-width:650px){.changer{bottom:-12%;right:-4%}.hero{padding-bottom:42px}}
+
+/* Article labels also work as shareable filters in Notes. */
+.noteRefinements,.articleLabels{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;min-width:0}
+.noteRefinements{margin:8px 0 16px}
+.noteRefinements :is(select,button){min-height:34px;max-width:100%;font:500 13px var(--sans);color:var(--muted);border:0;background:none;padding:4px 0;overflow-wrap:anywhere}
+.noteRefinements :is(.seriesBox,.noteChip){max-width:min(100%,360px);font-size:13px;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--paper)}
+.noteRefinements .noteChip{color:var(--red);background:var(--soft);border-color:transparent}
+.noteRefinements .shareNotes{margin-left:auto}
+.noteRefinements button:is(:hover,:focus-visible),.articleLabels a:is(:hover,:focus-visible){color:var(--red);text-decoration:underline;text-underline-offset:4px}
+.articleLabels{flex-basis:100%;font:500 13px/1.45 var(--sans);padding-top:4px}
+.articleLabels .keywordLink{color:var(--muted)}
+.articleLabels .seriesLink{padding:4px 9px;background:var(--soft);color:var(--ink);border-radius:6px}
+.seriesName,.articleLabels a,.seriesHead{overflow-wrap:anywhere;max-width:100%}
+#lockedMeta{flex-wrap:wrap;overflow-wrap:anywhere}
+@media(max-width:650px){
+ .noteRefinements{gap:6px 14px}
+ .noteRefinements .seriesBox{flex:1 1 100%}
+ .noteRefinements :is(select,button){min-height:40px}
+}

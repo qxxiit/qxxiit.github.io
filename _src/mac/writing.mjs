@@ -79,20 +79,53 @@ export function checkRichManuscript(body,{requireContent=false,localImage}={}){
  return doc
 }
 
+// Keep one schema for the editor, its native bridge, published posts and
+// portable files. Old manuscripts omit every option and retain their defaults.
+const postOptionKeys=['keywords','series','part','showToc','showHits']
+export function normalizePostOptions({keywords=[],series='',part=null,showToc=true,showHits=true}={}){
+ const clean=value=>value.normalize('NFC').trim().replace(/\s+/gu,' ')
+ const invalid=value=>typeof value!=='string'||/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(value)
+ if(!Array.isArray(keywords))throw Error('태그 목록을 확인하세요.')
+ const unique=new Map()
+ for(const raw of keywords){
+  if(invalid(raw)||/[,，]/.test(raw))throw Error('태그에 쉼표나 줄바꿈을 넣을 수 없어요.')
+  const word=clean(raw).replace(/^#+/,'').trim()
+  if(!word||Array.from(word).length>32)throw Error('태그는 하나에 1~32자로 입력하세요.')
+  const key=word.toLowerCase()
+  if(!unique.has(key))unique.set(key,word)
+  if(unique.size>12)throw Error('태그는 12개까지 넣을 수 있어요.')
+ }
+ if(invalid(series))throw Error('시리즈 이름은 한 줄로 입력하세요.')
+ series=clean(series)
+ if(Array.from(series).length>80)throw Error('시리즈 이름은 80자까지 입력할 수 있어요.')
+ if(part!==null){
+  if(!series)throw Error('회차를 지정하려면 시리즈 이름을 입력하세요.')
+  if(!Number.isInteger(part)||part<1||part>9999)throw Error('회차는 1~9999 사이의 정수로 입력하세요.')
+ }
+ if(typeof showToc!=='boolean'||typeof showHits!=='boolean')throw Error('목차와 조회수 설정을 확인하세요.')
+ return {keywords:[...unique.values()],series,part,showToc,showHits}
+}
+export function publishPostOptions(source){
+ const {keywords,series,part,showToc,showHits}=normalizePostOptions(source)
+ return {...(keywords.length?{keywords}:{}),...(series?{series}:{}),...(part!==null?{part}:{}),
+  ...(!showToc?{showToc}:{}),...(!showHits?{showHits}:{})}
+}
+
 function richFileFields(doc){
  const keys=['v','format','title','body','date','tag','subject','summary']
- if(doc?.v!==1||doc.format!=='rich'||Object.keys(doc).some(k=>!keys.includes(k))||
+ if(doc?.v!==1||doc.format!=='rich'||Object.keys(doc).some(k=>!keys.includes(k)&&!postOptionKeys.includes(k))||
     !keys.slice(2).every(k=>typeof doc[k]==='string'&&!doc[k].includes('\0'))){
   throw Error('지원하지 않는 원고 파일입니다. 형식과 버전을 확인하세요.')
  }
  const {format,title,body,date,tag,subject,summary}=doc
  const time=Date.parse(date+'T12:00:00Z')
  if(date&&(!/^\d{4}-\d\d-\d\d$/.test(date)||!Number.isFinite(time)||new Date(time).toISOString().slice(0,10)!==date))throw Error('원고의 작성일을 확인하세요.')
- return {format,title,body,date,tag,subject,summary}
+ return {format,title,body,date,tag,subject,summary,...publishPostOptions(doc)}
 }
 
-export function portableRichFile({title='',body,subject='',tag='',summary='',date='',images={}}){
- const file={v:1,format:'rich',title,body,subject,tag,summary,date}
+export function portableRichFile(source){
+ const {title='',body,subject='',tag='',summary='',date='',images={}}=source
+ const file={v:1,format:'rich',title,body,subject,tag,summary,date,...publishPostOptions(source)}
  richFileFields(file)
  const limit=24000000,encoder=new TextEncoder()
  let total=0

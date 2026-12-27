@@ -5,6 +5,7 @@ import {join} from 'node:path'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
+import {createHash} from 'node:crypto'
 import {desk} from './engine.mjs'
 import {decrypt} from '../assets/decrypt.mjs'
 
@@ -18,6 +19,10 @@ test('Full publishing cycle against isolated Git with no network or account',asy
  try{
   fs.mkdirSync(join(src,'posts'),{recursive:true})
   for(const f of ['build.mjs','archive.mjs','render.mjs','home.mjs','home.json','posts/csed232-lecture-8.md'])fs.copyFileSync(f,join(src,f))
+  const lecture=join(src,'posts/csed232-lecture-8.md')
+  const lines=fs.readFileSync(lecture,'utf8').split('\n')
+  lines[1]=JSON.stringify({...JSON.parse(lines[1]),keywords:['소프트웨어'],series:'설계',part:8,customField:'retain this'})
+  fs.writeFileSync(lecture,lines.join('\n'))
   fs.mkdirSync(join(src,'assets'))
   for(const f of fs.readdirSync('assets').filter(f=>f.endsWith('.mjs')||f==='reading-time.js'))fs.copyFileSync('assets/'+f,join(src,'assets',f))
   fs.mkdirSync(join(site,'assets'))
@@ -170,7 +175,14 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   assert.ok(get('feed.xml').includes(edited.title))
   assert.ok(!get('feed.xml').includes(secret))
   assert.ok(!get('index.html').includes(secret))
+  const existing=await send({action:'open',key:'a-csed232-lecture-8'})
+  assert.deepEqual(existing.keywords,['소프트웨어'])
+  assert.equal(existing.series,'설계')
+  assert.equal(existing.part,8)
   await publish('a-csed232-lecture-8',undefined,0)
+  const republished=JSON.parse(get('_src/posts/csed232-lecture-8.md').toString().split('\n')[1])
+  assert.equal(republished.customField,'retain this')
+  assert.deepEqual(republished.keywords,existing.keywords)
   assert.ok(get('index.html').includes('Hello from home'))
   const b=await send({action:'new'})
   const hidden=await save({...b,secret:true,visibility:'protected',title:'비밀 초안',body:'테스트'})
@@ -292,6 +304,57 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    return save({...doc,visibility,secret:visibility!=='public',...extra})
   }
   const commitScope=(key,rev,pass,flags={})=>send({action:'publish',key,pass,confirm:pass,rev,...flags})
+  await t.test('Post options survive autosave, history, legacy clients and transitions without leaking locked metadata',async()=>{
+   const draft=await send({action:'new'}),{key,slug}=draft
+   const uid=crypto.randomUUID().slice(0,12)
+   const base={series:'시리즈 '+uid,part:4,keywords:['#실습 '+uid,' #FFT ','fft'],showToc:false,showHits:false}
+   const expected={...base,keywords:['실습 '+uid,'FFT']}
+   const check=(post,options=expected)=>{
+    for(const field of Object.keys(options))assert.deepEqual(post[field],options[field],field)
+   }
+   const defaults={keywords:[],series:'',part:null,showToc:true,showHits:true}
+   check(draft,defaults)
+   const first={...draft,title:'속성 테스트',body:'본문',...base,summary:'요약 '+uid,tag:'분류 '+uid,subject:'주제 '+uid}
+   const firstSave=await save(first)
+   check(firstSave);check(await open(key))
+   const row=(await send({action:'list'})).items.find(p=>p.key===key)
+   check(row)
+   for(const prop of ['tag','subject','summary'])assert.equal(row[prop],first[prop])
+   for(const change of [{part:-1},{keywords:['x'.repeat(33)]},{showHits:'false'}]){
+    await assert.rejects(save({...first,rev:firstSave.rev,...change}),/회차|태그|조회수/)
+   }
+   assert.equal((await open(key)).rev,firstSave.rev)
+   const legacy={...first,rev:firstSave.rev,title:'본문 수정'}
+   for(const field of Object.keys(expected))delete legacy[field]
+   const second=await save(legacy)
+   check(second)
+   check((await send({action:'history',key})).items[0])
+   check(await send({action:'revision',key,rev:firstSave.rev}))
+   const published=await publish(key,undefined,second.rev)
+   const source='_src/posts/'+slug+'.md'
+   const header=()=>JSON.parse(get(source).toString().split('\n')[1])
+   check(header())
+   const cleared=await save({...await open(key),...defaults,rev:published.rev})
+   await publish(key,undefined,cleared.rev)
+   for(const field of Object.keys(defaults))assert.ok(!Object.hasOwn(header(),field))
+   const restored=await save({...await open(key),...base})
+   await publish(key,undefined,restored.rev)
+   check(header())
+   let prior='public'
+   for(const scope of ['protected','private']){
+    const staged=await changeScope(key,scope)
+    const live=await commitScope(key,staged.rev,next,{confirmRelock:prior==='public'})
+    const [record]=await decrypt(live.liveId,get('sealed/'+live.liveId+'.bin'),next)
+    check(record);check(await open(key))
+    for(const prop of ['tag','subject','summary'])assert.equal(record[prop],first[prop])
+    absent(source);absent(slug+'.html')
+    for(const file of ['search.js','index.html','notes.html','catalog.js','feed.xml','sitemap.xml','studio.html','protected-index.json']){
+     assert.ok(!get(file).includes(uid),file)
+    }
+    assert.ok(!git('--git-dir',remote,'log','-1','--format=%B').includes(uid))
+    prior=scope
+   }
+  })
   await t.test('Private → public → protected → private moves exactly one live copy and needs approval',async()=>{
    const key='s02',slug='from-private',src='_src/posts/'+slug+'.md'
    const before=head(),doc=await open(key),oldId=doc.liveId,image='media/p15-01.webp'
@@ -424,6 +487,38 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    assert.ok(get('studio.html').includes(title))
    assert.ok(get('catalog.js').includes(title))
    assert.ok(!get('search.js').includes(secret))
+  })
+  await t.test('Studio thumbnails are added once, retained while referenced, and withdrawn only when unused',async()=>{
+   const initial=await send({action:'home'})
+   const config=structuredClone(initial.config),picture=config.studio.art[0]
+   const bytes=Buffer.from(original.images['./media/p12-01.webp'],'base64')
+   const file='media/studio-'+createHash('sha256').update(bytes).digest('hex')+'.webp'
+   picture.title='그림 제목 변경'
+   picture.img='data:image/webp;base64,'+bytes.toString('base64')
+   config.cover=0
+   config.studio.music[0].img=picture.img
+   let rev=initial.rev
+   const apply=async input=>{rev=(await send({action:'publishHome',input,rev})).rev}
+   await apply(config)
+   assert.equal((await send({action:'home'})).covers[0],picture.title)
+   assert.deepEqual(get(file),bytes)
+   for(const name of ['studio.html','index.html']){
+    const html=get(name).toString()
+    assert.ok(html.includes(picture.title)&&html.includes(file)&&!html.includes(picture.img),name)
+   }
+   const withCV={...initial.config,cv:initial.config.cv+'\n\n[작품](https://qxxiit.github.io/'+file+')'}
+   await apply(withCV)
+   assert.deepEqual(get(file),bytes)
+   const post=await send({action:'new'})
+   const saved=await save({...post,title:'사진 링크',body:'[작품](https://qxxiit.github.io/'+file+')'})
+   await publish(post.key,undefined,saved.rev)
+   await apply(initial.config)
+   assert.deepEqual(get(file),bytes)
+   const removed=await save({...await open(post.key),body:'링크 제거'})
+   await publish(post.key,undefined,removed.rev)
+   await apply({...initial.config,motto:'Updated after artwork removal'})
+   absent(file)
+   assert.equal(get('keep.txt').toString(),'other')
   })
   for(const file of fs.readdirSync('.private/studio/drafts')){
    const data=fs.readFileSync('.private/studio/drafts/'+file)

@@ -10,6 +10,20 @@ const todayKR=()=>new Date(Date.now()+32400000).toISOString().slice(0,10)
 const mins=p=>p.minutes||readingTime(p.text||'')
 window.qxxiitReadingTime=readingTime
 const shades=['brick','teal','gold','indigo','plum','blue']
+function isTag(p,value){return (p.keywords||[]).some(t=>lower(t)===lower(value))}
+function seriesKey(value){return lower(value).trim().replace(/\s+/gu,' ')}
+function seriesOptions(posts){
+ const options=new Map()
+ for(const p of posts){
+  const key=seriesKey(p.series)
+  if(key&&!options.has(key))options.set(key,p.series)
+ }
+ return options
+}
+function seriesLabel(p){return p.series+(p.part?' · '+p.part+'편':'')}
+function compareParts(a,b){
+ return (a.part??Infinity)-(b.part??Infinity)||(a.created||a.date).localeCompare(b.created||b.date)||a.slug.localeCompare(b.slug)
+}
 function tint(element,tag){
  if(!element)return
  let n=0;for(const ch of tag)n=(n*31+ch.charCodeAt(0))%997
@@ -24,15 +38,18 @@ if(q('.hero')){
    sessionStorage.setItem('qx-hello','1');q('.hero').classList.add('greet')
   }
  }catch{}
- const print=q('.print')
- for(const b of all('.changer button'))b.addEventListener('click',()=>{
-  if(!motion.matches)print.animate([{opacity:.4,transform:'rotate(4deg) translateY(7px)'},{opacity:1,transform:'rotate(8deg)'}],{duration:320,easing:'ease-out'})
- })
+
 }
 for(const a of all('a.row')){
  const p=postAt(a.getAttribute('href'));if(!p)continue
- tint(a.querySelector('.meta span'),p.tag)
- a.querySelector('.meta').append(make('em','','·'),make('small','readTime','약 '+mins(p)+'분'))
+ if(p.tag)tint(a.querySelector('.meta span'),p.tag)
+ const meta=a.querySelector('.meta')
+ function addLabel(node){
+  if(meta.textContent.trim())meta.append(make('em','','·'))
+  meta.append(node)
+ }
+ if(p.series)addLabel(make('span','seriesName',seriesLabel(p)))
+ addLabel(make('small','readTime','약 '+mins(p)+'분'))
 }
 if(q('.calendar')){
  const chart=q('.calendar'),yearChoice=q('#yearChoice'),hint=q('.dayHint'),today=todayKR()
@@ -87,8 +104,13 @@ if(q('#entries')){
  searchBox.value=params.get('q')||''
  if([...course.options].some(o=>o.value===params.get('course')))course.value=params.get('course')
  if(['short','old'].includes(params.get('sort')))order.value=params.get('sort')
+ let keyword=params.get('keyword')||'',series=params.get('series')||''
+ const bySeries=seriesOptions(articles)
+ const seriesNames=[...bySeries.values()]
+ series=bySeries.get(seriesKey(series))||''
+ if(!articles.some(p=>isTag(p,keyword)))keyword=''
  const groups=new Map()
- for(const p of articles)groups.set(p.subject,(groups.get(p.subject)||0)+1)
+ for(const p of articles)if(p.subject?.trim())groups.set(p.subject,(groups.get(p.subject)||0)+1)
  if(!groups.has(topic))topic=''
  const filters=q('.topics')
  for(const [name,n] of [['',articles.length],...groups]){
@@ -97,15 +119,42 @@ if(q('#entries')){
   b.onclick=()=>{topic=name;date='';course.value='';filter()};filters.append(b)
  }
  const day=make('button','dayFilter',date+' ×');day.onclick=()=>{date='';filter()};filters.prepend(day)
+ // Deep links from a series or a keyword are visible and removable, including on mobile.
+ const refinements=make('div','noteRefinements')
+ const tagChip=make('button','noteChip','#'+keyword+' ×')
+ tagChip.onclick=()=>{keyword='';filter()}
+ const seriesBox=make('select','seriesBox')
+ seriesBox.setAttribute('aria-label','시리즈 선택')
+ for(const name of ['',...seriesNames]){
+  const opt=make('option','',name||'모든 시리즈')
+  opt.value=name;seriesBox.append(opt)
+ }
+ seriesBox.hidden=!seriesNames.length;seriesBox.value=series
+ seriesBox.onchange=()=>{series=seriesBox.value;order.value='recent';sortRows();filter()}
+ const clearAll=make('button','clearNotes','필터 초기화')
+ const copyView=make('button','shareNotes','검색 링크 복사')
+ let alertId
+ copyView.onclick=async()=>{
+  try{await navigator.clipboard.writeText(location.href);copyView.textContent='복사했어요'}
+  catch{copyView.textContent='주소창에서 복사해 주세요'}
+  clearTimeout(alertId);alertId=setTimeout(()=>copyView.textContent='검색 링크 복사',1800)
+ }
+ refinements.append(seriesBox,tagChip,clearAll,copyView)
+ filters.after(refinements)
  const none=make('div','emptyResults'),emptyText=make('span')
  const clear=make('button','','필터 지우기')
- clear.onclick=()=>{topic=date=searchBox.value=course.value='';onlySaved=false;filter()};none.append(emptyText,clear);list.after(none)
+ clear.onclick=clearAll.onclick=()=>{
+  topic=date=searchBox.value=course.value=keyword=series=seriesBox.value=''
+  onlySaved=false;order.value='recent';sortRows();filter()
+ };none.append(emptyText,clear);list.after(none)
  const identify=a=>postAt(a.getAttribute('href'))||{
   title:a.querySelector('.rowtitle')?.textContent,tag:a.querySelector('.meta span')?.textContent,
   slug:a.getAttribute('href').replace(/\.html$/,''),minutes:Infinity
  }
  function sortRows(){
   const sequence=rows.slice()
+  order.querySelector('option[value="recent"]').textContent=series?'회차순':'최신순'
+  if(series&&order.value==='recent')sequence.sort((a,b)=>compareParts(identify(a),identify(b)))
   if(order.value==='old')sequence.reverse()
   if(order.value==='short')sequence.sort((a,b)=>mins(identify(a))-mins(identify(b)))
   list.append(...sequence)
@@ -123,7 +172,7 @@ if(q('#entries')){
   for(const a of rows){
    const p=identify(a);if(!p)continue
    const match=matchPost(p,words)
-   a.hidden=!!((date&&p.date!==date)||(course.value&&course.value!==p.tag)||(topic&&topic!==p.subject)||(onlySaved&&!saved.has(p.slug))||!match)
+   a.hidden=!!((series&&seriesKey(series)!==seriesKey(p.series))||(keyword&&!isTag(p,keyword))||(date&&p.date!==date)||(course.value&&course.value!==p.tag)||(topic&&topic!==p.subject)||(onlySaved&&!saved.has(p.slug))||!match)
    a.querySelector('.excerpt')?.remove()
    if(!a.hidden){
     count++
@@ -132,11 +181,17 @@ if(q('#entries')){
    }
   }
   day.hidden=!date
+  tagChip.hidden=!keyword
+  const filtered=!!(topic||date||course.value||words.length||series||keyword||onlySaved||order.value!=='recent')
+  clearAll.hidden=!filtered
+  // Local bookmarks belong to this browser.
+  copyView.hidden=!filtered||onlySaved||!/^https?:$/.test(location.protocol)
+  refinements.hidden=!filtered&&!seriesNames.length
   for(const b of all('.topic'))b.setAttribute('aria-pressed',String(b.dataset.group===topic&&!date))
   emptyText.textContent=onlySaved&&!saved.size?'공개 글에서 책갈피를 누르면 이 브라우저에서 다시 볼 수 있어요. ':words.length&&!window.qxText?'본문을 불러오지 못했어요. ':'조건에 맞는 글이 없어요. '
   none.hidden=count>0;output.textContent=count+'편'
   const query=new URLSearchParams()
-  for(const [k,v] of Object.entries({topic,date,course:course.value,q:searchBox.value.trim(),sort:order.value==='recent'?'':order.value,saved:onlySaved?'1':''}))if(v)query.set(k,v)
+  for(const [k,v] of Object.entries({topic,date,series,keyword,course:course.value,q:searchBox.value.trim(),sort:order.value==='recent'?'':order.value,saved:onlySaved?'1':''}))if(v)query.set(k,v)
   if(/^https?:$/.test(location.protocol))history.replaceState(null,'',location.pathname+(query.size?'?'+query:''))
  }
  searchBox.oninput=filter
@@ -187,10 +242,12 @@ function addReaderActions(post,box,note){
   if(delta)try{localStorage.setItem('qx-type-size',String(offset))}catch{}
  }
  down.onclick=()=>size(-1);up.onclick=()=>size(1);size(0)
- const series=articles.filter(p=>p.tag===post.tag).reverse()
+ if(!post.series&&!post.tag)return
+ const series=post.series?articles.filter(p=>seriesKey(p.series)===seriesKey(post.series)).sort(compareParts):articles.filter(p=>p.tag===post.tag).reverse()
  if(series.length<2)return
  const index=series.indexOf(post)
- const group=make('section','morePosts'),label=go('notes.html?course='+encodeURIComponent(post.tag)+'&sort=old',post.tag+'  ·  '+(index+1)+' / '+series.length+'   전체 보기 →','seriesHead')
+ const via=post.series?'notes.html?series='+encodeURIComponent(post.series):'notes.html?course='+encodeURIComponent(post.tag)+'&sort=old'
+ const group=make('section','morePosts'),label=go(via,(post.series||post.tag)+'  ·  '+(index+1)+' / '+series.length+'   전체 보기 →','seriesHead')
  const pair=make('div','adjacent');group.append(label,pair)
  for(const step of [-1,1]){
   const p=series[index+step]
@@ -202,6 +259,7 @@ function addReaderActions(post,box,note){
  box.after(group)
 }
 function hitBadge(post){
+ if(post.showHits===false||q('.reading article[data-hits="off"]'))return
  if(location.origin!=='https://qxxiit.github.io'||location.pathname!=='/'+post.url||!q('.reading article')||!/^[a-z0-9-]+$/.test(post.slug))return
  const path='https://hits.sh/qxxiit.github.io/'+post.url
  const link=go(path+'/','','hits')
@@ -236,12 +294,20 @@ function articleTools(post){
  const reader=q('.reading'),meta=q('.reading article>.meta'),box=q('.reading .prose'),aside=q('.reading>aside')
  const edit=meta.querySelector('a')
  const category=go('notes.html?course='+encodeURIComponent(post.tag),post.tag)
- tint(category,post.tag);meta.replaceChildren(category,make('span','pubdate',post.date),make('span','readTime','읽는 데 약 '+mins(post)+'분'))
+ meta.replaceChildren()
+ if(post.tag){tint(category,post.tag);meta.append(category)}
+ meta.append(make('span','pubdate',post.date),make('span','readTime','읽는 데 약 '+mins(post)+'분'))
  if(edit)meta.append(edit)
+ if(post.series||post.keywords?.length){
+  const labels=make('div','articleLabels')
+  if(post.series)labels.append(go('notes.html?series='+encodeURIComponent(post.series),seriesLabel(post),'seriesLink'))
+  for(const word of post.keywords||[])labels.append(go('notes.html?keyword='+encodeURIComponent(word),'#'+word,'keywordLink'))
+  meta.append(labels)
+ }
  hitBadge(post)
  const bar=make('div','readingBar'),fill=make('div')
  bar.append(fill);bar.setAttribute('aria-hidden','true');document.body.append(bar)
- const heads=outlineHeadings(box)
+ const heads=post.showToc===false||aside.hidden?[]:outlineHeadings(box)
  const toc=make('div','tocList'),line=make('i','indicator')
  const outline=make('div','tocHead','목차'),percent=make('output','','0%')
  outline.append(percent);aside.replaceChildren(outline,toc)
@@ -303,7 +369,7 @@ function articleTools(post){
 if(current&&q('.reading'))articleTools(current)
 if(q('#lockedBody'))new MutationObserver(()=>{
  const root=q('#lockedBody')
- if(!root.childElementCount||root.querySelector('details.inlineToc'))return
+ if(root.dataset.toc==='off'||!root.childElementCount||root.querySelector('details.inlineToc'))return
  const headings=outlineHeadings(root)
  if(headings.length<2)return
  const d=make('details','inlineToc');d.append(make('summary','','목차 · '+headings.length+'개 항목'))

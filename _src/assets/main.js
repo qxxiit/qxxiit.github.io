@@ -1,5 +1,4 @@
 import {hydrate} from './labs.js'
-import {art} from '../archive.mjs'
 const q=s=>document.querySelector(s)
 const menu=q('#menu'),nav=q('#primaryNav')
 nav.querySelector('.active')?.setAttribute('aria-current','page')
@@ -30,7 +29,7 @@ function getText(){
 }
 const lower=value=>String(value||'').normalize('NFC').toLowerCase()
 function matchPost(p,words){
- const title=lower(p.title),info=lower([p.subject,p.tag,p.summary,p.artist,p.date].join(' ')),body=lower(window.qxText?.[p.slug]||p.text)
+ const title=lower(p.title),info=lower([p.subject,p.tag,p.summary,p.artist,p.date,p.series,p.part?String(p.part)+'편':'',...(p.keywords||[]).flatMap(t=>[t,'#'+t])].join(' ')),body=lower(window.qxText?.[p.slug]||p.text)
  let score=0,offset=-1
  for(const word of words){
   if(title.includes(word))score+=title===word?18:9
@@ -106,12 +105,38 @@ document.onkeydown=ev=>{
   ev.preventDefault();q('#find').click()
  }
 }
-if(q('.changer')){
- let k=Number(q('.print').dataset.index||0)
- document.querySelectorAll('.changer button').forEach((b,j)=>b.onclick=()=>{
-  k=(k+(j?1:-1)+art.length)%art.length
-  q('.print img').src='assets/'+art[k].img;q('.print img').alt=art[k].title
-  q('.print').href=art[k].url;q('.changer output').textContent='0'+(k+1)+' / 04'
+const changer=q('.changer')
+if(changer&&changer.dataset.slides){
+ const card=q('.print'),picture=card.querySelector('img'),label=card.querySelector('span')
+ const slides=JSON.parse(changer.dataset.slides)
+ let index=Number(card.dataset.index)
+ const number=n=>String(n).padStart(2,'0')
+ function step(delta){
+  index=(index+delta+slides.length)%slides.length
+  const art=slides[index]
+  card.dataset.index=index;card.href=art.url;card.title=label.textContent=picture.alt=art.title
+  picture.src=art.src
+  changer.querySelector('output').textContent=number(index+1)+' / '+number(slides.length)
+  changer.querySelector('span').textContent=art.title
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+   picture.animate([{opacity:.48,transform:'translateY(3px)'},{opacity:1,transform:'none'}],{duration:240,easing:'ease-out'})
+ }
+ changer.querySelectorAll('button').forEach((b,j)=>b.onclick=()=>step(j?1:-1))
+ card.closest('.collage').addEventListener('keydown',ev=>{
+  if(ev.altKey||ev.metaKey||ev.ctrlKey||!['ArrowLeft','ArrowRight'].includes(ev.key))return
+  ev.preventDefault();step(ev.key==='ArrowLeft'?-1:1)
  })
+ let start=null,suppress=false
+ card.addEventListener('touchstart',ev=>{start=ev.touches.length===1?ev.touches[0]:null;suppress=false},{passive:true})
+ card.addEventListener('touchend',ev=>{
+  if(!start||ev.touches.length)return
+  const x=ev.changedTouches[0].clientX-start.clientX,y=ev.changedTouches[0].clientY-start.clientY
+  start=null
+  if(Math.abs(x)>36&&Math.abs(x)>Math.abs(y)*1.45){
+   suppress=true;step(x>0?-1:1)
+   setTimeout(()=>{suppress=false},450)
+  }
+ },{passive:true})
+ card.addEventListener('click',ev=>{if(suppress){ev.preventDefault();suppress=false}})
 }
 hydrate()

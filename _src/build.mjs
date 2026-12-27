@@ -1,8 +1,9 @@
 import fs from 'node:fs'
+import {createHash} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 import {esc as e,render,plainSearchText} from './render.mjs'
 import {loadHome,cvPage,activityBlock,rss} from './home.mjs'
-import {research,art,music,normalizeStudio} from './archive.mjs'
+import {research,normalizeStudio} from './archive.mjs'
 import {richText} from './assets/rich.mjs'
 import {readingTime} from './assets/reading-time.js'
 import {icon as i} from './assets/visuals.mjs'
@@ -33,11 +34,11 @@ const descriptions={
 const searchText=body=>body.replace(/!\[[^\]]*\]\([^)]+\)/g,' ').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/data:image\/[^)\s]+/gi,' ').replace(/^[#> |*-]+/gm,'').replace(/\s+/g,' ').normalize('NFC').trim()
 function metadata(name,title,post){
  const url=base+(name==='index'?'':name+'.html')
- const desc=e(post?(post.summary||post.tag+' · '+post.subject+' — '+post.title):descriptions[name]||title)
+ const desc=e(post?(post.summary||[[post.tag,post.subject].filter(Boolean).join(' · '),post.title].filter(Boolean).join(' — ')):descriptions[name]||title)
  const noIndex=['locked','404'].includes(name)
- const label=e((post?post.tag+' · ':'')+title+' · qxxiit')
+ const label=e((post?.tag?post.tag+' · ':'')+title+' · qxxiit')
  return '<title>'+label+'</title><meta name="description" content="'+desc+'"><link rel="alternate" type="application/rss+xml" title="qxxiit RSS" href="feed.xml">'+(noIndex?'<meta name="robots" content="noindex,nofollow">':
- '<link rel="canonical" href="'+url+'"><meta property="og:url" content="'+url+'"><meta property="og:site_name" content="qxxiit"><meta property="og:locale" content="ko_KR"><meta property="og:title" content="'+label+'"><meta property="og:description" content="'+desc+'"><meta property="og:type" content="'+(post?'article':'website')+'">'+(post?'<meta property="article:published_time" content="'+e(post.date)+'">':''))
+ '<link rel="canonical" href="'+url+'"><meta property="og:url" content="'+url+'"><meta property="og:site_name" content="qxxiit"><meta property="og:locale" content="ko_KR"><meta property="og:title" content="'+label+'"><meta property="og:description" content="'+desc+'"><meta property="og:type" content="'+(post?'article':'website')+'">'+(post?'<meta property="article:published_time" content="'+e(post.date)+'">'+(post.keywords||[]).map(k=>'<meta property="article:tag" content="'+e(k)+'">').join(''):''))
 }
 const head=(title,active,local,name='locked',post)=>`<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${metadata(name,title,post)}<link rel="icon" href="assets/mark.svg"><link rel="stylesheet" href="vendor/katex.min.css"><link rel="stylesheet" href="assets/main.css"><script src="assets/theme.js"></script></head><body>
 <a class="skip" href="#content">본문으로 건너뛰기</a><header><div class="wrap flex"><a class="logo" href="index.html">${img('mark.svg')}qxxiit</a>
@@ -45,20 +46,52 @@ const head=(title,active,local,name='locked',post)=>`<!doctype html><html lang="
 <div class="actions"><button aria-label="검색" id="find">${i('search',20)}<kbd>/</kbd></button><button aria-label="테마 변경" id="theme">${i('moon',20)}${i('sun',20)}</button>${local?link('editor.html',i('pen',15)+'글쓰기','write'):''}<button aria-label="메뉴" id="menu" aria-controls="primaryNav" aria-expanded="false">${i('menu')}</button></div></div></header><main class="wrap" id="content" tabindex="-1">`
 const foot=`</main><footer class="wrap flex"><span>© 2026 qxxiit</span><a href="locked.html">잠긴 글</a><a href="#">맨 위로 ↑</a></footer>
 <dialog id="finder" aria-label="블로그 검색"><div class="flex">${i('search')}<input type="search" aria-label="검색어" aria-controls="results" placeholder="제목, 과목, 키워드로 검색" autofocus><button aria-label="닫기">${i('close')}</button></div><p id="matches" role="status"></p><div id="results"></div><div class="findKeys"><span>↑ ↓ 이동</span><span>↵ 열기</span><span>esc 닫기</span></div></dialog><script src="catalog.js"></script><script src="app.js"></script></body></html>`
-const row=p=>link(p.url,`<div class="meta"><span>${e(p.tag)}</span> <em>·</em> ${e(p.subject)}</div><div class="rowtitle">${e(p.title)}${p.url.startsWith('https:')?i('out',14):''}</div><time>${e(p.date.replaceAll('-','.'))}</time>`,'row')
+const row=p=>link(p.url,`<div class="meta">${p.tag?'<span>'+e(p.tag)+'</span>':''}${p.tag&&p.subject?' <em>·</em> ':''}${e(p.subject)}</div><div class="rowtitle">${e(p.title)}${p.url.startsWith('https:')?i('out',14):''}</div><time>${e(p.date.replaceAll('-','.'))}</time>`,'row')
 const card=p=>link(p.url,`${img(p.img)}<div><small>${e(p.tag)}</small><h3>${e(p.title)} ${i('out',15)}</h3><p>${e(p.summary)}</p></div>`,'project')
 const section=(name,url)=>`<div class="section flex"><h2>${name}</h2>${url?more(url):''}</div>`
 const intro=(title,sub)=>`<div class="intro"><h1>${title}</h1><p>${sub}</p></div>`
-const hero=home=>`<div class="hero"><div class="bio"><div class="eyebrow"><b></b> ${e(home.motto)}</div><h1>qxxiit<span>.</span></h1>
-<div class="name">문정현 <span>POSTECH CSE ’25</span></div>
-<p>${e(home.bio)}</p>${socials.replace('</div>','<a class="cvGo" href="cv.html">CV ↗</a></div>')}</div>
-<div class="collage"><a class="score" href="${e(music[0].url)}" target="_blank" rel="noopener noreferrer" aria-label="last will 피아노 커버 듣기">${img('will.avif','last will 악보')}</a>
-<a class="print" data-index="${home.cover}" href="${art[home.cover].url}" target="_blank" rel="noopener">${img(art[home.cover].img,art[home.cover].title)}<span>@qxxiit1</span></a>
+// Keep full thumbnails out of HTML, catalog and JS. The editor retains
+// its original data URLs and publishes only the current gallery assets.
+const studioFile=/^studio-[a-f0-9]{64}\.(?:webp|jpg|png)$/
+function buildGallery(config){
+ const files=new Map()
+ function materialize(item){
+  if(!item.img.startsWith('data:'))return item
+  if(!files.has(item.img)){
+   const [prefix,data]=item.img.split(',')
+   const bytes=Buffer.from(data,'base64')
+   const ext=prefix.split(/[\/;]/)[1].replace('jpeg','jpg')
+   const name='studio-'+createHash('sha256').update(bytes).digest('hex')+'.'+ext
+   fs.mkdirSync('dist/media',{recursive:true})
+   fs.writeFileSync('dist/media/'+name,bytes)
+   files.set(item.img,name)
+  }
+  return {...item,img:files.get(item.img)}
+ }
+ return {...config,art:config.art.map(materialize),music:config.music.map(materialize)}
+}
+const studioSrc=file=>(studioFile.test(file)?'media/':'assets/')+file
+const countLabel=n=>String(n).padStart(2,'0')
+function hero(home,studio){
+ const items=studio.art.filter(a=>a.img)
+ const active=studio.art[home.cover]
+ const index=Math.max(0,items.indexOf(active))
+ const art=items[index],music=studio.music.find(m=>m.img)
+ const score=music?`<a class="score" href="${e(music.url)}" target="_blank" rel="noopener noreferrer" aria-label="${e(music.title)} 피아노 커버 듣기"><img src="${e(studioSrc(music.img))}" alt="${e(music.title)}"></a>`:''
+ const card=art?`<a class="print" data-index="${index}" href="${e(art.url)}" target="_blank" rel="noopener noreferrer" title="${e(art.title)}"><img src="${e(studioSrc(art.img))}" alt="${e(art.title)}"><span aria-hidden="true">${e(art.title)}</span></a>`:''
+ const slides=items.map(a=>({src:studioSrc(a.img),title:a.title,url:a.url}))
+ const change=items.length<2?'':`<div class="changer" data-slides="${e(JSON.stringify(slides))}" role="group" aria-label="작품 넘기기"><button aria-label="이전 그림">←</button><output>${countLabel(index+1)} / ${countLabel(items.length)}</output><button aria-label="다음 그림">→</button><span class="studioSR" aria-live="polite"></span></div>`
+ const collage=!art&&!music?'':`<div class="collage${art&&music?'':' solo'}">${score}${card}
 <svg class="doodles" viewBox="0 0 460 334" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 <path d="M91 78l-3-29 27-10 5 27m-31-11 26-10"/><g fill="currentColor"><ellipse cx="85" cy="79" rx="7" ry="4" transform="rotate(-23 85 79)"/><ellipse cx="114" cy="67" rx="7" ry="4" transform="rotate(-23 114 67)"/></g>
 <path stroke="var(--red)" d="M382 51q0 18 15 20-17 3-19 20-2-17-15-20 16-2 19-20m23 37v14m-7-7h14M53 256q17-13 53-8t14-10q-10-4-3 3t31 1m-9-6 10 6-9 9"/>
 <path d="M152 30l7 11m-18-1 10 6m15-21v11M365 249q13-2 18-11m-11 21 17-4"/></svg>
-<div class="changer"><button aria-label="이전 그림">←</button><output>0${home.cover+1} / 04</output><button aria-label="다음 그림">→</button></div></div></div>`
+${change}</div>`
+ return `<div class="hero${collage?'':' noGallery'}"><div class="bio"><div class="eyebrow"><b></b> ${e(home.motto)}</div><h1>qxxiit<span>.</span></h1>
+<div class="name">문정현 <span>POSTECH CSE ’25</span></div>
+<p>${e(home.bio)}</p>${socials.replace('</div>','<a class="cvGo" href="cv.html">CV ↗</a></div>')}</div>
+${collage}</div>`
+}
 const scoreKinds={band:'밴드',piano:'피아노',keyboard:'키보드'}
 // Shared links from search use the MuseScore ID so reordering the list
 // does not change a score's fragment. Never put a share token in a fragment.
@@ -69,27 +102,25 @@ function scoreId(item,index,list){
  return 'score-'+id+(collision?'-'+(index+1):'')
 }
 const studioImage=({img:file,title})=>file
- ?'<img loading="lazy" decoding="async" src="'+(file.startsWith('data:')?file:'assets/'+e(file))+'" alt="'+e(title)+'">'
+ ?'<img loading="lazy" decoding="async" src="'+e(studioSrc(file))+'" alt="'+e(title)+'">'
  :''
 function studioCatalog(studio){
  // Keep image bytes and score share suffixes out of the site-wide search index.
  return [
-  ...studio.art.map(({title,url})=>({title,url,tag:'Illustration',subject:'Studio 그림'})),
-  ...studio.music.map(({title,artist,url})=>({title,artist,url,tag:'Piano cover',subject:'Studio 피아노 커버'})),
+  ...studio.art.map(({title,url})=>({title,url,tag:studio.artHeading||'Illustration',subject:'Studio 그림 Illustration'})),
+  ...studio.music.map(({title,artist,url})=>({title,artist,url,tag:'Piano cover',subject:'Studio 피아노 커버 '+(studio.musicHeading||'')})),
   ...studio.scores.map((item,index)=>({title:item.title,artist:item.artist,url:'studio.html#'+scoreId(item,index,studio.scores),
-   tag:'악보 · '+scoreKinds[item.kind],subject:'Studio MuseScore '+item.kind+(item.wip?' WIP 작업 중':'')}))
+   tag:'악보 · '+scoreKinds[item.kind],subject:'Studio MuseScore '+(studio.scoreHeading||'')+' '+item.kind+(item.wip?' WIP 작업 중':'')}))
  ]
 }
 function studioStrip(studio){
- // Keep large inline covers out of the home page. Its Studio link opens
- // the full gallery, including any newly uploaded images.
- const local=item=>item.img&&!item.img.startsWith('data:')
+ const local=item=>item.img
  const covers=studio.music.filter(local),images=studio.art.filter(local)
  const items=[...images.slice(0,covers.length?2:3),...covers].slice(0,3)
  return items.length?'<div class="strip">'+items.map(a=>link(a.url,studioImage(a))).join('')+'</div>':''
 }
 function studioTitle(title,id,source,label){
- return '<div class="section flex"><h2 id="'+id+'">'+title+'</h2>'+(source?link(source,label+' '+i('out',14),'studioSource'):'')+'</div>'
+ return '<div class="section flex"><h2 id="'+id+'">'+e(title)+'</h2>'+(source?link(source,label+' '+i('out',14),'studioSource'):'')+'</div>'
 }
 function scoresSection(studio,post){
  const {scores}=studio
@@ -108,7 +139,7 @@ function scoresSection(studio,post){
   return '<li id="'+scoreId(p,index,scores)+'" data-kind="'+p.kind+'" data-wip="'+p.wip+'">'+link(p.url,main,'scoreOpen')+play+'</li>'
  }).join('')
  const original=post?link(post.url,'악보 링크 원문 '+i('arrow',15),'studioOriginal'):''
- return '<section id="scores" aria-labelledby="scoreHeading">'+studioTitle('Sheet music','scoreHeading',studio.musescore,'MuseScore')+
+ return '<section id="scores" aria-labelledby="scoreHeading">'+studioTitle(studio.scoreHeading||'Sheet music','scoreHeading',studio.musescore,'MuseScore')+
   '<div id="scoreFilters" hidden><label class="scoreSearch">'+i('search',17)+'<input id="scoreQuery" type="search" placeholder="곡명, 아티스트 검색" aria-label="악보 검색" aria-controls="scoreList"><output id="scoreCount" aria-live="polite"></output></label>'+
   '<div class="scoreTypes" role="group" aria-label="악보 분류">'+chips+'</div></div>'+
   '<ol id="scoreList">'+rows+'</ol><div id="scoreEmpty" hidden>일치하는 악보가 없어요. <button type="button">전체 보기</button></div>'+original+'</section>'
@@ -122,13 +153,13 @@ function coversSection(studio){
   const sheet=score?link(score.url,'악보 '+i('out',13),'sheetLink'):''
   return '<div class="studioCover">'+link(p.url,frame+title,'coverLink')+'<div class="flex"><p>'+e(p.artist)+'</p>'+sheet+'</div></div>'
  }).join('')
- return '<section id="piano" aria-labelledby="pianoHeading">'+studioTitle('Piano covers','pianoHeading','https://www.youtube.com/@qxxiit','YouTube')+
+ return '<section id="piano" aria-labelledby="pianoHeading">'+studioTitle(studio.musicHeading||'Piano covers','pianoHeading','https://www.youtube.com/@qxxiit','YouTube')+
   '<div class="studioCovers">'+rows+'</div></section>'
 }
 function artSection(studio){
  if(!studio.art.length)return ''
  const cards=studio.art.map(p=>link(p.url,studioImage(p)+'<span>'+e(p.title)+' '+i('out',14)+'</span>','artwork')).join('')
- return '<section id="illustration" aria-labelledby="artHeading">'+studioTitle('Illustration','artHeading','https://www.instagram.com/qxxiit1/','Instagram')+
+ return '<section id="illustration" aria-labelledby="artHeading">'+studioTitle(studio.artHeading||'Illustration','artHeading','https://www.instagram.com/qxxiit1/','Instagram')+
   '<div class="studioArt">'+cards+'</div></section>'
 }
 function studioPage(studio,posts){
@@ -155,7 +186,7 @@ export function build(local=false){
  fs.rmSync('dist/assets/main.js');fs.rmSync('dist/assets/visuals.mjs')
  fs.cpSync('vendor','dist/vendor',{recursive:true})
  fs.copyFileSync('render.mjs','dist/render.mjs')
- if(fs.existsSync('../media'))fs.cpSync('../media','dist/media',{recursive:true})
+ if(fs.existsSync('../media'))fs.cpSync('../media','dist/media',{recursive:true,filter:path=>!studioFile.test(path.split('/').pop())})
  if(fs.existsSync('../sealed')){
   fs.mkdirSync('dist/sealed')
   for(const entry of fs.readdirSync('../sealed',{withFileTypes:true})){
@@ -173,12 +204,12 @@ export function build(local=false){
  const posts=published().sort((a,b)=>(b.created||b.date).localeCompare(a.created||a.date))
  const entries=posts
  const home=loadHome()
- const studio=home.studio||normalizeStudio()
+ const studio=buildGallery(home.studio||normalizeStudio())
  const pin=entries.find(p=>p.slug===home.pin)
  const labs=posts.filter(p=>p.subject==='Playground')
  const write=(f,s)=>fs.writeFileSync('dist/'+f,s)
  const js=file=>fs.readFileSync('assets/'+file+'.js','utf8').replace(/^import .*$/gm,'').replace('export function','function')
- write('app.js','(()=>{const art='+JSON.stringify(art)+';'+js('labs')+'\n'+js('reading-time')+'\n'+js('main')+'\n'+js('reader')+'\n'+js('lightbox')+'})();')
+ write('app.js','(()=>{'+js('labs')+'\n'+js('reading-time')+'\n'+js('main')+'\n'+js('reader')+'\n'+js('lightbox')+'})();')
  const urls=[]
  function page(name,title,body,active=title,post){
   urls.push(base+(name==='index'?'':name+'.html'))
@@ -189,16 +220,16 @@ export function build(local=false){
  write('search.js','window.qxText='+JSON.stringify(Object.fromEntries(entries.map(p=>[p.slug,p.format==='rich'?richText(p.body):p.format==='text'?plainSearchText(p.body):searchText(p.body)])))+';')
  write('feed.xml',rss(entries))
  page('cv','CV',cvPage(home),'About')
- page('index','Home',hero(home)+`<div class="columns"><section>${section('Recent posts','notes.html')}${pin?'<div class="pinned"><small>고정 글</small>'+row(pin)+'</div>':''}${entries.filter(p=>p!==pin).slice(0,home.limit).map(row).join('')}</section><section>${section('Selected work','research.html')}${research.map(card).join('')}${section('Studio','studio.html')}${studioStrip(studio)}</section></div>`+(home.activity?activityBlock(entries):''))
+ page('index','Home',hero(home,studio)+`<div class="columns"><section>${section('Recent posts','notes.html')}${pin?'<div class="pinned"><small>고정 글</small>'+row(pin)+'</div>':''}${entries.filter(p=>p!==pin).slice(0,home.limit).map(row).join('')}</section><section>${section('Selected work','research.html')}${research.map(card).join('')}${section('Studio','studio.html')}${studioStrip(studio)}</section></div>`+(home.activity?activityBlock(entries):''))
  write('locked.html',head('Locked','Locked',local).replace('<head>',`<head><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'">`)+fs.readFileSync('locked-fragment.html','utf8').replace(/<a id="manage".*?<\/a>/,local?'$&':'<span id="manage" hidden></span>')+foot)
- page('notes','Notes',intro('Notes','강의 노트, 실험, 일상의 기록.')+`<div class="flex filters"><input type="search" placeholder="제목, 본문, 과목 검색" aria-label="노트 검색"><select aria-label="과목"><option value="">모든 과목</option>${[...new Set(entries.map(p=>p.tag))].sort().map(x=>'<option>'+e(x)+'</option>').join('')}</select><select id="order" aria-label="정렬"><option value="recent">최신순</option><option value="old">오래된순</option><option value="short">짧은 글부터</option></select><button id="favorites" aria-pressed="false" title="이 브라우저에 저장한 공개 글">책갈피</button><output aria-live="polite"></output></div><div class="topics" aria-label="주제별 보기"></div><section id="entries">${entries.map(row).join('')}</section>`)
+ page('notes','Notes',intro('Notes','강의 노트, 실험, 일상의 기록.')+`<div class="flex filters"><input type="search" placeholder="제목, 본문, 과목 검색" aria-label="노트 검색"><select aria-label="과목"><option value="">모든 과목</option>${[...new Set(entries.map(p=>p.tag).filter(tag=>tag?.trim()))].sort().map(x=>'<option>'+e(x)+'</option>').join('')}</select><select id="order" aria-label="정렬"><option value="recent">최신순</option><option value="old">오래된순</option><option value="short">짧은 글부터</option></select><button id="favorites" aria-pressed="false" title="이 브라우저에 저장한 공개 글">책갈피</button><output aria-live="polite"></output></div><div class="topics" aria-label="주제별 보기"></div><section id="entries">${entries.map(row).join('')}</section>`)
  page('research','Research',intro('Research','생성 모델과 음악을 주제로 한 실험과 프로젝트.')+'<div class="projects">'+research.map(card).join('')+'</div>'+posts.filter(p=>p.subject==='Research').map(row).join(''))
  page('playground','Playground',intro('Playground','숫자를 바꿔 가며 수식이 어떻게 작동하는지 확인해 보세요.')+labs.map(p=>link(p.url,'<small>'+e(p.tag)+'</small><h2>'+e(p.title)+' →</h2><p>'+e(p.summary)+'</p>','experiment')).join(''))
  page('studio','Studio',studioPage(studio,posts))
  page('about','About',intro('About','문정현  ·  POSTECH CSE ’25  ·  Pohang, Korea')+`<article class="prose"><div class="cvLink"><a href="cv.html">CV · 학력과 프로젝트 ↗</a></div><h2>${e(home.motto)}</h2><p>컴퓨터과학을 공부하며 수식으로 배운 내용을 직접 구현해 봅니다. 최근에는 생성 모델이 학습 데이터를 어떻게 기억하고, 음악을 어떻게 리듬 게임 채보로 바꿀 수 있는지 탐구하고 있습니다.</p><p>공부 밖에서는 좋아하는 곡을 피아노로 연주하고 인물을 그립니다. ${link('studio.html','Studio')}에서 그림과 연주를 모아 볼 수 있습니다.</p>${socials}<h2>Archive</h2>${posts.filter(p=>p.tag==='Life').map(row).join('')}</article>`)
  for(const p of posts){
  const {html,toc}=render(p.body,false,p.format)
- page(p.slug,p.title,`<div class="reading"><article>${more('notes.html','Notes')}<h1>${e(p.title)}</h1><div class="meta">${e(p.tag)} · ${e(p.date)} ${local?link('editor.html?slug='+p.slug,'수정'):''}</div><div class="prose">${html}</div></article><aside><small>CONTENTS</small>${toc.filter(x=>p.format==='rich'||x.depth<=3).map(x=>link('#'+x.id,e(x.text))).join('')}</aside></div>`,nav.includes(p.subject)?p.subject:'Notes',p)
+ page(p.slug,p.title,`<div class="reading"><article${p.showHits===false?' data-hits="off"':''}>${more('notes.html','Notes')}<h1>${e(p.title)}</h1><div class="meta">${p.tag?e(p.tag)+' · ':''}${e(p.date)} ${local?link('editor.html?slug='+p.slug,'수정'):''}</div><div class="prose">${html}</div></article><aside${p.showToc===false?' hidden':''}><small>CONTENTS</small>${toc.filter(x=>p.format==='rich'||x.depth<=3).map(x=>link('#'+x.id,e(x.text))).join('')}</aside></div>`,nav.includes(p.subject)?p.subject:'Notes',p)
  }
  write('sitemap.xml','<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+urls.map(url=>'<url><loc>'+e(url)+'</loc></url>').join('\n')+'\n</urlset>\n')
  write('robots.txt','User-agent: *\nAllow: /\nSitemap: '+base+'sitemap.xml\n')

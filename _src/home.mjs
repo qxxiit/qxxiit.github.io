@@ -1,10 +1,12 @@
 import fs from 'node:fs'
 import {render,esc as e} from './render.mjs'
-import {art,normalizeStudio} from './archive.mjs'
+import {normalizeStudio} from './archive.mjs'
 export function normalizeHome(value){
  const {motto,bio,cover,limit,pin,activity,cv}=value
- if(![motto,bio,pin,cv].every(x=>typeof x==='string')||!motto.trim()||!bio.trim()||!cv.trim()||motto.length>80||bio.length>200||cv.length>20000||!/^(?:[a-z0-9][a-z0-9-]{0,79})?$/.test(pin)||!Number.isInteger(cover)||!art[cover]||!Number.isInteger(limit)||limit<3||limit>12||typeof activity!=='boolean')throw Error('Invalid homepage settings')
- return {motto,bio,cover,limit,pin,activity,cv,studio:normalizeStudio(value.studio)}
+ if(![motto,bio,pin,cv].every(x=>typeof x==='string')||!motto.trim()||!bio.trim()||!cv.trim()||motto.length>80||bio.length>200||cv.length>20000||!/^(?:[a-z0-9][a-z0-9-]{0,79})?$/.test(pin)||!Number.isInteger(cover)||cover<0||cover>99||!Number.isInteger(limit)||limit<3||limit>12||typeof activity!=='boolean')throw Error('Invalid homepage settings')
+ const studio=normalizeStudio(value.studio)
+ const selected=studio.art[cover]?.img?cover:Math.max(0,studio.art.findIndex(a=>a.img))
+ return {motto,bio,cover:selected,limit,pin,activity,cv,studio}
 }
 export const loadHome=()=>normalizeHome(JSON.parse(fs.readFileSync(fs.existsSync('home.json')?'home.json':new URL('home.json',import.meta.url),'utf8')))
 export function cvPage(config){

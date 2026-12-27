@@ -6,9 +6,8 @@ import {pathToFileURL} from 'node:url'
 import {published,slugOk} from '../build.mjs'
 import {storeFor} from '../access-store.mjs'
 import {normalizeHome} from '../home.mjs'
-import {titleIdea,migratedSource} from './writing.mjs'
+import {titleIdea,migratedSource,normalizePostOptions} from './writing.mjs'
 import {validateRich} from '../assets/rich.mjs'
-import {art} from '../archive.mjs'
 import {loginInfo,login,oid,publish,publishHome,publishLocked,stop} from './publisher.mjs'
 
 const base='.private/studio/'
@@ -42,7 +41,11 @@ function lockedTarget(p){
 }
 function status(p){
  const {visibility,liveVisibility,secret,slug,slugFixed,rev,link,group,requiresExposureConsent}=p
- return {visibility,liveVisibility,secret,slug,slugFixed,rev,link,group,requiresExposureConsent}
+ return {visibility,liveVisibility,secret,slug,slugFixed,rev,link,group,requiresExposureConsent,...normalizePostOptions(p)}
+}
+function description(p){
+ const {tag='',subject='',summary='',date=''}=p
+ return {tag,subject,summary,date}
 }
 // Each native request runs in its own Node process. Keep the version check,
 // remote write and local acknowledgement inside a single document lock.
@@ -133,9 +136,10 @@ export function desk(send=()=>{},fixture){
   let p
   if(fromDisk)p=read(path)
   else if(basePosts.has(key)){
-   const {slug,title,subject,date,tag,summary,body,created,originalId,format}=basePosts.get(key)
+   const source=basePosts.get(key)
+   const {slug,title,subject,date,tag,summary,body,created,originalId,format}=source
    p={key,slug,title,subject,date,tag,summary,body,created,originalId,format:knownFormat(format),secret:false,fixed:true,live:true,
-    version:oid(fs.readFileSync('posts/'+slug+'.md'))}
+    ...normalizePostOptions(source),version:oid(fs.readFileSync('posts/'+slug+'.md'))}
   }else if(hidden.has(key)){
    const row=hidden.get(key)
    p={key,title:row.title,date:row.date,secret:true,group:row.group,slug:'',fixed:true,live:false}
@@ -164,14 +168,14 @@ export function desk(send=()=>{},fixture){
    }
    if(!p.slug&&!p.slugFixed)p.slug='post-'+randomBytes(5).toString('hex')
   }
-  return {...p,link:p.live?url(p):null,prepared:!!hidden.get(key)?.ready}
+  return {...p,...normalizePostOptions(p),link:p.live?url(p):null,prepared:!!hidden.get(key)?.ready}
  }
  function list(){
   const keys=new Set([...basePosts.keys(),...hidden.keys(),...fs.readdirSync(docs).filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5)).filter(idOK)])
   const rows=[...keys].map(k=>{
-   const p=data(k),{key,title,date,live,draft,updated,body,format,prepared}=p
+   const p=data(k),{key,title,live,draft,updated,body,format,prepared}=p
    const suggestedTitle=title?.trim()?'':titleIdea(body,format||'markdown')
-   return {...status(p),key,title,date,live,draft,updated,rev:p.rev||0,suggestedTitle,prepared}
+   return {...status(p),...description(p),key,title,live,draft,updated,rev:p.rev||0,suggestedTitle,prepared}
   })
   // When a checkout catches up to a post first published by this Mac,
   // prefer the existing local manuscript to a second a-<slug> entry.
@@ -198,6 +202,9 @@ export function desk(send=()=>{},fixture){
    if(typeof input[f]!=='string')stop('글 입력값을 확인하세요.')
    p[f]=input[f]
   }
+  // Partial writes from older editors must not reset newer display options.
+  try{Object.assign(p,normalizePostOptions({...before,...input}))}
+  catch(error){stop(error.message)}
   if(Buffer.byteLength(p.body)>24000000)stop('본문이 24MB를 넘었습니다. 이미지를 줄여 주세요.')
   if(p.format==='rich'){
    try{validateRich(p.body)}catch{stop('원고 서식을 확인하세요. 기존 초안은 그대로 유지됩니다.')}
@@ -252,7 +259,10 @@ export function desk(send=()=>{},fixture){
  }
  async function handle({action,key,input,kind,pass,confirm,rev,format,confirmExposure,confirmRelock}){
   if(action==='list')return {items:list(),backupAvailable:fs.existsSync('../../private-backups/visibility.json'),...loginInfo(),connected:profileInfo().kind||null}
-  if(action==='home')return {...homeState(),covers:art.map(a=>a.title),pins:list().filter(p=>!p.secret&&p.liveVisibility==='public').map(({title,slug})=>({title,slug}))}
+  if(action==='home'){
+   const state=homeState()
+   return {...state,covers:state.config.studio.art.map(a=>a.title),pins:list().filter(p=>!p.secret&&p.liveVisibility==='public').map(({title,slug})=>({title,slug}))}
+  }
   if(action==='saveHome'||action==='publishHome'){
    const state=homeState()
    if(rev!==state.rev)stop('다른 창에서 설정을 바꿨어요. 다시 열어 주세요.')
@@ -281,7 +291,7 @@ export function desk(send=()=>{},fixture){
    const current=data(key)
    const items=versions(key).filter(n=>n<(current.rev||0)).map(rev=>{
     const doc=data(key,false,rev)
-    return {rev,updated:doc.updated,title:doc.title||titleIdea(doc.body,doc.format||'markdown')}
+    return {rev,updated:doc.updated,title:doc.title||titleIdea(doc.body,doc.format||'markdown'),...description(doc),...normalizePostOptions(doc)}
    })
    return {items}
   }

@@ -314,3 +314,25 @@ dialog label{font-size:13px;font-weight:580}
 }
 
 #studioInspector.studioDropping{box-shadow:inset 0 0 0 2px var(--red);background:var(--accent-soft,#f6e8e2)}
+
+/* The artwork title, section heading and home cover are separate choices. */
+.coverPicker,.layoutPair>label,#studioInspector .studioSample>div{min-width:0}
+.coverPicker>div{display:flex;align-items:baseline;justify-content:space-between;gap:5px}
+#editArtwork,#studioHeadingReset{font:550 12px/1.45 var(--sans);padding:0 3px;color:var(--red);border:0}
+#studioHeadingReset:disabled{color:var(--muted)}
+#editPortrait{padding:0;text-align:center;border:0;min-width:0}
+#editPortrait img{display:block;max-width:100%;margin:0 auto}
+#editPortrait span{display:block;margin-top:11px;font:550 12px/1.5 var(--sans);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#editPortrait:hover{background:transparent}
+#editPortrait:hover span{color:var(--red);text-decoration:underline}
+.mockHero:has(#editPortrait[hidden]){grid-template-columns:1fr}
+#studioInspector #studioRename{display:inline;padding:0;border:none;background:none;font:inherit;letter-spacing:inherit;text-align:left;overflow-wrap:anywhere}
+#studioRename svg{color:var(--muted);margin-left:7px;vertical-align:baseline}
+#studioRename:hover svg,#studioRename:focus-visible svg{color:var(--red)}
+.studioHeadingField{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline}
+#layoutStudio .studioHeadingField input{grid-column:1/-1;margin-bottom:0}
+#studioMedia{flex-wrap:wrap}
+#studioInspector #studioFeature[aria-pressed=true]{color:var(--red);border-color:transparent;background:var(--accent-soft,#f6e8e2);opacity:1}
+@media(prefers-color-scheme:dark){
+ :is(.brand,#welcome,#startup) img[src="mark.svg"]{filter:brightness(1.6) saturate(.86)}
+}

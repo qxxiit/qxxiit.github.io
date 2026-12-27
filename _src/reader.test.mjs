@@ -8,7 +8,7 @@ import {render} from './render.mjs'
 test('Locked reader opens only opted-in private articles and forgets content on exit',async()=>{
  const elements={},events={},fetched=[]
  function node(){
-  return {value:'',hidden:false,children:[],textContent:'',add(item){this.children.push(item);this.value||=item.value},
+  return {dataset:{},value:'',hidden:false,children:[],textContent:'',add(item){this.children.push(item);this.value||=item.value},
    append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items;this.innerHTML='';this.textContent=''},
    scrollIntoView(){},focus(){},querySelectorAll(){return []}}
  }
@@ -16,7 +16,7 @@ test('Locked reader opens only opted-in private articles and forgets content on 
  const ids=['p01','s01','s02','s03']
  const owner=crypto.randomUUID(),other=crypto.randomUUID()
  const packages=new Map()
- for(const id of ids)packages.set(id,await encrypt(id,[{title:'Fixture '+id,body:'Body '+id,date:'2026-10-01'}],id==='s03'?other:owner))
+ for(const id of ids)packages.set(id,await encrypt(id,[{title:'Fixture '+id,body:'Body '+id,date:'2026-10-01',keywords:['FixtureTag'],series:'FixtureSeries',part:2,showToc:false}],id==='s03'?other:owner))
  const ctx=vm.createContext({
   document:{querySelector:s=>elements[s.slice(1)],createElement:node},
   window:{addEventListener(name,cb){events[name]=cb}},location:{hash:'#s01',hostname:'qxxiit.github.io',pathname:'/locked.html'},
@@ -35,7 +35,11 @@ test('Locked reader opens only opted-in private articles and forgets content on 
  assert.equal(which.value,'s01')
  await open(other);assert.equal(personal.hidden,true);assert.equal(lockList.children.length,0)
  await open(owner);assert.match(lockedBody.innerHTML,/Body s01/)
+ assert.equal(lockedBody.dataset.toc,'off')
+ assert.match(elements.lockedMeta.textContent,/FixtureSeries · 2편/)
+ assert.match(elements.lockedMeta.textContent,/#FixtureTag/)
  relock.onclick();assert.equal(lockedBody.innerHTML,'')
+ assert.equal(lockedBody.dataset.toc,undefined);assert.equal(elements.lockedMeta.textContent,'')
  assert.equal(together.hidden,false);sameKey.checked=true
  await open(owner)
  assert.deepEqual(fetched,['s01','s01','s01','s02','s03'])
@@ -68,4 +72,26 @@ test('Public and locked outlines keep fragment IDs and skip empty headings',()=>
  assert.equal(blank.replacement['aria-hidden'],'true')
  assert.deepEqual(Array.from(out,h=>h.id),['s4','s5','s6'])
  assert.deepEqual(Array.from(out,outlineLabel),['RMSProp','그림 A','x'])
+})
+
+test('Public search, series ordering and the view counter respect per-post options',()=>{
+ const main=readFileSync('assets/main.js','utf8'),reader=readFileSync('assets/reader.js','utf8')
+ const code=main.slice(main.indexOf('const lower='),main.indexOf('function previewText('))+
+  reader.slice(reader.indexOf('function isTag('),reader.indexOf('function tint('))+
+  reader.slice(reader.indexOf('function hitBadge('),reader.indexOf('// Keep old fragment URLs'))
+ const calls=[]
+ const {matchPost,isTag,seriesKey,seriesOptions,compareParts,hitBadge}=vm.runInNewContext(code+';({matchPost,isTag,seriesKey,seriesOptions,compareParts,hitBadge})',{
+  window:{},location:{origin:'https://qxxiit.github.io',pathname:'/post.html'},q:sel=>sel.includes('data-hits')?null:{append:()=>{}},
+  go:href=>{calls.push(href);return {}},make:()=>({})
+ })
+ const p={url:'post.html',slug:'post',date:'2026-11-03',series:'신호 처리',part:3,keywords:['DSP','푸리에']}
+ assert.ok(matchPost(p,['#dsp','처리','3편']))
+ assert.ok(isTag(p,'dsp'));assert.ok(!isTag(p,'sp'))
+ const names=seriesOptions([{series:'ML 실험'},{series:'ml 실험'.normalize('NFD')},{},{series:' '},p])
+ assert.deepEqual([...names.values()],['ML 실험','신호 처리'])
+ assert.equal(names.get(seriesKey(' Ml   실험 ')),'ML 실험')
+ const series=[{...p,part:null},p,{...p,part:1}]
+ assert.deepEqual(series.sort(compareParts).map(p=>p.part),[1,3,null])
+ hitBadge({...p,showHits:false});assert.equal(calls.length,0)
+ hitBadge(p);assert.equal(calls.length,1)
 })
