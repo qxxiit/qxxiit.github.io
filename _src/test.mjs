@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -54,8 +55,14 @@ test('Save, reopen, publish, edit privately and clean build in isolation',()=>{
  for(const name of fs.readdirSync('dist').filter(f=>f.endsWith('.html')||f.endsWith('.js'))){
  const text=fs.readFileSync('dist/'+name,'utf8')
  assert.doesNotMatch(text,/PRIVATE_BODY|PRIVATE_TITLE|editor\.html|katex-error/)
+ if(name==='about.html'){
+  for(const asset of ['assets/main.css','assets/mark.svg','app.js']){
+   const id=createHash('sha256').update(fs.readFileSync('dist/'+asset)).digest('hex').slice(0,12)
+   assert.ok(text.includes('"'+asset+'?v='+id+'"'))
+  }
+ }
  if(name.endsWith('.html'))for(const [,file]of text.matchAll(/(?:src|href)="([^"]+)"/g)){
- if(!/^(?:https?:|#|data:|mailto:)/.test(file))assert.ok(fs.existsSync('dist/'+file),name+' → '+file)
+ if(!/^(?:https?:|#|data:|mailto:)/.test(file))assert.ok(fs.existsSync('dist/'+file.replace(/\?v=[a-f0-9]{12}$/,'')),name+' → '+file)
  }
  }
  execFileSync(process.execPath,['--check','dist/app.js'])
