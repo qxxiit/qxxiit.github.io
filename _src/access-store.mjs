@@ -29,7 +29,7 @@ export function storeFor(root='../../private-backups',local='.private'){
   if(fs.existsSync(local))for(const name of fs.readdirSync(local)){
    if(!/^[a-z0-9-]+\.json$/.test(name))continue
    const file=join(local,name),draft=read(file)
-   if(!draft.title||!draft.body||fs.existsSync(join('posts',name.slice(0,-5)+'.md')))continue
+   if(!draft.title||!draft.body||fs.existsSync(join('posts',name.slice(0,-5)+'.md.enc')))continue
    const id=draftId(name.slice(0,-5))
    rows.set(id,{id,title:draft.title,date:draft.date,group:'새 초안',file,slug:name.slice(0,-5)})
   }

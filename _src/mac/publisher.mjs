@@ -6,6 +6,7 @@ import {execFileSync,spawn} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {normalizeHome} from '../home.mjs'
 import {build,slugOk} from '../build.mjs'
+import {readSourceKey,sealSource,openSource} from '../post-source.mjs'
 import {render,textImageLine} from '../render.mjs'
 import {encrypt,decrypt} from '../assets/decrypt.mjs'
 import {checkRichManuscript,normalizePostOptions,publishPostOptions} from './writing.mjs'
@@ -70,7 +71,8 @@ export async function login(kind,notice){
  }catch{stop('로그인이 완료되지 않았습니다. 인터넷 연결을 확인하고 다시 시도하세요.')}
  return verify()
 }
-function checkout(kind,fixture){
+const postsDir='_src/posts/'
+function checkout(kind,fixture,withPosts=false){
  const url=fixture??(kind==='ssh'?ssh:remote)
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'qxxiit-publish-'))
  const close=()=>fs.rmSync(tmp,{recursive:true,force:true})
@@ -90,15 +92,54 @@ function checkout(kind,fixture){
   const parent=git('rev-parse','FETCH_HEAD')
   git('update-ref','refs/heads/master',parent)
   git('read-tree',parent)
-  const entries=new Map(git('ls-tree','-r',parent).split('\n').map(x=>{
-   const [meta,key]=x.split('\t')
-   return [key,meta.split(' ')[2]]
-  }))
-  const read=key=>{if(!entries.has(key))stop('블로그 파일을 찾지 못했습니다.');return invoke(['cat-file','blob',entries.get(key)])}
+  // Receipts and drafts use the original Markdown blob ID. Expose that
+  // version in memory only, even if the ciphertext has been re-encrypted.
+  const entries=new Map(),sources=new Map()
+  let sourceKey
+  const keyForPosts=()=>{
+   try{return sourceKey??=readSourceKey()}
+   catch{stop('공개 원고 암호화 키를 찾거나 읽을 수 없어요. 이 Mac의 키 백업을 확인하세요.')}
+  }
+  for(const row of invoke(['ls-tree','-r','-z',parent]).toString().split('\0')){
+   if(!row)continue
+   const i=row.indexOf('\t'),key=row.slice(i+1)
+   const [mode,type,sha]=row.slice(0,i).split(' ')
+   if(key==='_src/posts')stop('GitHub의 공개 원고 폴더 경로를 확인하세요.')
+   if(!key.startsWith(postsDir)){entries.set(key,sha);continue}
+   const slug=key.slice(postsDir.length).match(/^([a-z0-9-]+)\.md\.enc$/)?.[1]
+   if(!slugOk(slug)||type!=='blob'||mode!=='100644')stop('GitHub의 공개 원고 폴더에 암호화된 원고 이외의 파일이 있어요. 발행을 중단했습니다.')
+   // Login and ordinary locked-only commits leave the source tree untouched.
+   if(!withPosts)continue
+   const plain=postsDir+slug+'.md',cipher=invoke(['cat-file','blob',sha]),secret=keyForPosts()
+   let bytes
+   try{bytes=openSource(slug,cipher,secret)}
+   catch{stop('공개 원고를 열 수 없어요. 원고 암호화 키와 GitHub 파일을 확인하세요.')}
+   sources.set(plain,bytes)
+   entries.set(plain,oid(bytes))
+  }
+  const read=key=>{
+   if(!entries.has(key))stop('블로그 파일을 찾지 못했습니다.')
+   return sources.get(key)??invoke(['cat-file','blob',entries.get(key)])
+  }
   function commit(files,subject){
-   for(const [key,bytes] of files){
+   for(const [name,content] of files){
+    let key=name,bytes=content
+    if(name.startsWith(postsDir)){
+     const slug=name.slice(postsDir.length).match(/^([a-z0-9-]+)\.md$/)?.[1]
+     if(!withPosts||!slugOk(slug))stop('공개 원고 경로를 확인하세요.')
+     key=name+'.enc'
+     if(content!==null){
+      // Never write a plaintext source object, even to the temporary Git database.
+      if(sources.get(name)?.equals(content))continue
+      const secret=keyForPosts()
+      try{
+       bytes=sealSource(slug,content,secret)
+       if(!openSource(slug,bytes,secret).equals(content))throw Error()
+      }catch{stop('공개 원고 암호화를 검증할 수 없어요. 발행을 중단했습니다.')}
+     }
+    }
     if(bytes===null){
-     if(entries.has(key))git('update-index','--force-remove','--',key)
+     if(entries.has(name))git('update-index','--force-remove','--',key)
      continue
     }
     const sha=invoke(['hash-object','-w','--stdin'],bytes).toString().trim()
@@ -199,6 +240,8 @@ function studioPhotos(repo,out,files){
   for(const [file] of text.matchAll(/studio-[a-f0-9]{64}\.(?:webp|png|jpg)/g))referenced.add('media/'+file)
  }
  for(const [name,bytes] of files)if(bytes&&!studioPhoto.test(name))scan(bytes.toString())
+ // git grep can no longer see references inside encrypted sources.
+ for(const name of repo.entries.keys())if(name.startsWith(postsDir))scan(repo.read(name).toString())
  try{
   const excludes=[...files.keys()].filter(name=>!studioPhoto.test(name)).map(name=>':(exclude)'+name)
   scan(repo.git('grep','-I','-h','-o','-E','studio-[a-f0-9]{64}[.](webp|png|jpg)','HEAD','--','.',...excludes))
@@ -225,15 +268,16 @@ function publicSource(repo,name,post){
 function publicFiles(repo,p,key,layout){
  const withdraw=!layout&&!p&&slugOk(key)
  const out=path.join(repo.tmp,'builder')
- fs.mkdirSync(path.join(out,'posts'),{recursive:true})
+ const sources=new Map()
+ fs.mkdirSync(out,{recursive:true})
  for(const f of ['assets','vendor','locked-fragment.html','render.mjs'])fs.cpSync(path.join(source,f),path.join(out,f),{recursive:true})
  const modules=fs.readdirSync(path.join(source,'assets')).filter(f=>f.endsWith('.mjs')).map(f=>'assets/'+f)
- for(const file of ['build.mjs','archive.mjs','render.mjs','home.mjs','assets/reading-time.js',...modules]){
+ for(const file of ['build.mjs','post-source.mjs','archive.mjs','render.mjs','home.mjs','assets/reading-time.js',...modules]){
   if(repo.entries.get('_src/'+file)!==oid(fs.readFileSync(path.join(source,file))))stop('블로그 생성기가 변경됐습니다. 최신 편집 앱을 사용해 주세요.')
  }
  for(const f of repo.entries.keys()){
   const m=f.match(/^_src\/posts\/([a-z0-9-]+)\.md$/)
-  if(m&&slugOk(m[1])&&!(withdraw&&m[1]===key))fs.writeFileSync(path.join(out,'posts',m[1]+'.md'),repo.read(f))
+  if(m&&slugOk(m[1])&&!(withdraw&&m[1]===key))sources.set(m[1],repo.read(f))
  }
  const files=new Map()
  let home=layout?Buffer.from(JSON.stringify(normalizeHome(layout),null,2)+'\n'):repo.read('_src/home.json')
@@ -261,19 +305,19 @@ function publicFiles(repo,p,key,layout){
    const html=repo.read(key+'.html').toString()
    const names=new Set(Array.from(html.matchAll(/<img\b[^>]*\bsrc="\.\/(media\/p\d+-\d+\.webp)"/g),m=>m[1]))
    if(names.size){
-    const others=[home,...fs.readdirSync(path.join(out,'posts')).map(f=>fs.readFileSync(path.join(out,'posts',f)))]
+    const others=[home,...sources.values()]
     for(const name of names)if(!others.some(data=>data.includes(name)))files.set(name,null)
    }
   }
  }else{
   const raw=publicSource(repo,'_src/posts/'+key+'.md',p)
-  fs.writeFileSync(path.join(out,'posts',key+'.md'),raw)
+  sources.set(key,raw)
   files.set('_src/posts/'+key+'.md',raw)
   targets=[key+'.html',...publicNames]
   if(key==='csed232-lecture-8')targets.push(oldLecture)
  }
  const cwd=process.cwd()
- try{process.chdir(out);build(false)}finally{process.chdir(cwd)}
+ try{process.chdir(out);build(false,sources)}finally{process.chdir(cwd)}
  for(const name of targets){
   const bytes=fs.readFileSync(path.join(out,'dist',name))
   if(oid(bytes)!==repo.entries.get(name))files.set(name,bytes)
@@ -282,7 +326,7 @@ function publicFiles(repo,p,key,layout){
  return files
 }
 export function publishHome(config,expected,kind,fixture,pending){
- const repo=checkout(kind,fixture)
+ const repo=checkout(kind,fixture,true)
  try{
   checkVersion(repo,'_src/home.json',expected,pending)
   const files=publicFiles(repo,null,null,config)
@@ -354,7 +398,7 @@ export async function publishLocked(rows,kind,notice=()=>{},fixture,batch=false)
  notice({message:'GitHub의 최신 잠긴 글 목록을 확인하는 중…'})
  if(batch&&rows.some(r=>!/^[ps]\d{2}$/.test(r.localKey??r.key)))stop('이전할 글 번호를 확인하세요.')
  if(new Set(rows.map(row=>row.key)).size!==rows.length)stop('잠긴 글 주소가 중복됩니다.')
- const repo=checkout(kind,fixture)
+ const repo=checkout(kind,fixture,rows.some(row=>row.from?.slug))
  try{
   if(repo.entries.get('assets/decrypt.mjs')!==oid(fs.readFileSync(path.join(source,'assets/decrypt.mjs'))))stop('잠긴 글 뷰어 버전이 변경되었습니다.')
   const ids=lockIndex(repo)
@@ -409,7 +453,7 @@ export async function publish({key,post,secret,expected,kind,pass,confirm,slug},
  if(!slugOk(slug))stop('주소에는 소문자, 숫자와 하이픈만 사용할 수 있습니다.')
  const name='_src/posts/'+slug+'.md'
  notice({message:'GitHub의 최신 글을 확인하는 중…'})
- const repo=checkout(kind,fixture)
+ const repo=checkout(kind,fixture,true)
  try{
   const recovered=checkVersion(repo,name,targetVersion,pending)
   const ids=from?lockIndex(repo):null

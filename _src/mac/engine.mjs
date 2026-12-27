@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process'
 import {randomBytes,randomUUID} from 'node:crypto'
 import {createInterface} from 'node:readline'
 import {pathToFileURL} from 'node:url'
+import {readSource} from '../post-source.mjs'
 import {published,slugOk} from '../build.mjs'
 import {storeFor} from '../access-store.mjs'
 import {normalizeHome} from '../home.mjs'
@@ -140,7 +141,7 @@ export function desk(send=()=>{},fixture){
    const source=basePosts.get(key)
    const {slug,title,subject,date,tag,summary,body,created,originalId,format}=source
    p={key,slug,title,subject,date,tag,summary,body,created,originalId,format:knownFormat(format),secret:false,fixed:true,live:true,
-    ...normalizePostOptions(source),version:oid(fs.readFileSync('posts/'+slug+'.md'))}
+    ...normalizePostOptions(source),version:oid(readSource(slug))}
   }else if(hidden.has(key)){
    const row=hidden.get(key)
    p={key,title:row.title,date:row.date,secret:true,group:row.group,slug:'',fixed:true,live:false}
@@ -193,7 +194,7 @@ export function desk(send=()=>{},fixture){
    // An older editor may not have saved the last published metadata.
    // Show only the fixed public address when the checkout is out of date.
    const base=basePosts.get('a-'+p.slug)
-   if(base&&oid(fs.readFileSync('posts/'+p.slug+'.md'))===p.version)return publicCard(base)
+   if(base&&oid(readSource(p.slug))===p.version)return publicCard(base)
    return publicCard({slug:p.slug,title:p.slug})
   }).sort((a,b)=>b.date.localeCompare(a.date))
  }

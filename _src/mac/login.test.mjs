@@ -22,7 +22,7 @@ test('Existing CLI and app sign-in use separate profiles and recheck access befo
    assert.fail('Unexpected CLI command')
   }
   assert.equal(file,'/usr/bin/git')
-  if(args.includes('ls-tree'))return Buffer.from('100644 blob '+'a'.repeat(40)+'\t_src/home.json\n')
+  if(args.includes('ls-tree'))return Buffer.from('100644 blob '+'a'.repeat(40)+'\t_src/home.json\0')
   if(args.includes('rev-parse'))return Buffer.from('b'.repeat(40))
   return Buffer.alloc(0)
  })

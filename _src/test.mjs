@@ -1,4 +1,5 @@
-import {createHash} from 'node:crypto'
+import {openSource,sealSource} from './post-source.mjs'
+import {createHash,randomBytes} from 'node:crypto'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -6,14 +7,14 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {execFileSync} from 'node:child_process'
 import {render} from './render.mjs'
-import {build,published,slugOk} from './build.mjs'
-const archive=published().filter(p=>p.originalId)
+import {build,slugOk} from './build.mjs'
+const archive=fs.readdirSync('posts').filter(f=>f.endsWith('.md.enc'))
 import {editor} from './standalone.mjs'
 import {save,list,content} from './storage.mjs'
 import {hydrate} from './assets/labs.js'
 import vm from 'node:vm'
 test('Public index and slugs',()=>{
- assert.equal(archive.length,28);assert.equal(new Set(archive.map(x=>x.url)).size,28)
+ assert.ok(archive.every(f=>slugOk(f.slice(0,-7))))
  for(const bad of ['index','editor','notes','../abc','-a','a/b'])assert.equal(slugOk(bad),false)
 })
 test('Markdown, math, tables, code, safe URLs and callouts',()=>{
@@ -24,10 +25,10 @@ test('Markdown, math, tables, code, safe URLs and callouts',()=>{
 })
 test('Editor bundles compile and render identically',()=>{
  for(const mode of [false,true]){
- const code=editor(mode).split('<script>').pop().split('</script>')[0]
+ const code=editor(mode,[]).split('<script>').pop().split('</script>')[0]
  new vm.Script(code)
  const prefix=code.split('const q=s=>document.querySelector(s),body=')[0]
- const s=published()[0].body
+ const s='## 확인\n\n$\\lambda_i \\in \\R$'
  returnCheck(prefix,s)
  }
  function returnCheck(prefix,s){
@@ -39,16 +40,35 @@ test('Editor bundles compile and render identically',()=>{
 test('Save, reopen, publish, edit privately and clean build in isolation',()=>{
  const cwd=process.cwd(),dir=fs.mkdtempSync(join(tmpdir(),'qxxiit-check-'))
  try{
- for(const f of ['assets','posts','vendor','render.mjs','locked-fragment.html'])fs.cpSync(f,join(dir,f),{recursive:true})
+ for(const f of ['assets','vendor','render.mjs','locked-fragment.html'])fs.cpSync(f,join(dir,f),{recursive:true})
  fs.mkdirSync(join(dir,'project'))
- for(const name of ['assets','posts','vendor','render.mjs','locked-fragment.html'])fs.renameSync(join(dir,name),join(dir,'project',name))
+ for(const name of ['assets','vendor','render.mjs','locked-fragment.html'])fs.renameSync(join(dir,name),join(dir,'project',name))
  for(const name of ['media','sealed'])if(fs.existsSync('../'+name))fs.cpSync('../'+name,join(dir,name),{recursive:true})
  process.chdir(join(dir,'project'))
+ fs.mkdirSync('posts')
+ fs.mkdirSync('.private/keys',{recursive:true,mode:0o700})
+ const key=randomBytes(32)
+ fs.writeFileSync('.private/keys/post-source.key',key,{mode:0o600})
  const p={slug:'example',title:'PRIVATE_TITLE',tag:'Tag',date:'2026-12-27',summary:'',subject:'Notes',body:'PRIVATE_BODY'}
  save(p);assert.equal(content(p.slug).body,p.body);assert.ok(list().some(x=>x.slug===p.slug&&x.draft))
  build();assert.ok(!fs.existsSync('dist/example.html'))
  save({...p,title:'Published',body:'Hello'},true)
  assert.ok(fs.readFileSync('dist/example.html','utf8').includes('Hello'))
+ const ciphertext=fs.readFileSync('posts/example.md.enc')
+ assert.ok(!ciphertext.includes('Published'))
+ assert.ok(!fs.existsSync('posts/example.md'))
+ const plain=openSource('example',ciphertext,key)
+ assert.ok(plain.includes('Hello'))
+ assert.notDeepEqual(sealSource('example',plain,key),ciphertext)
+ assert.throws(()=>openSource('other',ciphertext,key))
+ assert.throws(()=>openSource('example',ciphertext,randomBytes(32)))
+ const live=content('example')
+ assert.throws(()=>save({...p,published:true,date:'2027-02-29'},true),/발행일/)
+ assert.equal(content('example').title,p.title) // Invalid publication keeps the draft for correction.
+ assert.deepEqual(fs.readFileSync('posts/example.md.enc'),ciphertext)
+ save({...live,date:'2028-02-29'},true)
+ assert.equal(content('example').date,'2028-02-29')
+ assert.ok(fs.readFileSync('dist/example.html','utf8').includes('2028-02-29'))
  save({...p,published:true})
  assert.throws(()=>save(p,true))
  build()
@@ -93,7 +113,7 @@ test('Offline editor, save a Korean draft, reopen and check preview',async()=>{
  if(!nodes.has(s))nodes.set(s,{value:'',textContent:'',hidden:false,addEventListener(){},replaceChildren(){},focus(){},querySelectorAll:()=>[]})
  return nodes.get(s)
  }
- const code=editor(false).split('<script>').pop().split('</script>')[0]
+ const code=editor(false,[]).split('<script>').pop().split('</script>')[0]
  const store={}
  const ctx={document:{querySelector:get,querySelectorAll:()=>[]},window:{localStorage:store},location:{search:''},URLSearchParams,Option:function(){},clearTimeout,setTimeout}
  await vm.runInNewContext(code,ctx)

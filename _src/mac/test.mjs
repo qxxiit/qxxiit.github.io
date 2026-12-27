@@ -5,28 +5,44 @@ import {join} from 'node:path'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {createHash} from 'node:crypto'
+import {createHash,randomBytes} from 'node:crypto'
 import {desk} from './engine.mjs'
 import {publishHome} from './publisher.mjs'
 import {decrypt} from '../assets/decrypt.mjs'
+import {openSource,sealSource} from '../post-source.mjs'
 
 test('Full publishing cycle against isolated Git with no network or account',async t=>{
  const cwd=process.cwd(),base=fs.mkdtempSync(join(tmpdir(),'qx-fixture-'))
  const site=join(base,'repo'),remote=join(base,'remote.git'),src=join(site,'_src')
  const git=(...args)=>execFileSync('/usr/bin/git',['-c','core.hooksPath=/dev/null','-c','user.name=Editor','-c','user.email=test@example.invalid',...args],{cwd:site,env:{PATH:'/usr/bin:/bin',HOME:base,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'},stdio:['ignore','pipe','pipe']})
- const get=(key,ref='master')=>git('--git-dir',remote,'show',ref+':'+key)
+ const sourceKey=randomBytes(32),keyFile=join(src,'.private/keys/post-source.key')
+ const manuscript=/^_src\/posts\/([a-z0-9-]+)\.md$/
+ const blob=(key,ref='master')=>git('--git-dir',remote,'show',ref+':'+key)
+ const get=(key,ref='master')=>{
+  const match=manuscript.exec(key)
+  if(!match)return blob(key,ref)
+  assert.throws(()=>blob(key,ref),'Plaintext manuscript in Git')
+  const bytes=blob(key+'.enc',ref)
+  assert.ok(!bytes.includes(sourceKey))
+  return openSource(match[1],bytes,sourceKey)
+ }
+ const absent=key=>{
+  assert.throws(()=>blob(key))
+  if(manuscript.test(key))assert.throws(()=>blob(key+'.enc'))
+ }
  const head=()=>git('--git-dir',remote,'rev-parse','master').toString().trim()
  const secret='fixture-'+crypto.randomUUID()
  try{
   fs.mkdirSync(join(src,'posts'),{recursive:true})
-  for(const f of ['build.mjs','archive.mjs','render.mjs','home.mjs','posts/csed232-lecture-8.md'])fs.copyFileSync(f,join(src,f))
+  for(const f of ['build.mjs','archive.mjs','render.mjs','home.mjs','post-source.mjs'])fs.copyFileSync(f,join(src,f))
   // Start with a legacy homepage. The real author's page placements,
   // projects and thumbnails need not exist in this one-post checkout.
   fs.writeFileSync(join(src,'home.json'),JSON.stringify({motto:'Hello',bio:'Test blog',cv:'Test CV',pin:'',limit:6,cover:0,activity:true}))
-  const lecture=join(src,'posts/csed232-lecture-8.md')
-  const lines=fs.readFileSync(lecture,'utf8').split('\n')
-  lines[1]=JSON.stringify({...JSON.parse(lines[1]),keywords:['소프트웨어'],series:'설계',part:8,customField:'retain this'})
-  fs.writeFileSync(lecture,lines.join('\n'))
+  const lecture='csed232-lecture-8',lectureFile='_src/posts/'+lecture+'.md.enc'
+  const meta={title:'Sample lecture',date:'2026-05-09',created:'2026-05-09 16:22:00',tag:'CSE',subject:'CSED232',summary:'Test summary',
+   keywords:['소프트웨어'],series:'설계',part:8,customField:'retain this'}
+  const source=Buffer.from('---\n'+JSON.stringify(meta)+'\n---\n## Exercise\n\nSample lecture body.')
+  fs.writeFileSync(join(site,lectureFile),sealSource(lecture,source,sourceKey))
   fs.mkdirSync(join(src,'assets'))
   for(const f of fs.readdirSync('assets').filter(f=>f.endsWith('.mjs')||f==='reading-time.js'))fs.copyFileSync('assets/'+f,join(src,'assets',f))
   fs.mkdirSync(join(site,'assets'))
@@ -35,6 +51,8 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   fs.writeFileSync(join(site,'keep.txt'),'other')
   git('init','-b','master');git('add','.');git('commit','-m','Test site')
   git('clone','-q','--bare',site,remote)
+  fs.mkdirSync(join(src,'.private/keys'),{recursive:true,mode:0o700})
+  fs.writeFileSync(keyFile,sourceKey,{mode:0o600})
   const backup=join(base,'private-backups')
   fs.mkdirSync(join(backup,'converted'),{recursive:true})
   fs.mkdirSync(join(backup,'secret-images'))
@@ -67,6 +85,31 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   const rows=await send({action:'list'})
   assert.equal(rows.items.length,5)
   assert.equal(rows.items.find(p=>p.key==='p02').rev,0)
+  await t.test('A missing or wrong source key and damaged ciphertext stop publication before any push',async()=>{
+   const {config,version}=await send({action:'home'})
+   const apply=target=>publishHome({...config,motto:'Should never go live'},version,undefined,target)
+   const before=head(),bytes=blob(lectureFile)
+   assert.deepEqual(get('_src/posts/'+lecture+'.md'),source)
+   try{
+    fs.unlinkSync(keyFile)
+    assert.throws(()=>apply(remote),/원고 암호화 키/)
+    fs.writeFileSync(keyFile,randomBytes(32),{mode:0o600})
+    assert.throws(()=>apply(remote),/원고 암호화 키/)
+   }finally{fs.writeFileSync(keyFile,sourceKey,{mode:0o600})}
+   assert.equal(head(),before)
+   assert.deepEqual(blob(lectureFile),bytes)
+   // Only a separate, expendable remote receives the damaged fixture.
+   const broken=join(base,'broken.git'),path=join(site,lectureFile)
+   try{
+    fs.writeFileSync(path,bytes.subarray(0,bytes.length-16))
+    git('commit','-m','Damaged fixture','--',lectureFile)
+    git('clone','-q','--bare',site,broken)
+    const revision=()=>git('--git-dir',broken,'rev-parse','master').toString().trim()
+    const initial=revision()
+    assert.throws(()=>apply(broken),/원고 암호화 키/)
+    assert.equal(revision(),initial)
+   }finally{fs.writeFileSync(path,bytes)}
+  })
   const original=await send({action:'open',key:'p01'})
   const pass=crypto.randomUUID(),next=crypto.randomUUID()
   const publish=(key,pass,rev)=>send({action:'publish',key,pass,confirm:pass,rev})
@@ -159,7 +202,12 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   const edited={...a,title:'테스트 수식',body:'$2+2=4$',slug:'first-public-post'}
   const draft=await save(edited)
   await assert.rejects(save(edited),/다른 창/)
-  await publish(a.key,undefined,draft.rev)
+  const firstPublic=await publish(a.key,undefined,draft.rev)
+  const firstSource='_src/posts/'+edited.slug+'.md',firstBytes=blob(firstSource+'.enc')
+  assert.ok(!firstBytes.includes(edited.title)&&!firstBytes.includes(edited.body))
+  assert.ok(get(firstSource).includes(edited.body))
+  await publish(a.key,undefined,firstPublic.rev)
+  assert.deepEqual(blob(firstSource+'.enc'),firstBytes)
   assert.ok(get('first-public-post.html').includes('katex'))
   assert.ok(get('sitemap.xml').includes('first-public-post.html'))
   assert.ok(get('search.js').includes('2+2=4'))
@@ -174,6 +222,7 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   const saved=await send({action:'saveHome',input:prefs,rev:home.rev})
   await assert.rejects(send({action:'publishHome',input:prefs,rev:home.rev}),/다른 창/)
   await send({action:'publishHome',input:prefs,rev:saved.rev})
+  assert.deepEqual(blob(firstSource+'.enc'),firstBytes)
   assert.ok(get('index.html').includes('Hello from home'))
   assert.ok(get('cv.html').includes('Updated CV'))
   assert.ok(get('feed.xml').includes(edited.title))
@@ -187,6 +236,33 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   const republished=JSON.parse(get('_src/posts/csed232-lecture-8.md').toString().split('\n')[1])
   assert.equal(republished.customField,'retain this')
   assert.deepEqual(republished.keywords,existing.keywords)
+  await t.test('Edit publication day on an existing post without changing its body, address or KST time',async()=>{
+   const key=existing.key,version=head(),old=get(lecture+'.html')
+   const entry=await send({action:'open',key})
+   const invalid=await save({...entry,date:'2027-02-29'})
+   await assert.rejects(publish(key,undefined,invalid.rev),/날짜|발행일/)
+   assert.equal(head(),version)
+   const date='2032-02-29'
+   const ready=await save({...entry,date,subject:'Life',rev:invalid.rev})
+   assert.equal((await send({action:'open',key})).date,date)
+   assert.deepEqual(get(lecture+'.html'),old)
+   const result=await publish(key,undefined,ready.rev)
+   assert.equal(result.link,'https://qxxiit.github.io/'+lecture+'.html')
+   const md=get('_src/posts/'+lecture+'.md').toString()
+   const meta=JSON.parse(md.split('\n')[1])
+   assert.equal(meta.date,date)
+   assert.equal(meta.created,date+' 16:22:00')
+   assert.equal(md.slice(md.indexOf('\n---\n')+5),entry.body)
+   assert.ok(get(lecture+'.html').includes(date))
+   const cards=JSON.parse(get('catalog.js').toString().slice('window.catalog='.length,-1)).filter(p=>p.slug)
+   assert.equal(cards[0].slug,lecture)
+   assert.equal(cards[0].date,date)
+   assert.ok(get('about.html').includes('datetime="'+date+'"'))
+   assert.ok(get('feed.xml').includes(new Date(date+'T16:22:00+09:00').toUTCString()))
+   const restore=await save({...entry,rev:result.rev})
+   await publish(key,undefined,restore.rev)
+   assert.ok(get(lecture+'.html').includes(entry.date))
+  })
   assert.ok(get('index.html').includes('Hello from home'))
   const b=await send({action:'new'})
   const hidden=await save({...b,secret:true,visibility:'protected',title:'비밀 초안',body:'테스트'})
@@ -301,7 +377,6 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    assert.equal(record.body,lockedBody)
    assert.deepEqual(record.images,{})
   })
-  const absent=key=>assert.throws(()=>get(key))
   const open=key=>send({action:'open',key})
   const changeScope=async(key,visibility,extra={})=>{
    const doc=await open(key)
@@ -338,11 +413,14 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    const source='_src/posts/'+slug+'.md'
    const header=()=>JSON.parse(get(source).toString().split('\n')[1])
    check(header())
+   const initialBytes=blob(source+'.enc')
    const cleared=await save({...await open(key),...defaults,rev:published.rev})
    await publish(key,undefined,cleared.rev)
+   assert.notDeepEqual(blob(source+'.enc'),initialBytes)
    for(const field of Object.keys(defaults))assert.ok(!Object.hasOwn(header(),field))
    const restored=await save({...await open(key),...base})
    await publish(key,undefined,restored.rev)
+   assert.notDeepEqual(blob(source+'.enc'),initialBytes)
    check(header())
    let prior='public'
    for(const scope of ['protected','private']){
@@ -616,5 +694,7 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    const data=fs.readFileSync('.private/studio/drafts/'+file)
    assert.ok(!data.includes(next)&&!data.includes(pass))
   }
+  const history=git('--git-dir',remote,'log','--name-only','--format=','master','--','_src/posts','_src/.private')
+  for(const path of history.toString().split('\n').filter(Boolean))assert.match(path,/^_src\/posts\/[a-z0-9-]+\.md\.enc$/)
  }finally{process.chdir(cwd);fs.rmSync(base,{recursive:true,force:true})}
 })

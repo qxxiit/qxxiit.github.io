@@ -113,9 +113,32 @@ function scope(){
  el('view').hidden=el('copy').hidden=!current.link
  for(const button of [el('copy'),el('view')])button.title=was?'현재 발행된 '+scopeNames[was]+' 글의 링크':''
 }
+const publicationToday=()=>new Date(Date.now()+32400000).toISOString().slice(0,10)
+function dateWarning(value){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return '발행일을 선택하세요.'
+ return value>publicationToday()?'미래 날짜를 선택해도 예약되지 않고 지금 발행돼요.':''
+}
 // Keep private and unfinished manuscripts out of every suggestion list.
 const properties=(()=>{
  const panel=el('settings'),entry=el('keywordEntry'),series=el('series'),part=el('part')
+ const date=el('date'),dateShortcut=el('editDate')
+ let returnTo=el('details')
+ function syncDate(){
+  const hint=dateWarning(date.value)
+  el('dateValue').textContent=date.value||'선택'
+  el('dateHint').hidden=!hint
+  el('dateHint').textContent=hint
+ }
+ date.addEventListener('input',syncDate)
+ el('dateToday').onclick=()=>{
+  const value=publicationToday()
+  if(date.value!==value){
+   date.value=value
+   date.dispatchEvent(new Event('input',{bubbles:true}))
+  }
+  date.focus()
+ }
+ dateShortcut.onclick=()=>open('date')
  const help='쉼표로 나눠 여러 개를 넣을 수 있어요.'
  const clean=value=>String(value??'').normalize().replace(/[\x00-\x1f\x7f-\x9f]/g,' ').trim().replace(/\s+/g,' ')
  const lower=value=>clean(value).toLowerCase()
@@ -273,10 +296,14 @@ const properties=(()=>{
   el('propertyScope').textContent=scopeNames[scopeKey]
   el('addressField').hidden=el('hitsField').hidden=scopeKey!=='public'
   el('details').setAttribute('aria-expanded',String(!panel.hidden))
+  dateShortcut.setAttribute('aria-expanded',String(!panel.hidden))
+  syncDate()
   refreshPreview()
  }
  function open(field){
   if(!current)return
+  if(focused)toggleFocus()
+  returnTo=field==='date'?dateShortcut:el('details')
   const rows=publicRows()
   publicSeries=rows.filter(p=>p.key!==current.key&&p.series)
   suggest('knownTags',rows.map(p=>p.tag));suggest('knownSubjects',rows.map(p=>p.subject))
@@ -288,7 +315,7 @@ const properties=(()=>{
  }
  function close(returnFocus=true){
   commitKeywords();panel.hidden=true;sync()
-  if(returnFocus)el('details').focus({preventScroll:true})
+  if(returnFocus)returnTo.focus({preventScroll:true})
  }
  function toggle(){
   if(focused)toggleFocus()
@@ -530,6 +557,7 @@ function confirmPublication(){
  el('scopeApproval').required=expose||relock
  el('passLabel').textContent=next==='private'?'내 전용 비밀번호':'이 글의 비밀번호'
  el('confirmTitle').textContent=p.title?.trim()||titleIdea(p.body,p.format||'markdown')
+ el('confirmDate').textContent=['발행일 '+p.date,dateWarning(p.date)].filter(Boolean).join(' · ')
  el('titleNotice').hidden=!!p.title?.trim()
  const warning=relock?'발행하면 현재 공개 페이지와 검색 목록에서 빠집니다. 이전 공개 버전은 Git 기록에 남아요. ':
   was&&next!==was?'기존 글 주소가 바뀝니다. 이전 버전은 Git 기록에 남아요. ':p.secret&&was?'이전 버전은 당시 비밀번호로 열 수 있어요. ':''
@@ -552,7 +580,7 @@ const beginPublish=safeAction(async()=>{
  await flush()
  if(isVisual()?visual.empty:!current.body?.trim()){toast('본문을 먼저 적어 주세요.');focusBody();return}
  if(!current.title?.trim()&&!titleIdea(current.body,current.format||'markdown')){toast('제목을 입력하세요.');el('title').focus();return}
- if(!current.date){properties.open('date');toast('작성일을 확인하세요.');return}
+ if(!current.date||el('date').validity?.valid===false){properties.open('date');toast('발행일을 확인하세요.');return}
  preview()
  if(isVisual()?visual.missing:el('preview').querySelector('.missing')&&current.secret){toast('불러올 수 없는 이미지가 있어요. 파일을 직접 첨부하세요.');return}
  if(isVisual()&&migratedSource(current)){

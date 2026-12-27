@@ -53,6 +53,7 @@
       <button type="button" data-scope="protected" title="글마다 비밀번호를 정해 공유해요">보호</button>
       <button type="button" data-scope="private" title="내 전용 비밀번호로 잠가 모아 볼 수 있어요">비공개</button>
      </div>
+     <button type="button" id="editDate" aria-controls="settings" aria-expanded="false" title="발행일 변경">발행일 <span id="dateValue"></span></button>
      <button id="details" aria-expanded="false" aria-controls="settings" title="글 속성 열기 또는 닫기  ⇧⌘I" aria-keyshortcuts="Meta+Shift+I">
       <svg width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none" aria-hidden="true"><path d="M2 4h2m4 0h6M2 12h6m4 0h2"/><circle cx="6" cy="4" r="2"/><circle cx="10" cy="12" r="2"/></svg>글 속성</button>
     </div>
@@ -70,9 +71,13 @@
      </div>
      <div class="propertyScroll">
       <div class="propertyPair">
-       <label for="date"><span>작성일</span><input id="date" type="date" aria-label="작성일"></label>
+       <div>
+        <div class="propertyLabel"><label for="date">발행일</label><button type="button" id="dateToday" title="한국 시간 기준 오늘로 변경">오늘</button></div>
+        <input id="date" type="date" max="9999-12-31" aria-describedby="dateHint">
+       </div>
        <label for="tag"><span>분류</span><input id="tag" list="knownTags" placeholder="예) 공부" autocomplete="off"></label>
       </div>
+      <p id="dateHint" class="propertyHelp propertyAlert" role="status" hidden></p>
       <datalist id="knownTags"></datalist>
       <label for="subject"><span>주제</span><input id="subject" list="knownSubjects" placeholder="예) 선형대수" autocomplete="off"></label>
       <datalist id="knownSubjects"></datalist>
@@ -176,7 +181,8 @@
 </dialog>
 <dialog id="confirm">
  <form id="publishForm" autocomplete="off">
- <div class="eyebrow" id="access"></div><h2 id="confirmTitle"></h2><p id="titleNotice" hidden>본문 첫 줄에서 가져온 제목입니다. 본문은 그대로 유지됩니다.</p><p id="reason"></p>
+ <div class="eyebrow" id="access"></div><h2 id="confirmTitle"></h2><p id="confirmDate"></p>
+ <p id="titleNotice" hidden>본문 첫 줄에서 가져온 제목입니다. 본문은 그대로 유지됩니다.</p><p id="reason"></p>
  <label id="approvalRow" hidden><input id="scopeApproval" type="checkbox"><span id="approvalText"></span></label>
  <div id="setPassword">
   <label><span id="passLabel">이 글의 비밀번호</span><input id="first" type="password" autocomplete="new-password" maxlength="256" placeholder="길고 추측하기 어려운 비밀번호"></label>

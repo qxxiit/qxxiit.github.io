@@ -43,12 +43,12 @@ test('Studio build is static, ordered, escaped and free of cover bytes and share
   const dir=path.join(base,'source')
   fs.mkdirSync(path.join(dir,'posts'),{recursive:true})
   for(const name of ['assets','vendor','render.mjs','locked-fragment.html'])fs.cpSync(name,path.join(dir,name),{recursive:true})
-  fs.writeFileSync(path.join(dir,'posts/tistory-33.md'),'---\n{"title":"악보 링크","date":"2026-08-06","tag":"Life","subject":"Music"}\n---\n\n원문')
+  const sources=new Map([['tistory-33','---\n{"title":"악보 링크","date":"2026-08-06","tag":"Life","subject":"Music"}\n---\n\n원문']])
   const config=JSON.parse(read('home.json'))
   process.chdir(dir)
   function pages(studio,cover=config.cover){
    fs.writeFileSync('home.json',JSON.stringify({...config,studio,cover}))
-   build(false)
+   build(false,sources)
    return {page:read('dist/studio.html'),catalog:read('dist/catalog.js'),front:read('dist/index.html')}
   }
   const source=normalizeStudio(),initial=pages(source)
@@ -97,12 +97,13 @@ test('Edited pages preserve authored text, shared links and the public archive',
   assert.throws(()=>normalizeHome({...config,homepage:{github:'javascript:alert(1)'}}))
   assert.throws(()=>normalizeHome({...config,homepage:{art:'https://owner:pass@example.org'}}))
   process.chdir(dir)
+  const sources=new Map()
   for(const [slug,day,subject] of [['first','01','Life'],['second','02','Life'],['third','03','Life'],['demo','04','Playground']]){
    const meta={title:'Original '+slug,date:'2026-06-'+day,tag:'writing',subject}
-   fs.writeFileSync('posts/'+slug+'.md','---\n'+JSON.stringify(meta)+'\n---\n\nText')
+   sources.set(slug,'---\n'+JSON.stringify(meta)+'\n---\n\nText')
   }
   fs.writeFileSync('home.json',JSON.stringify(config))
-  build(false)
+  build(false,sources)
   const about=read('dist/about.html'),home=read('dist/index.html')
   assert.ok(about.includes('<title>검색 &amp; 메뉴 · qxxiit</title>'))
   assert.ok(about.includes('class="active" href="about.html"'))

@@ -1,3 +1,4 @@
+import {readSourceKey,sourcePath,openSource,sealSource} from './post-source.mjs'
 import {draftId} from './access-store.mjs'
 import {exportSite} from './publish.mjs'
 import fs from 'node:fs'
@@ -14,7 +15,7 @@ function atomic(path,str){
 function requireSlug(s){if(!slugOk(s))throw Error('영문 소문자와 숫자, 하이픈으로 주소를 입력하세요.')}
 export function content(slug){
  requireSlug(slug)
- const pub=fs.existsSync('posts/'+slug+'.md')
+ const pub=fs.existsSync(sourcePath(slug))
  return {...(fs.existsSync(file(slug))?JSON.parse(fs.readFileSync(file(slug),'utf8')):readPost(slug)),published:pub}
 }
 export function list(){
@@ -32,7 +33,7 @@ export function save(p,publish=false){
  requireSlug(slug)
  if(publish&&['.private/protected/','../sealed/'].some(folder=>fs.existsSync(folder+draftId(slug)+'.bin')))throw Error('비밀번호가 설정된 초안은 공개로 발행할 수 없습니다.')
  if(![title,tag,date,subject,summary,body].every(v=>typeof v==='string'))throw Error('입력값 확인 필요')
- const target='posts/'+slug+'.md'
+ const target=sourcePath(slug)
  const published=fs.existsSync(target)
  if(!p.published&&published)throw Error('이미 발행된 주소입니다.')
  // A legacy client may omit format. Keep the saved document's format.
@@ -50,12 +51,18 @@ export function save(p,publish=false){
  }
  atomic(file(slug),JSON.stringify({...meta,slug,body}))
  if(!publish)return {draft:true}
- if(!title.trim()||!body.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('제목, 본문, 날짜를 입력하세요.')
+ const time=Date.parse(date+'T12:00:00Z')
+ if(!title.trim()||!body.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(time)||new Date(time).toISOString().slice(0,10)!==date)throw Error('제목, 본문, 발행일을 확인하세요.')
  if(format==='rich')checkRichManuscript(body,{requireContent:true,localImage:node=>{
   if(!fs.existsSync('../'+node.src))throw Error('사진을 찾을 수 없어요. 이미지를 다시 첨부해 주세요.')
  }})
  const previous=published?fs.readFileSync(target):null
- atomic(target,'---\n'+JSON.stringify(meta)+'\n---\n'+body)
+ const key=readSourceKey(),plain=Buffer.from('---\n'+JSON.stringify(meta)+'\n---\n'+body)
+ if(!previous||!openSource(slug,previous,key).equals(plain)){
+  const bytes=sealSource(slug,plain,key)
+  if(!openSource(slug,bytes,key).equals(plain))throw Error('공개 원고 암호화를 확인할 수 없어요.')
+  atomic(target,bytes)
+ }
  try{build(true)}catch(err){
  if(previous)atomic(target,previous);else fs.unlinkSync(target)
  build(true);throw err
@@ -73,9 +80,11 @@ export function canPush(){
 export function push(slug){
  requireSlug(slug)
  if(!canPush())throw Error('전용 원격 저장소와 master 브랜치를 확인하세요.')
- const target='posts/'+slug+'.md'
+ const target=sourcePath(slug)
  if(!fs.existsSync(target)||fs.existsSync(file(slug)))throw Error('먼저 현재 글을 블로그에 반영하세요.')
  try{
+ openSource(slug,fs.readFileSync(target),readSourceKey())
+ if(git('ls-files','--','posts').split('\n').some(p=>p&&!/^posts\/[a-z0-9-]+\.md\.enc$/.test(p)))throw Error()
  git('fetch','origin','master')
  const upstream=git('rev-parse','origin/master')
  const cwd='_src/'
