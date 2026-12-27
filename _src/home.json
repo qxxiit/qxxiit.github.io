@@ -5,7 +5,7 @@
   "limit": 6,
   "pin": "",
   "activity": true,
-  "cv": "## Education\n\n**POSTECH · 포항공과대학교**  \nComputer Science and Engineering 학부 · 2025–현재\n\n## Selected projects\n\n**[Rhythm Chart Diffusion](https://github.com/qxxiit/rhythm-chart-diffusion)** · UGRP 2026  \n오디오에서 리듬 게임의 4키 채보를 생성하는 discrete diffusion 모델을 연구합니다. 음악의 리듬과 멜로디가 손으로 연주하는 패턴에 어떻게 반영되는지에 관심이 있습니다.\n\n**[Where Diffusion Generalizes?](https://qxxiit.github.io/where-diffusion-generalizes/)** · CSED490M  \n학습 데이터의 크기에 따라 확산 모델의 일반화가 어떻게 달라지는지 살펴보고, 생성 과정에서 샘플이 특정 학습점에 가까워지는 시점을 실험했습니다.\n\n## Interactive notes\n\n[Value Iteration](./dice-game.html)에서 할인율에 따라 선택이 달라지는 과정을, [Denoising](./denoising.html)에서 사후확률과 예측값의 관계를 직접 실험할 수 있습니다.\n\n## Beyond computing\n\n[피아노 커버](https://www.youtube.com/@qxxiit)와 [일러스트](https://www.instagram.com/qxxiit1/)를 기록합니다.",
+  "cv": "## Education\n\n**Pohang University of Science and Technology (POSTECH)**  \nUndergraduate in Computer Science and Engineering, 2025–present\n\n## Selected projects\n\n**[Rhythm Chart Diffusion](https://github.com/qxxiit/rhythm-chart-diffusion)** · UGRP 2026  \nI’m developing a discrete diffusion model that turns audio into four-key rhythm game charts. I study how the placement and duration of notes can capture a song’s rhythm and melody.\n\n**[Where Diffusion Generalizes?](https://qxxiit.github.io/where-diffusion-generalizes/)** · CSED490M  \nI studied how training set size affects generalization in diffusion models and measured when a generated sample begins to converge on a particular training example.\n\n## Interactive notes\n\n[Value Iteration](./dice-game.html) lets readers change the discount factor and watch the optimal strategy shift. [Denoising](./denoising.html) shows how a denoiser combines two possible clean signals using their posterior probabilities.\n\n## Beyond computing\n\nI share [piano covers](https://www.youtube.com/@qxxiit) and [illustrations](https://www.instagram.com/qxxiit1/).",
   "studio": {
     "intro": "밴드와 피아노를 위한 악보, 직접 연주한 커버와 그림을 모았습니다.",
     "musescore": "https://musescore.com/user/31538405",
@@ -169,5 +169,104 @@
         "video": ""
       }
     ]
+  },
+  "pages": {
+    "about": {
+      "title": "About",
+      "intro": "Pohang, South Korea",
+      "body": "I’m a computer science undergraduate at **POSTECH**. I like turning an equation from class into a small experiment I can play with.\n\nOne question I’ve explored is when a diffusion model starts to [reproduce a training example](https://qxxiit.github.io/where-diffusion-generalizes/). Another comes from playing rhythm games. How can a [four-key chart](https://github.com/qxxiit/rhythm-chart-diffusion) make you feel like you’re playing the music?\n\nI also play the piano, draw portraits, and watch anime. You can find my recordings and drawings in the [Studio](./studio.html).",
+      "heading": "Archive",
+      "subject": "Life",
+      "showPosts": true,
+      "order": [],
+      "hidden": [],
+      "projects": [],
+      "name": "Jeonghyeon Moon",
+      "byline": "POSTECH CSE ’25",
+      "affiliation": "Computer Science and Engineering · POSTECH"
+    },
+    "research": {
+      "title": "Research",
+      "intro": "Experiments in generative modeling and music.",
+      "body": "",
+      "heading": "",
+      "subject": "Research",
+      "showPosts": true,
+      "order": [],
+      "hidden": [],
+      "projects": [
+        {
+          "title": "Where Diffusion Generalizes?",
+          "tag": "CSED490M",
+          "url": "https://qxxiit.github.io/where-diffusion-generalizes/",
+          "summary": "How much training data does a diffusion model need before it starts generating new examples?",
+          "img": "diffusion.svg"
+        },
+        {
+          "title": "Rhythm Chart Diffusion",
+          "tag": "UGRP 2026",
+          "url": "https://github.com/qxxiit/rhythm-chart-diffusion",
+          "summary": "A discrete diffusion model that turns rhythms and melodies into four-key rhythm game charts.",
+          "img": "rhythm.svg"
+        }
+      ]
+    },
+    "notes": {
+      "title": "Notes",
+      "intro": "강의 노트, 실험, 일상의 기록.",
+      "body": "",
+      "heading": "",
+      "subject": "",
+      "showPosts": true,
+      "order": [],
+      "hidden": [],
+      "projects": []
+    },
+    "playground": {
+      "title": "Playground",
+      "intro": "Change a parameter and watch the prediction or decision change.",
+      "body": "",
+      "heading": "",
+      "subject": "Playground",
+      "showPosts": true,
+      "order": [],
+      "hidden": [],
+      "projects": [],
+      "captions": {
+        "denoising": {
+          "title": "Why does a denoiser predict a point in between?",
+          "summary": "Move a noisy observation and see how the probabilities of two possible clean signals shape the prediction."
+        },
+        "dice-game": {
+          "title": "Value iteration with a die",
+          "summary": "Roll again or take ten points? Adjust the discount factor and see when the best move changes."
+        }
+      }
+    },
+    "studio": {
+      "title": "Studio",
+      "intro": "",
+      "body": "",
+      "heading": "Studio notes",
+      "subject": "Studio",
+      "showPosts": true,
+      "order": [],
+      "hidden": [],
+      "projects": []
+    }
+  },
+  "homepage": {
+    "headline": "qxxiit",
+    "github": "https://github.com/qxxiit",
+    "youtube": "https://www.youtube.com/@qxxiit",
+    "instagram": "https://www.instagram.com/qxxiit/",
+    "art": "https://www.instagram.com/qxxiit1/",
+    "recentTitle": "Recent posts",
+    "workTitle": "Selected work",
+    "studioTitle": "Studio",
+    "activityTitle": "Writing activity",
+    "showWork": true,
+    "showStudio": true,
+    "workLimit": 2
   }
 }

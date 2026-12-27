@@ -1,16 +1,22 @@
 <dialog id="layout" aria-labelledby="layoutTitle">
  <div class="layoutHeading">
-  <h2 id="layoutTitle">블로그 편집</h2>
+  <h2 id="layoutTitle">페이지 편집</h2>
   <div id="layoutTabs" class="switch" role="group" aria-label="편집할 페이지">
-   <button id="layoutHomeTab" aria-controls="layoutHome">홈 · CV</button>
-   <button id="layoutStudioTab" aria-controls="layoutStudio">Studio</button>
+   <button id="layoutHomeTab" data-view="home" aria-controls="layoutHome">Home · CV</button>
+   <button data-view="about" aria-controls="layoutPages">About</button>
+   <button data-view="research" aria-controls="layoutPages">Research</button>
+   <button data-view="notes" aria-controls="layoutPages">Notes</button>
+   <button data-view="playground" aria-controls="layoutPages">Playground</button>
+   <button data-view="studio" aria-controls="layoutPages">Studio</button>
+   <button id="layoutStudioTab" data-view="works" aria-controls="layoutStudio">작품 관리</button>
   </div>
   <span class="grow"></span>
   <button id="layoutRevert" hidden>변경 취소</button><button id="layoutClose">닫기</button>
  </div>
  <div class="layoutGrid" id="layoutHome">
   <fieldset id="layoutInputs">
-   <label>첫 문장<input id="motto" maxlength="80"></label>
+   <label>홈 큰 제목<input id="homeHeadline" maxlength="80"></label>
+   <label>첫 문장<input id="motto" placeholder="비우면 첫 문장을 숨겨요" maxlength="80"></label>
    <label>소개<input id="bio" maxlength="200"></label>
    <div class="layoutPair">
     <div class="coverPicker">
@@ -21,13 +27,30 @@
    </div>
    <label>고정할 공개 글<select id="pin"></select></label>
    <label class="checkLine"><input type="checkbox" id="activity">홈에 발행 기록 표시</label>
+   <details id="homeProfiles">
+    <summary>프로필 링크</summary>
+    <p>Home과 About에서 함께 사용합니다. GitHub는 CV 상단, YouTube와 그림 계정은 Studio에도 표시돼요. 비우면 해당 링크를 숨깁니다.</p>
+    <label>GitHub<input id="homeGitHub" type="url" placeholder="https://" maxlength="2048"></label>
+    <label>YouTube<input id="homeYouTube" type="url" placeholder="https://" maxlength="2048"></label>
+    <label>Instagram<input id="homeInstagram" type="url" placeholder="https://" maxlength="2048"></label>
+    <label>Art · 그림 계정<input id="homeArt" type="url" placeholder="https://" maxlength="2048"></label>
+   </details>
+   <details id="homeSections">
+    <summary>홈 섹션 제목과 표시 설정</summary>
+    <label>최근 글 제목<input id="recentTitle" maxlength="80"></label>
+    <label class="checkLine"><input type="checkbox" id="showWork">Research 프로젝트 표시</label>
+    <div class="layoutPair"><label>프로젝트 제목<input id="workTitle" maxlength="80"></label><label>표시 개수<input id="workLimit" type="number" min="1" max="12"></label></div>
+    <label class="checkLine"><input type="checkbox" id="showStudio">Studio 작품 표시</label>
+    <label>작품 제목<input id="studioTitleHome" maxlength="80"></label>
+    <label>발행 기록 제목<input id="activityTitle" maxlength="80"></label>
+   </details>
    <label>CV · Markdown<textarea id="cv" spellcheck="false" maxlength="20000"></textarea></label>
   </fieldset>
   <section id="layoutPreview">
-   <div class="mockHero"><div><i id="previewMotto"></i><h2>qxxiit<span>.</span></h2><p id="previewBio"></p></div>
+   <div class="mockHero"><div><i id="previewMotto"></i><h2><b id="previewHeadline">qxxiit</b><span>.</span></h2><p id="previewBio"></p></div>
     <button type="button" id="editPortrait" title="Studio에서 대표 그림 편집"><img id="portrait" alt=""><span id="portraitTitle"></span></button>
    </div>
-   <small id="previewOrder"></small><p id="previewPin"></p>
+   <div id="homeIdentity"></div><div id="profilePreview"></div><small id="previewOrder"></small><p id="previewPin"></p>
    <div class="eyebrow">CURRICULUM VITAE</div><article class="prose" id="previewCV"></article>
   </section>
  </div>
@@ -91,5 +114,6 @@
    </div>
   </section>
  </fieldset>
+ <!--PAGES-->
  <div class="end"><output id="layoutStatus" aria-live="polite"></output><button id="layoutSave">Mac에 저장</button><button class="accent" id="layoutPublish">변경 사항 발행</button></div>
 </dialog>

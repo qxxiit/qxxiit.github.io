@@ -8,7 +8,7 @@ import {storeFor} from '../access-store.mjs'
 import {normalizeHome} from '../home.mjs'
 import {titleIdea,migratedSource,normalizePostOptions} from './writing.mjs'
 import {validateRich} from '../assets/rich.mjs'
-import {loginInfo,login,oid,publish,publishHome,publishLocked,stop} from './publisher.mjs'
+import {loginInfo,login,oid,publish,publishHome,publishLocked,stop,checkPlacements,dropPlacement} from './publisher.mjs'
 
 const base='.private/studio/'
 const docs=base+'drafts/'
@@ -47,6 +47,7 @@ function description(p){
  const {tag='',subject='',summary='',date=''}=p
  return {tag,subject,summary,date}
 }
+const publicCard=({title,slug,subject='',tag='',date='',summary=''})=>({title,slug,subject,tag,date,summary})
 // Each native request runs in its own Node process. Keep the version check,
 // remote write and local acknowledgement inside a single document lock.
 async function withLock(key,work){
@@ -170,21 +171,36 @@ export function desk(send=()=>{},fixture){
   }
   return {...p,...normalizePostOptions(p),link:p.live?url(p):null,prepared:!!hidden.get(key)?.ready}
  }
- function list(){
+ function list(withPublication=false){
   const keys=new Set([...basePosts.keys(),...hidden.keys(),...fs.readdirSync(docs).filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5)).filter(idOK)])
   const rows=[...keys].map(k=>{
    const p=data(k),{key,title,live,draft,updated,body,format,prepared}=p
    const suggestedTitle=title?.trim()?'':titleIdea(body,format||'markdown')
-   return {...status(p),...description(p),key,title,live,draft,updated,rev:p.rev||0,suggestedTitle,prepared}
+   return {...status(p),...description(p),key,title,live,draft,updated,rev:p.rev||0,suggestedTitle,prepared,
+    ...(withPublication?{publishedCard:p.publishedCard,version:p.version}:{})}
   })
   // When a checkout catches up to a post first published by this Mac,
   // prefer the existing local manuscript to a second a-<slug> entry.
   const known=new Set(rows.filter(p=>p.slugFixed&&!p.key.startsWith('a-')).map(p=>'a-'+p.slug))
   return rows.filter(p=>!known.has(p.key)).sort((a,b)=>(b.updated||0)-(a.updated||0)||String(b.date).localeCompare(String(a.date)))
  }
+ function publicCards(){
+  // A pending privacy change does not withdraw the live article. Keep
+  // existing placements usable without revealing the pending revision.
+  return list(true).filter(p=>p.liveVisibility==='public').map(p=>{
+   if(!p.secret&&!p.draft)return publicCard(p)
+   if(p.publishedCard?.slug===p.slug)return publicCard(p.publishedCard)
+   // An older editor may not have saved the last published metadata.
+   // Show only the fixed public address when the checkout is out of date.
+   const base=basePosts.get('a-'+p.slug)
+   if(base&&oid(fs.readFileSync('posts/'+p.slug+'.md'))===p.version)return publicCard(base)
+   return publicCard({slug:p.slug,title:p.slug})
+  }).sort((a,b)=>b.date.localeCompare(a.date))
+ }
  function save(input){
   const before=data(input.key,hidden.has(input.key)&&!fs.existsSync(file(input.key)))
   const p={...before}
+  if(before.liveVisibility==='public'&&!before.draft)p.publishedCard=publicCard(before)
   if((input.rev||0)!==(p.rev||0))stop('다른 창에서 이 글이 바뀌었습니다. 원고를 복사한 뒤 다시 열어 주세요.')
   // Legacy requests have a boolean only. They can still create locked
   // drafts but cannot silently unlock an existing protected manuscript.
@@ -222,7 +238,7 @@ export function desk(send=()=>{},fixture){
   return status(p)
  }
  function acknowledge(p,result,pending){
-  delete p.images;delete p.prepared
+  delete p.images;delete p.prepared;delete p.publishedCard
   Object.assign(p,{version:result.version,link:result.link,fixed:true,live:true,draft:false,rev:(p.rev||0)+1,updated:Date.now(),
    liveVisibility:p.visibility,liveId:p.secret?result.key:null,slugFixed:!!p.slugFixed||!p.secret,requiresExposureConsent:false})
   write(file(p.key),p)
@@ -261,15 +277,19 @@ export function desk(send=()=>{},fixture){
   if(action==='list')return {items:list(),backupAvailable:fs.existsSync('../../private-backups/visibility.json'),...loginInfo(),connected:profileInfo().kind||null}
   if(action==='home'){
    const state=homeState()
-   return {...state,covers:state.config.studio.art.map(a=>a.title),pins:list().filter(p=>!p.secret&&p.liveVisibility==='public').map(({title,slug})=>({title,slug}))}
+   return {...state,covers:state.config.studio.art.map(a=>a.title),pins:publicCards()}
   }
   if(action==='saveHome'||action==='publishHome'){
    const state=homeState()
    if(rev!==state.rev)stop('다른 창에서 설정을 바꿨어요. 다시 열어 주세요.')
    let config
-   try{config=normalizeHome(input)}
-   catch(error){stop(error.message?.startsWith('Studio · ')?error.message:'홈 문구, 소개와 CV 입력란을 확인하세요.')}
-   if(config.pin&&!list().some(p=>!p.secret&&p.liveVisibility==='public'&&p.slug===config.pin))stop('공개 글만 고정할 수 있어요.')
+   try{
+    config=normalizeHome({pages:state.config.pages,homepage:state.config.homepage,...input})
+    if(input.pages?.playground?.captions===undefined)config.pages.playground.captions=state.config.pages.playground.captions
+   }
+   catch(error){stop(/^(Studio|페이지) · /.test(error.message)?error.message:'홈 문구, 소개와 CV 입력란을 확인하세요.')}
+   const available=new Set(publicCards().map(p=>p.slug))
+   checkPlacements(config,slug=>available.has(slug))
    const next={...state,config,rev:rev+1,draft:true}
    if(action==='publishHome'){
     const connection=profileInfo().kind
@@ -320,12 +340,13 @@ export function desk(send=()=>{},fixture){
    const pending=receipt(key)
    const commit=async()=>{
     const result=await publish({key,post:p,secret:p.secret,expected:p.version,slug:p.slug,kind:connection,pass,confirm},send,fixture,pending)
-    if(result.unpin){
+    if(withdrawing){
      const home=homeState()
-     if(home.version===result.unpin.before){
-      if(home.config.pin===p.slug)home.config.pin=''
-      write(layoutFile,{...home,version:result.unpin.after,rev:home.rev+1})
-     }
+     // Also clean references added only to a local layout draft. Retain
+     // unrelated changes, and do not acknowledge another writer's update.
+     const changed=dropPlacement(home.config,p.slug)
+     const sync=result.unpin&&home.version===result.unpin.before
+     if(sync||changed)write(layoutFile,{...home,version:sync?result.unpin.after:home.version,rev:home.rev+1})
     }
     return acknowledge(p,result,pending)
    }

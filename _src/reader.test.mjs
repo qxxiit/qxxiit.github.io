@@ -95,3 +95,31 @@ test('Public search, series ordering and the view counter respect per-post optio
  hitBadge({...p,showHits:false});assert.equal(calls.length,0)
  hitBadge(p);assert.equal(calls.length,1)
 })
+
+test('Notes deep links and bookmarks reach public posts outside a curated or disabled list',()=>{
+ const reader=readFileSync('assets/reader.js','utf8')
+ const code=reader.slice(reader.indexOf('const articles='),reader.indexOf('const postAt='))+
+  reader.slice(reader.indexOf('function savedSlugs('),reader.indexOf("if(q('#entries'))"))
+ const fixture=(slug,tag)=>({slug,url:slug+'.html',title:'<'+slug+'>',tag,date:'2026-01-12'})
+ const catalog=[fixture('other','AI'),fixture('pinned','Notes'),{url:'https://example.org',tag:'AI'}]
+ const make=(tag,cls,text)=>({tag,cls,text,children:[],append(...children){this.children.push(...children)}})
+ const {noteView,catalogRows,savedSlugs}=vm.runInNewContext(code+';({noteView,catalogRows,savedSlugs})',{
+  window:{catalog},localStorage:{getItem:()=>'["other","no-longer-public"]'},
+  make,go:href=>({...make('a'),getAttribute:()=>href}),decorateRow(a,p){a.decorated=p.slug}
+ })
+ assert.deepEqual([...savedSlugs()],['other'])
+ for(const view of [{date:'2026-01-12'},{onlySaved:true},{series:'S'},{keyword:'K'},{course:'AI'}]){
+  assert.ok(noteView(view))
+ }
+ assert.equal(noteView({onlySaved:false,date:'',series:'',keyword:'',course:''}),false)
+ assert.equal(noteView({topic:'Notes',q:'AI'}),false)
+ const pinned={getAttribute:()=> 'pinned.html'}
+ for(const chosen of [[pinned],[]]){
+  const rows=catalogRows(chosen)
+  assert.deepEqual(Array.from(rows,r=>r.getAttribute('href')),['other.html','pinned.html'])
+  assert.equal(rows[0].children[1].text,'<other>')
+  assert.equal(rows[0].decorated,'other')
+  if(chosen.length)assert.equal(rows[1],pinned)
+  assert.deepEqual(chosen,chosen.length?[pinned]:[])
+ }
+})

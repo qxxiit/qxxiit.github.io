@@ -16,7 +16,7 @@ for points in [16,32,128,256,512] {
     let size:CGFloat = pixels <= 32 ? 800 : 682
     let offset = (1024-size)/2
     NSGraphicsContext.current?.imageInterpolation = .high
-    monogram.draw(in:NSRect(x:offset-12,y:offset-8,width:size,height:size),
+    monogram.draw(in:NSRect(x:offset,y:offset,width:size,height:size),
                   from:.zero,operation:.sourceOver,fraction:1)
     NSGraphicsContext.restoreGraphicsState()
     let name="icon_\(points)x\(points)"+(scale==2 ? "@2x":"")+".png"

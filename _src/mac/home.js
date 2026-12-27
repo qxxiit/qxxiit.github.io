@@ -1,11 +1,23 @@
 let layoutState=null,layoutBusy=false,layoutDirty=false,confirmLayout=false,revertLayout=false
+const profileFields={github:'homeGitHub',youtube:'homeYouTube',instagram:'homeInstagram',art:'homeArt'}
+const homeTitles={headline:'homeHeadline',recentTitle:'recentTitle',workTitle:'workTitle',studioTitle:'studioTitleHome',activityTitle:'activityTitle'}
+const homeFields={...homeTitles,...profileFields}
+const layoutTabs=[...el('layoutTabs').querySelectorAll('button[data-view]')]
+function homepageValues(){
+ const titles=Object.fromEntries(Object.entries(homeFields).map(([k,id])=>[k,el(id).value]))
+ return {...titles,showWork:el('showWork').checked,showStudio:el('showStudio').checked,workLimit:Number(el('workLimit').value)}
+}
 function layoutValues(){
- return {motto:el('motto').value,bio:el('bio').value,limit:Number(el('limit').value),cover:Number(el('cover').value),pin:el('pin').value,activity:el('activity').checked,cv:el('cv').value,studio:studioPanel.value()}
+ return {motto:el('motto').value,bio:el('bio').value,limit:Number(el('limit').value),cover:Number(el('cover').value),pin:el('pin').value,activity:el('activity').checked,cv:el('cv').value,studio:studioPanel.value(),pages:pagePanel.value(),homepage:homepageValues()}
 }
 function paintLayout(){
  const c=layoutValues()
  el('previewMotto').textContent=c.motto;el('previewBio').textContent=c.bio
- el('previewOrder').textContent='최근 글 '+c.limit+'편'+(c.activity?' · 발행 기록':'')
+ const h=c.homepage
+ el('previewHeadline').textContent=h.headline
+ el('profilePreview').textContent=['GitHub','YouTube','Instagram','Art'].filter(k=>h[k.toLowerCase()].trim()).concat('CV ↗').join('   ·   ')
+ el('homeIdentity').textContent=[c.pages.about.name,c.pages.about.byline].filter(Boolean).join(' · ')
+ el('previewOrder').textContent=[h.recentTitle+' ('+c.limit+')',h.showWork&&h.workTitle,h.showStudio&&h.studioTitle,c.activity&&h.activityTitle].filter(Boolean).join(' · ')
  el('previewPin').textContent=c.pin&&el('pin').selectedOptions[0]?'고정 · '+el('pin').selectedOptions[0].textContent:''
  const box=el('previewCV')
  try{
@@ -15,7 +27,8 @@ function paintLayout(){
 }
 function layoutStatus(text=''){
  el('layoutStatus').textContent=text
- for(const name of ['layoutSave','layoutPublish','layoutClose','layoutRevert','layoutInputs','layoutStudio','layoutHomeTab','layoutStudioTab'])el(name).disabled=layoutBusy
+ for(const name of ['layoutSave','layoutPublish','layoutClose','layoutRevert','layoutInputs','layoutStudio','layoutPages'])el(name).disabled=layoutBusy
+ for(const button of layoutTabs)button.disabled=layoutBusy
  el('layoutPublish').textContent=confirmLayout?'공개 발행':'변경 사항 발행'
  el('layoutRevert').hidden=!layoutDirty
  el('layoutRevert').textContent=revertLayout?'변경 취소 확인':'변경 취소'
@@ -23,11 +36,17 @@ function layoutStatus(text=''){
 function layoutChanged(message='편집 중'){
  layoutDirty=true;confirmLayout=false;revertLayout=false;layoutStatus(message)
 }
-function layoutTab(studio){
- el('layoutHome').hidden=studio;el('layoutStudio').hidden=!studio
- for(const [button,active] of [['layoutHomeTab',!studio],['layoutStudioTab',studio]]){
-  el(button).classList.toggle('chosen',active)
-  el(button).setAttribute('aria-pressed',String(active))
+function layoutTab(target){
+ const key=target===false?'home':target===true?'works':target
+ el('layoutHome').hidden=key!=='home'
+ el('layoutStudio').hidden=key!=='works'
+ el('layoutPages').hidden=['home','works'].includes(key)
+ if(key==='home')paintLayout()
+ if(!el('layoutPages').hidden)pagePanel.show(key)
+ for(const button of layoutTabs){
+  const active=button.dataset.view===key
+  button.classList.toggle('chosen',active)
+  button.setAttribute('aria-pressed',String(active))
  }
 }
 function loadLayout(state){
@@ -37,6 +56,11 @@ function loadLayout(state){
  el('pin').replaceChildren(new Option('고정하지 않음',''),...state.pins.map(p=>new Option(p.title,p.slug)))
  el('pin').value=state.config.pin
  studioPanel.load(state.config.studio,state.config.cover)
+ pagePanel.load(state.config.pages,state.pins)
+ const h=state.config.homepage
+ for(const [k,id] of Object.entries(homeFields))el(id).value=h[k]
+ for(const id of ['showWork','showStudio'])el(id).checked=h[id]
+ el('workLimit').value=h.workLimit
  paintLayout()
 }
 const showLayout=safeAction(async(studio=false)=>{
@@ -54,8 +78,7 @@ const showLayout=safeAction(async(studio=false)=>{
 })
 el('layoutButton').onclick=()=>showLayout(false)
 el('studioButton').onclick=()=>showLayout(true)
-el('layoutHomeTab').onclick=()=>layoutTab(false)
-el('layoutStudioTab').onclick=()=>layoutTab(true)
+for(const button of layoutTabs)button.onclick=()=>layoutTab(button.dataset.view)
 el('previewCV').onclick=e=>e.preventDefault()
 el('layoutInputs').oninput=ev=>{
  if(ev.target===el('cover'))return
@@ -65,7 +88,7 @@ el('layoutRevert').onclick=()=>{
  if(layoutBusy||!layoutDirty)return
  if(!revertLayout){
   confirmLayout=false;revertLayout=true
-  layoutStatus('홈, CV, Studio에서 마지막 저장 이후 바꾼 내용을 모두 취소합니다. 계속하려면 한 번 더 누르세요.')
+  layoutStatus('마지막 저장 이후 바꾼 모든 페이지와 작품을 되돌립니다. 계속하려면 한 번 더 누르세요.')
   return
  }
  loadLayout(layoutState);layoutStatus('마지막으로 저장한 설정을 불러왔어요.')
@@ -74,7 +97,23 @@ async function saveLayout(publish=false){
  if(layoutBusy)return false
  if(!layoutDirty&&!publish)return true
  revertLayout=false
- if(!studioPanel.valid())return false
+ if(!pagePanel.valid()||!studioPanel.valid())return false
+ const fail=(id,message)=>{
+  layoutTab('home');layoutStatus(message)
+  const group=el(id).closest('details')
+  if(group)group.open=true
+  el(id).focus();return false
+ }
+ for(const id of ['bio','cv',...Object.values(homeTitles)])if(!el(id).value.trim())return fail(id,'빈 항목을 채워 주세요.')
+ for(const id of Object.values(profileFields)){
+  const url=el(id).value.trim()
+  if(!url)continue
+  try{
+   const u=new URL(url)
+   if(!/^https:\/\/[^/]/i.test(url)||/[\s\\<>"']/.test(url)||u.username||u.password)throw Error()
+  }catch{return fail(id,'https://로 시작하는 프로필 링크를 입력하거나 비워 두세요.')}
+ }
+ for(const id of ['limit','workLimit'])if(!el(id).value||!el(id).checkValidity())return fail(id,'표시할 개수를 '+el(id).min+'~12 사이의 정수로 입력하세요.')
  layoutBusy=true
  layoutStatus(publish?'최신 글과 설정을 확인하고 발행하는 중…':'Mac에 저장하는 중…')
  try{
@@ -92,7 +131,7 @@ el('layoutPublish').onclick=async()=>{
  if(!auth.connected){openLogin('layout');return}
  if(!confirmLayout){
   confirmLayout=true
-  layoutStatus('홈, CV, Studio의 작품과 사진, 링크가 모두 공개됩니다. '+studioPanel.summary()+' 내용을 확인하세요.')
+  layoutStatus('모든 페이지의 저장된 변경 사항과 작품을 함께 발행합니다. '+studioPanel.summary()+' 내용을 확인하세요.')
   return
  }
  await saveLayout(true)
