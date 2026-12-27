@@ -217,7 +217,7 @@ function hitBadge(post){
 }
 // Keep old fragment URLs from the import, even for blank separators.
 function outlineHeadings(root){
- return all('h1[id],h2[id],h3[id],h4[id]',root).filter(h=>{
+ return all('h1[id],h2[id],h3[id],h4[id],.rich-body h5[id],.rich-body h6[id]',root).filter(h=>{
   if(h.textContent.trim()||h.querySelector('img,.katex'))return true
   const marker=make('div','sectionMarker')
   marker.id=h.id

@@ -1,5 +1,6 @@
 export function hydrate(root=document){
  root.querySelectorAll('.lab').forEach(el=>{
+ if(el.dataset.kind==='FunctionDemo')return qxFunctionLab(el)
  const q=s=>el.querySelector(s)
  if(el.dataset.kind==='ValueIterationDemo'){
  el.innerHTML=`<div class="flex"><b>Dice game</b><output></output></div><svg viewBox="0 0 320 122" role="img" aria-label="단계별 가치 변화"></svg><label>할인율 γ <input type="range" min="0" max="1" step=".01" value="`+el.dataset.gamma+`"><strong></strong></label><div class="flex"><button>초기화</button><button>10단계</button><button class="primary">한 단계 →</button></div>`
@@ -75,4 +76,52 @@ export function hydrate(root=document){
  }
  })
  root.querySelectorAll('button.copy').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.nextElementSibling.textContent);b.textContent='완료'}catch{b.textContent='복사 실패'}})
+}
+
+// A small, fixed set of functions keeps authored demos usable offline.
+// Only numeric parameters come from the manuscript, never executable code.
+function qxFunctionLab(el){
+ const fns={
+  sine:['a sin(x − h) + k',x=>Math.sin(x)],
+  quadratic:['a(x − h)² + k',x=>x*x],
+  linear:['a(x − h) + k',x=>x],
+  gaussian:['a exp(−(x − h)² / 2) + k',x=>Math.exp(-x*x/2)]
+ }
+ const [formula,fn]=Object.hasOwn(fns,el.dataset.fn)?fns[el.dataset.fn]:fns.sine
+ el.innerHTML='<div class="flex"><b></b><button type="button">초기화</button></div><svg viewBox="0 0 540 246" role="img"></svg>'
+ const svg=el.querySelector('svg')
+ el.querySelector('b').textContent='y = '+formula
+ const controls=[['amplitude','배율 a',.1,5,1],['shift','가로 이동 h',-4,4,0],['offset','세로 이동 k',-3,3,0]].map(([key,title,min,max,fallback])=>{
+  const row=document.createElement('label'),input=document.createElement('input'),out=document.createElement('output')
+  const value=Number(el.dataset[key])
+  Object.assign(input,{type:'range',min,max,step:'.1',defaultValue:String(Number.isFinite(value)?Math.min(max,Math.max(min,value)):fallback)})
+  input.value=input.defaultValue
+  input.oninput=()=>draw()
+  out.style.minWidth='4em';out.style.textAlign='right'
+  row.append(title,input,out);el.append(row)
+  return {input,out,key}
+ })
+ function draw(){
+  const [a,h,k]=controls.map(({input,out,key})=>{
+   const v=Number(input.value)
+   out.textContent=v.toFixed(1)
+   if(el.dataset.editing==='true')el.dataset[key]=String(v)
+   return v
+  })
+  const y=v=>123-12*v
+  let html='<g fill="currentColor" font-size="13">'
+  for(let i=-8;i<=8;i+=2){
+   const x=270+30*i
+   html+='<path d="M'+x+' 13v220 M30 '+y(i)+'h480" stroke="currentColor" stroke-opacity="'+(i?'.12':'.5')+'"/>'
+   if(i%4===0)html+='<text text-anchor="middle" x="'+x+'" y="140">'+i+'</text>'+(i?'<text x="262" y="'+(y(i)+4)+'" text-anchor="end">'+i+'</text>':'')
+  }
+  const points=Array.from({length:401},(_,i)=>{
+   const x=i/25-8
+   return (270+30*x).toFixed(1)+','+y(a*fn(x-h)+k).toFixed(2)
+  }).join(' ')
+  svg.setAttribute('aria-label','y = '+formula+', a = '+a+', h = '+h+', k = '+k)
+  svg.innerHTML=html+'</g><polyline fill="none" stroke="var(--red)" stroke-width="3" points="'+points+'"/><circle cx="'+(270+30*h)+'" cy="'+y(a*fn(0)+k)+'" r="4.5" fill="var(--red)"/>'
+ }
+ el.querySelector('button').onclick=()=>{for(const {input}of controls)input.value=input.defaultValue;draw()}
+ draw()
 }

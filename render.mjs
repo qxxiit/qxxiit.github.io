@@ -1,3 +1,4 @@
+import {renderRich,richAtom} from './assets/rich.mjs'
 import {Marked} from './vendor/marked.mjs'
 import katex from './vendor/katex.mjs'
 export const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
@@ -71,8 +72,9 @@ function renderPlainText(source,locked){
  }
  return {html:html+esc(source.slice(start))+'</div>',toc:[]}
 }
-export function render(source,locked=false,format='markdown'){
- if(format==='text')return renderPlainText(source,locked)
+export function render(source,locked=false,format='markdown',editing=false){
+ if(format==='rich')return renderRich(source,locked,editing,esc,math)
+ if(format==='text')return renderPlainText(source,locked||editing)
  const toc=[],references=new Map()
  let equationNumber=0
  const md=new Marked({gfm:true,walkTokens(t){
@@ -103,9 +105,11 @@ export function render(source,locked=false,format='markdown'){
   },
   strong({tokens,term}){return term?'<strong class="term">'+this.parser.parseInline(tokens)+'</strong>':false},
   link({href,tokens}){return safe(href)?'<a href="'+esc(href)+'" rel="noopener">'+this.parser.parseInline(tokens)+'</a>':this.parser.parseInline(tokens)},
-  image({href,text}){if(locked)return '<img loading="lazy" alt="'+esc(text)+'" data-private="'+esc(href)+'">';return safe(href,true)?'<img loading="lazy" alt="'+esc(text)+'" src="'+esc(href)+'">':esc(text)},
+  image({href,text}){if(locked||editing)return '<img loading="lazy" alt="'+esc(text)+'" data-private="'+esc(href)+'">';return safe(href,true)?'<img loading="lazy" alt="'+esc(text)+'" src="'+esc(href)+'">':esc(text)},
   heading({depth,tokens}){let id='s'+(toc.length+1);toc.push({depth,text:outlineText(tokens),id});return '<h'+depth+' id="'+id+'">'+this.parser.parseInline(tokens)+'</h'+depth+'>'},
-  code({lang,text}){return '<pre><small>'+esc(lang||'code')+'</small><button class="copy">복사</button><code>'+paint(text)+'</code></pre>'}
+  code({lang,text}){
+   if(editing)return '<pre data-language="'+esc(lang||'code')+'"><code>'+esc(text)+'</code></pre>'
+   return '<pre><small>'+esc(lang||'code')+'</small><button class="copy">복사</button><code>'+paint(text)+'</code></pre>'}
  },extensions:[
  // Korean particles can follow punctuation in bold text without a space.
  // Keep standard Markdown behavior in all other contexts.
@@ -124,7 +128,7 @@ export function render(source,locked=false,format='markdown'){
   const ref=references.get(t.key)
   if(!ref)return esc(t.raw)
   const text='('+esc(ref.number)+')'
-  return locked?text:'<a href="#'+ref.anchor+'">'+text+'</a>'
+  return locked&&!editing?text:'<a href="#'+ref.anchor+'">'+text+'</a>'
  }},
  {name:'equation',level:'inline',start:s=>s.search(/\$|\\begin\{equation\*?\}/),tokenizer(s){
   if(/^\$[.,;}]|^\$\d[\d,.]*(?:[ \t]+[a-z가-힣]+)*[ \t]+\$\d/i.test(s))return
@@ -134,7 +138,7 @@ export function render(source,locked=false,format='markdown'){
   if(m)return {type:'equation',raw:m[0],tex:m[1],block:s.startsWith('$$')}
  },renderer(t){
   const tex=t.tex.replace(/\\eqref\{([\w:.-]+)\}/g,(_,key)=>'\\text{('+(references.get(key)?.number??'?')+')}')
-  const body=math(tex,t.block)
+  const body=richAtom({tag:'math',tex,block:t.block},math(tex,t.block),esc,editing,true)
   return t.anchor?'<span id="'+t.anchor+'">'+body+'</span>':body
  }},
  {name:'inset',level:'block',start:s=>s.search(/^:::/m),tokenizer(s){
@@ -144,8 +148,9 @@ export function render(source,locked=false,format='markdown'){
  {name:'demo',level:'block',start:s=>s.search(/^<(ValueIterationDemo|DenoiseDemo)/m),tokenizer(s){
   const m=/^<(ValueIterationDemo|DenoiseDemo)(?: gamma=\{(0(?:\.\d+)?|1(?:\.0+)?)\})? *\/> *(?:\n|$)/.exec(s)
   if(m)return {type:'demo',raw:m[0],kind:m[1],gamma:m[2]||'1'}
- },renderer:t=>'<div class="lab" data-kind="'+t.kind+'" data-gamma="'+t.gamma+'"></div>'}
+ },renderer:t=>richAtom({tag:'demo',kind:t.kind,gamma:+t.gamma},'<div class="lab" data-kind="'+t.kind+'" data-gamma="'+t.gamma+'"></div>',esc,editing)}
  ]})
- const html=md.parse(source.replaceAll('\r\n','\n')).replaceAll('<table>','<div class="scroll"><table>').replaceAll('</table>','</table></div>')
+ let html=md.parse(source.replaceAll('\r\n','\n'))
+ if(!editing)html=html.replaceAll('<table>','<div class="scroll"><table>').replaceAll('</table>','</table></div>')
  return {html,toc}
 }

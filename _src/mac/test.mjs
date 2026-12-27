@@ -21,7 +21,7 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   fs.mkdirSync(join(src,'assets'))
   for(const f of fs.readdirSync('assets').filter(f=>f.endsWith('.mjs')||f==='reading-time.js'))fs.copyFileSync('assets/'+f,join(src,'assets',f))
   fs.mkdirSync(join(site,'assets'))
-  fs.copyFileSync('assets/decrypt.mjs',join(site,'assets/decrypt.mjs'))
+  for(const f of ['assets/decrypt.mjs','assets/rich.mjs','assets/charts.mjs','assets/locked.js','assets/labs.js','render.mjs'])fs.copyFileSync(f,join(site,f))
   fs.writeFileSync(join(site,'protected-index.json'),'[]')
   fs.writeFileSync(join(site,'keep.txt'),'other')
   git('init','-b','master');git('add','.');git('commit','-m','Test site')
@@ -62,9 +62,12 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   const pass=crypto.randomUUID(),next=crypto.randomUUID()
   const publish=(key,pass,rev)=>send({action:'publish',key,pass,confirm:pass,rev})
   const save=input=>send({action:'save',input})
+  const richBody=(...children)=>JSON.stringify({v:1,children})
   await t.test('Bulk migration requires explicit unpublished originals and matches saved revisions',async()=>{
    const original=await send({action:'open',key:'p02'})
-   const entry={...original,tag:'',summary:'',body:original.body+'\n\n수정한 글'}
+   const entry={...original,tag:'',summary:'',format:'rich',body:richBody(
+    {tag:'p',children:['수정한 글']},{tag:'img',src:'./media/p14-01.webp',alt:'이전 원본',width:100}
+   )}
    const batch=input=>send({action:'publishBatch',input})
    const a={key:'p02',pass,confirm:pass,rev:0},b={key:'s02',pass:next,confirm:next,rev:0}
    const before=head()
@@ -79,6 +82,7 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    const prior=await send({action:'revision',key:a.key,rev:0})
    assert.deepEqual(prior.images,original.images)
    assert.equal(prior.body,original.body)
+   assert.equal(prior.format??'markdown','markdown')
    assert.equal((await send({action:'open',key:a.key})).body,entry.body)
    assert.equal(head(),before)
    const submitting=batch([{...a,rev:saved.rev},b])
@@ -88,7 +92,10 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    assert.equal(git('--git-dir',remote,'rev-parse','master^').toString().trim(),before)
    assert.deepEqual(git('--git-dir',remote,'diff','--name-only',before,'master').toString().trim().split('\n'),
     ['protected-index.json','sealed/p02.bin','sealed/s02.bin'])
-   assert.equal((await decrypt(a.key,get('sealed/p02.bin'),pass))[0].body,entry.body)
+   const [converted]=await decrypt(a.key,get('sealed/p02.bin'),pass)
+   assert.equal(converted.body,entry.body)
+   assert.equal(converted.format,'rich')
+   assert.deepEqual(converted.images,original.images)
    const privatePost=(await decrypt(b.key,get('sealed/s02.bin'),next))[0]
    assert.equal(privatePost.title,'잠긴 글 15')
    assert.deepEqual(Object.keys(privatePost.images),['./media/p15-01.webp'])
@@ -220,6 +227,63 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    assert.equal(record.format,'text')
    assert.equal(record.title,title)
    assert.equal(record.body,lockedBody)
+  })
+  await t.test('Rich formats survive revision, publication, reopening and encryption',async()=>{
+   const draft=await send({action:'new',format:'rich'})
+   assert.equal(draft.format,'rich')
+   assert.deepEqual(JSON.parse(draft.body),{v:1,children:[]})
+   const before=head(),slug='rich-manuscript',title='서식과 실험'
+   const open=()=>send({action:'open',key:draft.key})
+   const blank=await save({...draft,title,slug})
+   await assert.rejects(publish(draft.key,undefined,blank.rev),/본문/)
+   await assert.rejects(save({...await open(),body:richBody({tag:'script'})}),/서식/)
+   assert.equal((await open()).rev,blank.rev)
+   for(const src of ['https://example.invalid/a.png','attachment:012345abcdef','./media/p999-01.webp']){
+    const saved=await save({...await open(),body:richBody({tag:'img',src})})
+    await assert.rejects(publish(draft.key,undefined,saved.rev),/사진/)
+   }
+   assert.equal(head(),before)
+   const photo={tag:'img',src:'data:image/webp;base64,'+original.images['./media/p12-01.webp'],alt:'실험',width:60}
+   const body=richBody({tag:'h2',children:['연구 노트']},{tag:'p',children:[{tag:'strong',children:['한글 문단']}]},
+    {tag:'table',children:[{tag:'tr',children:[{tag:'td',children:['결과']}]}]},
+    {tag:'math',tex:'x^2',block:true},photo,{tag:'demo',kind:'DenoiseDemo'},
+    {tag:'chart',kind:'bar',title:'데이터',labels:['A','B'],series:[{name:'y',values:[4,9]}]})
+   const untitled=await save({...await open(),title:'',body})
+   assert.equal((await send({action:'list'})).items.find(p=>p.key===draft.key).suggestedTitle,'연구 노트')
+   const titled=await save({...await open(),title})
+   const revision=await send({action:'revision',key:draft.key,rev:untitled.rev})
+   assert.equal(revision.body,body)
+   assert.equal(revision.format,'rich')
+   await publish(draft.key,undefined,titled.rev)
+   const raw=get('_src/posts/'+slug+'.md').toString()
+   assert.equal(JSON.parse(raw.split('\n')[1]).format,'rich')
+   assert.equal(raw.slice(raw.indexOf('\n---\n')+5),body)
+   const html=get(slug+'.html').toString()
+   for(const fragment of ['<strong>한글 문단</strong>','<table','katex','data-kind="DenoiseDemo"','데이터',photo.src])assert.ok(html.includes(fragment),fragment)
+   assert.ok(get('search.js').includes('한글 문단'))
+   assert.ok(!get('search.js').includes(photo.src))
+   assert.equal((await open()).format,'rich')
+   assert.equal((await open()).body,body)
+
+   const privateDraft=await send({action:'new',format:'rich'})
+   const marker=crypto.randomUUID(),privateTitle=crypto.randomUUID()
+   const lockedBody=richBody({tag:'p',children:[marker]},photo)
+   const bad=await save({...privateDraft,secret:true,title:privateTitle,body:richBody({tag:'img',src:'./media/p14-01.webp'})})
+   await assert.rejects(publish(privateDraft.key,pass,bad.rev),/사진/)
+   const locked=await save({...privateDraft,rev:bad.rev,secret:true,title:privateTitle,body:lockedBody})
+   await publish(privateDraft.key,pass,locked.rev)
+   const bin='sealed/'+privateDraft.key+'.bin'
+   const paths=git('--git-dir',remote,'diff','--name-only','master^','master').toString().trim().split('\n')
+   assert.deepEqual(paths,['protected-index.json',bin])
+   for(const path of paths){
+    const content=get(path)
+    assert.ok(!content.includes(marker)&&!content.includes(privateTitle)&&!content.includes(pass))
+   }
+   const [record]=await decrypt(privateDraft.key,get(bin),pass)
+   assert.equal(record.format,'rich')
+   assert.equal(record.title,privateTitle)
+   assert.equal(record.body,lockedBody)
+   assert.deepEqual(record.images,{})
   })
   for(const file of fs.readdirSync('.private/studio/drafts')){
    const data=fs.readFileSync('.private/studio/drafts/'+file)

@@ -1,7 +1,10 @@
 const el=id=>document.getElementById(id)
 const fields=['title','date','subject','tag','slug','summary','body']
 const pending=new Map()
-let writingFormat='text',zoom=0
+let writingFormat='rich',zoom=0,original=null
+const isVisual=()=>writingFormat==='rich'
+const activePane=()=>isVisual()?el('visualBody'):el('body')
+const focusBody=(end=false)=>isVisual()?visual.focus(end):el('body').focus({preventScroll:true})
 const isPlain=()=>writingFormat==='text'
 const cursors=new Map()
 let counter=0,current=null,entries=[],auth={},tab='all',working=false,loginBusy=false,publishing=false,afterLogin=false
@@ -132,29 +135,34 @@ function paintManuscript(box,text,doc,local=false){
    img.removeAttribute('data-private')
   }
   hydrate(box)
- }catch{box.textContent='Markdown 형식을 확인하세요.'}
+ }catch{box.textContent='원고에 표시할 수 없는 부분이 있어요. 서식을 확인하세요.'}
 }
 let painted=null
 function preview(){
- const text=el('body').value
+ const text=isVisual()?visual.body():el('body').value
  if(painted===text)return
  painted=text
- const plain=isPlain()?text.replace(textImageLine,'').trim():text.replace(/!\[[^\]\n]*\]\([^)]+\)/g,'').replace(/\[([^\]\n]+)\]\([^)]+\)/g,'$1').replace(/^(?:#{1,6}|>|-) +/gm,'').trim()
+ const plain=isVisual()?visual.text:isPlain()?text.replace(textImageLine,'').trim():text.replace(/!\[[^\]\n]*\]\([^)]+\)/g,'').replace(/\[([^\]\n]+)\]\([^)]+\)/g,'$1').replace(/^(?:#{1,6}|>|-) +/gm,'').trim()
  const words=(plain.match(/\S+/g)||[]).length
- el('length').textContent=plain.length.toLocaleString()+'자 · '+words.toLocaleString()+' 단어 · 약 '+(text.trim()?readingTime(text):0)+'분'
+ el('length').textContent=plain.length.toLocaleString()+'자 · '+words.toLocaleString()+' 단어 · 약 '+(plain.trim()?readingTime(isVisual()?plain:text):0)+'분'
  const box=el('preview')
- paintManuscript(box,text,current,true)
- const outline=el('outline'),headings=[...box.querySelectorAll(':is(h1,h2,h3,h4,h5,h6)[id]')].filter(h=>h.textContent.trim())
+ const editing=isVisual()&&el('panes').dataset.mode==='edit'
+ if(!editing)paintManuscript(box,isVisual()?visual.expanded():text,current,true)
+ const outline=el('outline'),headings=[...(editing?activePane():box).querySelectorAll('h1,h2,h3,h4,h5,h6')].filter(h=>h.textContent.trim()&&!h.closest('.lab,[data-qx-node]'))
  outline.hidden=!headings.length
  outline.replaceChildren(new Option('목차 · '+headings.length,''))
  for(const h of headings){
   const name=h.textContent.trim()
-  outline.add(new Option('　'.repeat(Math.max(0,+h.tagName.slice(1)-2))+name.slice(0,65),h.id))
+  outline.add(new Option('　'.repeat(Math.max(0,+h.tagName.slice(1)-2))+name.slice(0,65),editing?'@'+headings.indexOf(h):h.id))
  }
  syncPreview()
  if(!el('findBar').hidden)searchBody(false)
 }
-function record(){return {format:writingFormat,key:current.key,rev:current.rev,secret:el('visibility').value==='locked',...Object.fromEntries(fields.map(f=>[f,f==='body'?expand(el(f).value):el(f).value]))}}
+function record(){
+ const data=Object.fromEntries(fields.filter(k=>k!=='body').map(k=>[k,el(k).value]))
+ const content=isVisual()?(original&&!visual.changed?original:{format:'rich',body:visual.expanded()}):{format:writingFormat,body:expand(el('body').value)}
+ return {...data,...content,key:current.key,rev:current.rev,secret:el('visibility').value==='locked'}
+}
 async function flush(){
  clearTimeout(timer)
  // A navigation or manual save can overlap autosave. Wait for every newer
@@ -188,20 +196,45 @@ function change(){
 function writingUI(){
  selected('language','format',writingFormat)
  el('editor').classList.toggle('plain',isPlain())
- el('exportLabel').textContent=isPlain()?'텍스트 내보내기 (.txt)':'Markdown 내보내기 (.md)'
+ el('editor').classList.toggle('visual',isVisual())
+ el('exportLabel').textContent=isVisual()?'서식 원고 내보내기 (.qxxiit)':isPlain()?'텍스트 내보내기 (.txt)':'Markdown 내보내기 (.md)'
  el('body').placeholder=isPlain()?'바로 쓰세요. 줄바꿈과 기호는 그대로 남아요.':'Markdown으로 작성하세요. 수식, 표, 코드와 그림도 넣을 수 있어요.'
  el('body').setAttribute('aria-label',isPlain()?'일반 텍스트 본문':'Markdown 본문')
  el('title').placeholder='제목은 나중에 적어도 돼요'
 }
+function enterVisual(format,body,doc){
+ original=format==='rich'?null:{format,body}
+ // Some migrated posts were saved as literal text in v1.3. Detect the old
+ // tables only in imported manuscripts. Keep the unmodified source on disk.
+ const migrated=migratedSource({...doc,body,format})
+ visual.load(format==='rich'&&!body?'{"v":1,"children":[]}':body,migrated?'markdown':format,doc.images||{})
+ writingFormat='rich'
+}
 function show(p){
  clearTimeout(previewTimer);current=p;dirty=false
  painted=null;hideMenus();closeSearch()
- writingFormat=p.format==='text'?'text':'markdown'
+ images.clear();el('preview').replaceChildren()
+ try{
+  enterVisual(p.format||'markdown',p.body||'',p)
+ }catch(error){
+  // Unsupported imported image paths may be editable in source mode.
+  // Never bind a failed document to the preceding manuscript's controls.
+  el('visualBody').replaceChildren();original=null
+  if(p.format==='rich'){
+   current=null;el('editor').hidden=el('modes').hidden=true
+   el('welcome').hidden=false;el('publish').disabled=true
+   for(const id of ['saveDoc','exportDoc','showFind','revisions','focus'])el(id).disabled=true
+   el('saveState').textContent='원고 확인 필요'
+   throw error
+  }
+  writingFormat=p.format==='text'?'text':'markdown'
+  toast('바로 표시할 수 없는 서식이 있어 원문으로 열었어요. '+error.message)
+ }
  writingUI()
- mode(isPlain()?'edit':'split')
+ mode('edit',false)
  el('editor').hidden=el('modes').hidden=false;el('welcome').hidden=true
  for(const id of ['saveDoc','exportDoc','showFind','revisions','focus'])el(id).disabled=false
- for(const f of fields)el(f).value=f==='body'?compact(p.body||''):p[f]||''
+ for(const f of fields)el(f).value=f==='body'?(isVisual()?'':compact(p.body||'')):p[f]||''
  el('body').setSelectionRange(0,0)
  el('visibility').value=p.secret?'locked':'public';el('visibility').disabled=!!p.fixed
  el('slug').disabled=!!p.fixed;el('settings').hidden=true
@@ -209,9 +242,7 @@ function show(p){
  el('saveState').textContent=p.draft?'저장된 초안':p.live?'발행됨':'백업에서 가져옴'
  scope();preview();draw()
  const saved=cursors.get(p.key)
- el('body').scrollTop=saved?.scroll||0
- if(saved)el('body').setSelectionRange(saved.a,saved.b)
- else if(p.draft)el('body').setSelectionRange(el('body').value.length,el('body').value.length)
+ activePane().scrollTop=saved?.scroll||0
  el('preview').scrollTop=0;syncPreview()
  const list=el('items'),active=list.querySelector('.selected')
  if(active){
@@ -222,17 +253,17 @@ function show(p){
 }
 const switchTo=safeAction(async (key,imported=null)=>{
  if(working||publishing||loginBusy||key===current?.key&&key)return
- if(!key&&!imported&&current?.draft&&!current.fixed&&!el('body').value&&!el('title').value&&!dirty&&!current.rev){
-  mode('edit');bodyField.focus();return
+ if(!key&&!imported&&current?.draft&&!current.fixed&&(isVisual()?visual.empty:!el('body').value)&&!el('title').value&&!dirty&&!current.rev){
+  mode('edit');focusBody();return
  }
- if(current)cursors.set(current.key,{a:bodyField.selectionStart,b:bodyField.selectionEnd,scroll:bodyField.scrollTop})
+ if(current)cursors.set(current.key,{scroll:activePane().scrollTop})
  if(focused)toggleFocus()
  if(importingImages){toast('이미지를 불러오는 중입니다. 잠시 후 다시 시도하세요.');return}
  working=true;el('desk').inert=true
  try{
   await flush()
-  const p=key?await api('open',{key}):await api('new',{format:imported?.format||'text'})
-  if(!key)p.format=imported?.format||'text'
+  const p=key?await api('open',{key}):await api('new',{format:imported?.format||'rich'})
+  if(!key)p.format=imported?.format||'rich'
   if(!key&&imported){
    Object.assign(p,imported)
    p.rev=(await api('save',{input:p})).rev
@@ -243,8 +274,9 @@ const switchTo=safeAction(async (key,imported=null)=>{
   show(p)
  }finally{working=false;el('desk').inert=false}
  if(!key||current.draft){
-  bodyField.focus({preventScroll:true})
-  if(!cursors.has(current.key)&&current.draft){bodyField.scrollTop=bodyField.scrollHeight;syncPreview()}
+  const end=!cursors.has(current.key)&&current.draft
+  focusBody(end)
+  if(end){activePane().scrollTop=activePane().scrollHeight;syncPreview()}
  }
 })
 function openLogin(fromPublish){
@@ -276,7 +308,7 @@ async function connect(kind){
 function confirmPublication(){
  const p=current
  el('access').textContent=p.secret?'PASSWORD PROTECTED':'PUBLIC'
- el('confirmTitle').textContent=p.title?.trim()||titleIdea(p.body,writingFormat)
+ el('confirmTitle').textContent=p.title?.trim()||titleIdea(p.body,p.format||'markdown')
  el('titleNotice').hidden=!!p.title?.trim()
  el('reason').textContent=p.secret?(p.live?'이번에 입력한 비밀번호로 다시 잠급니다. 이전 버전은 당시 비밀번호로 계속 열 수 있어요.':'이 글의 비밀번호를 직접 정하세요. 발행 후 비밀번호를 아는 사람만 제목과 본문을 열 수 있습니다.'):'qxxiit.github.io/'+p.slug+'.html 에 제목과 본문, 첨부 이미지를 공개합니다.'
  el('setPassword').hidden=!p.secret
@@ -292,11 +324,14 @@ const beginPublish=safeAction(async()=>{
  working=true
  try{
  await flush()
- if(!current.body?.trim()){toast('본문을 먼저 적어 주세요.');bodyField.focus();return}
- if(!current.title?.trim()&&!titleIdea(current.body,writingFormat)){toast('제목을 입력하세요.');el('title').focus();return}
+ if(isVisual()?visual.empty:!current.body?.trim()){toast('본문을 먼저 적어 주세요.');focusBody();return}
+ if(!current.title?.trim()&&!titleIdea(current.body,current.format||'markdown')){toast('제목을 입력하세요.');el('title').focus();return}
  if(!current.date){el('settings').hidden=false;scope();el('date').focus();toast('작성일을 확인하세요.');return}
  preview()
- if(el('preview').querySelector('.missing')&&current.secret){toast('잠긴 글에는 이미지 파일을 직접 첨부하세요.');return}
+ if(isVisual()?visual.missing:el('preview').querySelector('.missing')&&current.secret){toast('불러올 수 없는 이미지가 있어요. 파일을 직접 첨부하세요.');return}
+ if(isVisual()&&migratedSource(current)){
+  original=null;change();await flush()
+ }
  if(!auth.connected)openLogin(true)
  else confirmPublication()
  }finally{working=false}
@@ -357,6 +392,8 @@ el('visibility').onchange=()=>{scope();change()}
 for(const b of el('filter').querySelectorAll('button'))b.onclick=()=>{tab=b.dataset.tab;selected('filter','tab',tab);draw()}
 
 const bodyField=el('body')
+const visual=createVisual({paper:el('visualBody'),bar:el('visualBar'),notify:toast,onChange:change,
+ onFiles:files=>files?addImages([...files]).catch(report):el('pick').click()})
 let focused=false,previousMode='split',importingImages=false
 function hideMenus(){
  for(const trigger of document.querySelectorAll('.dropdown [aria-controls]')){
@@ -374,13 +411,16 @@ for(const trigger of document.querySelectorAll('.dropdown [aria-controls]')){
  trigger.parentNode.onfocusout=e=>{if(e.relatedTarget&&!trigger.parentNode.contains(e.relatedTarget))hideMenus()}
 }
 document.addEventListener('click',e=>{if(!e.target.closest('.dropdown [aria-controls]'))hideMenus()})
-function mode(value){
+function mode(value,paint=true){
  selected('modes','mode',value)
  if(value==='preview')closeSearch()
  el('panes').dataset.mode=value
- el('format').hidden=isPlain()||value==='preview'
+ el('format').hidden=writingFormat!=='markdown'||value==='preview'
+ el('visualBar').hidden=el('visualBody').hidden=!isVisual()||value==='preview'
+ el('body').hidden=isVisual()||value==='preview'
  el('plainImage').hidden=!isPlain()||value==='preview'
  el('sync').hidden=value!=='split'
+ if(paint&&current){painted=null;preview()}
  if(value==='split')syncPreview()
 }
 for(const b of el('modes').querySelectorAll('button'))b.onclick=()=>mode(b.dataset.mode)
@@ -391,22 +431,41 @@ function toggleFocus(){
  el('shell').classList.toggle('focused',focused)
  el('exitFocus').hidden=!focused
  mode(focused?'edit':previousMode)
- if(el('panes').dataset.mode!=='preview')bodyField.focus()
+ if(el('panes').dataset.mode!=='preview')focusBody()
 }
 el('focus').onclick=el('focusQuick').onclick=el('exitFocus').onclick=toggleFocus
 el('title').onkeydown=e=>{
  if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229&&!e.metaKey&&!e.ctrlKey){
   e.preventDefault()
-  if(el('panes').dataset.mode==='preview')mode(isPlain()?'edit':'split')
-  bodyField.focus()
+  if(el('panes').dataset.mode==='preview')mode(writingFormat==='markdown'?'split':'edit')
+  focusBody()
  }
 }
-for(const b of el('language').querySelectorAll('button'))b.onclick=()=>{
- if(!current||working||writingFormat===b.dataset.format)return
- writingFormat=b.dataset.format;painted=null
- writingUI();mode(isPlain()?'edit':'split')
- change();preview();bodyField.focus({preventScroll:true})
-}
+for(const b of el('language').querySelectorAll('button'))b.onclick=safeAction(async()=>{
+ const next=b.dataset.format
+ if(!current||working||importingImages||writingFormat===next)return
+ let save=false
+ if(next==='rich'){
+  enterVisual(writingFormat,expand(bodyField.value),current)
+ }else if(isVisual()){
+  if((!original||visual.changed)&&!visual.empty){
+   const ask=el('copyAs');ask.returnValue=''
+   ask.showModal()
+   await new Promise(resolve=>ask.addEventListener('close',resolve,{once:true}))
+   if(ask.returnValue!=='ok')return
+   const doc={title:el('title').value,body:visual.plain,format:next,secret:true}
+   await switchTo(null,doc)
+   if(current.format!==next||current.body!==doc.body)return
+  }
+  const useOriginal=original&&!visual.changed
+  writingFormat=next
+  bodyField.value=compact(useOriginal?original.body:'')
+  save=!!original&&next!==original.format||visual.changed
+ }else{writingFormat=next;save=true}
+ painted=null;writingUI();mode(next==='markdown'?'split':'edit')
+ if(save)change()
+ focusBody()
+})
 function zoomText(delta){
  zoom=delta?Math.max(-3,Math.min(8,zoom+delta)):0
  el('editor').style.setProperty('--zoom',zoom+'px')
@@ -419,10 +478,10 @@ el('textSizeUp').onclick=()=>zoomText(1)
 function syncPreview(){
  if(el('sync').getAttribute('aria-pressed')!=='true'||el('panes').dataset.mode!=='split')return
  const box=el('preview')
- const ratio=bodyField.scrollTop/Math.max(1,bodyField.scrollHeight-bodyField.clientHeight)
+ const pane=activePane(),ratio=pane.scrollTop/Math.max(1,pane.scrollHeight-pane.clientHeight)
  box.scrollTop=ratio*(box.scrollHeight-box.clientHeight)
 }
-bodyField.onscroll=syncPreview
+el('visualBody').onscroll=bodyField.onscroll=syncPreview
 el('sync').onclick=()=>{
  const active=el('sync').getAttribute('aria-pressed')==='true'
  el('sync').setAttribute('aria-pressed',String(!active));syncPreview()
@@ -430,6 +489,11 @@ el('sync').onclick=()=>{
 el('outline').onchange=()=>{
  const id=el('outline').value
  if(!id)return
+ if(id.startsWith('@')){
+  const h=[...activePane().querySelectorAll('h1,h2,h3,h4,h5,h6')].filter(h=>h.textContent.trim()&&!h.closest('.lab,[data-qx-node]'))[+id.slice(1)]
+  h?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
+  el('outline').value='';return
+ }
  if(el('panes').dataset.mode==='edit'){
   if(focused)toggleFocus()
   mode('split')
@@ -504,6 +568,12 @@ const plainReplace=all=>{
  if(!matchPositions.length)return
  const term=el('find').value,replacement=el('replaceValue').value,text=bodyField.value
  const matches=all?matchPositions:[matchPositions[matchIndex]]
+ if(isVisual()){
+  visual.replace(matches,replacement)
+  searchBody(!all)
+  if(all)toast(matches.length+'곳을 바꿨어요. ⌘Z로 되돌릴 수 있어요.')
+  return
+ }
  const first=matches[0],last=matches.at(-1)+term.length
  // Leave embedded media untouched. A replacement in its token could
  // orphan the inline attachment when the new revision is saved.
@@ -534,7 +604,8 @@ el('replaceAll').onclick=()=>plainReplace(true)
 el('replaceValue').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();plainReplace(false)}}
 function searchBody(jump,delta=0){
  const term=el('find').value,all=[]
- if(term){
+ if(term&&isVisual())all.push(...visual.find(term))
+ else if(term){
   const regex=new RegExp(term.replace(/[.*+?^{}$()|[\]\\]/g,'\\$&'),'giu')
   for(const match of bodyField.value.matchAll(regex))all.push(match.index)
  }
@@ -545,6 +616,7 @@ function searchBody(jump,delta=0){
  el('prevMatch').disabled=el('nextMatch').disabled=!all.length
  if(!jump||!all.length)return
  const pos=all[matchIndex],box=bodyField
+ if(isVisual()){el('visualBody').focus({preventScroll:true});visual.select(pos,true);return}
  box.focus();box.setSelectionRange(pos,pos+term.length)
  // Mirror wrapping and line breaks to keep the selected occurrence visible.
  const mirror=document.createElement('div'),css=getComputedStyle(box)
@@ -565,13 +637,13 @@ function closeSearch(){
 function openSearch(){
  if(!current)return
  if(el('panes').dataset.mode==='preview')mode('split')
- const selected=bodyField.value.slice(bodyField.selectionStart,bodyField.selectionEnd)
+ const selected=isVisual()?visual.selected:bodyField.value.slice(bodyField.selectionStart,bodyField.selectionEnd)
  el('findBar').hidden=false
  if(selected&&selected.length<180&&!selected.includes('\n'))el('find').value=selected
  searchBody(false);el('find').focus();el('find').select()
 }
 el('showFind').onclick=openSearch
-el('closeFind').onclick=()=>{closeSearch();bodyField.focus()}
+el('closeFind').onclick=()=>{closeSearch();focusBody()}
 el('find').oninput=()=>{matchIndex=0;searchBody(false)}
 el('find').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();searchBody(true,e.shiftKey?-1:0)}}
 el('nextMatch').onclick=()=>searchBody(true,1)
@@ -589,15 +661,16 @@ async function addImages(files){
  if(files.some(f=>!/^image\/(png|jpeg|gif|avif|webp)$/.test(f.type)||!f.size||f.size>12000000)){
   toast('12MB 이하의 PNG, JPEG, GIF, WebP, AVIF 파일을 첨부하세요.');return
  }
- const doc=current,from=bodyField.selectionStart,to=bodyField.selectionEnd,initial=bodyField.value
+ const doc=current,before=version,rich=isVisual(),from=bodyField.selectionStart,to=bodyField.selectionEnd,initial=bodyField.value
  const total=files.reduce((n,f)=>n+4*Math.ceil(f.size/3)+60,0)
- if(total+new TextEncoder().encode(expand(initial)).length>24000000){
+ if(total+new TextEncoder().encode(rich?visual.expanded():expand(initial)).length>24000000){
   toast('첨부하면 본문이 24MB를 넘어요. 이미지 크기를 줄여 주세요.');return
  }
  importingImages=true
  try{
   const urls=await Promise.all(files.map(asDataURL))
-  if(doc!==current||bodyField.value!==initial){toast('입력 위치가 바뀌었어요. 이미지를 다시 첨부하세요.');return}
+  if(doc!==current||version!==before||rich!==isVisual()||bodyField.value!==initial){toast('입력 위치가 바뀌었어요. 이미지를 다시 첨부하세요.');return}
+  if(rich){visual.insertImages(urls);return}
   const label=initial.slice(from,to)
   const useLabel=files.length===1&&label.length>0&&label.length<120&&!/[\[\]\n]/.test(label)
   const markdown=urls.map(url=>'!['+(useLabel?label:'이미지')+']('+cacheImage(url)+')').join('\n\n')
@@ -618,7 +691,7 @@ bodyField.onpaste=e=>{
 }
 const importFile=safeAction(async file=>{
  if(!file||working||publishing||loginBusy||importingImages||document.querySelector('dialog[open]'))return
- if(!isWritingFile(file.name)||file.size>24000000)throw Error('24MB 이하의 .txt 또는 .md 파일을 선택하세요.')
+ if(!isWritingFile(file.name)||file.size>24000000)throw Error('24MB 이하의 .txt, .md 또는 .qxxiit 파일을 선택하세요.')
  const doc=fileDraft(file.name,await file.arrayBuffer())
  await switchTo(null,doc)
 })
@@ -642,7 +715,7 @@ document.addEventListener('drop',e=>{
  if(files.length===1&&isWritingFile(files[0].name))return importFile(files[0])
  if(files.some(f=>!f.type.startsWith('image/'))){toast('텍스트 파일은 한 번에 한 편씩 가져오세요.');return}
  if(!current){toast('이미지를 넣을 원고를 먼저 여세요.');return}
- if(el('panes').dataset.mode==='preview')mode(isPlain()?'edit':'split')
+ if(el('panes').dataset.mode==='preview')mode(writingFormat==='markdown'?'split':'edit')
  addImages(files).catch(report)
 })
 el('importDoc').onclick=el('importStart').onclick=()=>el('mdFile').click()
@@ -653,6 +726,11 @@ el('mdFile').onchange=()=>{
 el('exportDoc').onclick=safeAction(async()=>{
  if(!current||working||importingImages)return
  const doc=record()
+ if(isVisual()){
+  const md=portableRichFile({...doc,body:visual.expanded(),images:current.images||{}})
+  if(await api('exportMarkdown',{md,secret:doc.secret,format:'rich',title:doc.title}))toast('서식 원고를 저장했어요.')
+  return
+ }
  const md=(!isPlain()&&doc.title?'# '+doc.title+'\n\n':'')+doc.body.replace(/\]\((\.\/media\/p\d+-\d+\.webp)\)/g,(link,ref)=>
   current.images?.[ref]?'](data:image/webp;base64,'+current.images[ref]+')':link)
  const saved=await api('exportMarkdown',{md,secret:doc.secret,format:doc.format,title:doc.title})

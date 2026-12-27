@@ -115,14 +115,20 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         exporting = true
         let panel = NSSavePanel()
         let plain = cmd["format"] as? String == "text"
-        let ext = plain ? "txt" : "md"
+        let rich = cmd["format"] as? String == "rich"
+        let ext = rich ? "qxxiit" : (plain ? "txt" : "md")
         let title = (cmd["title"] as? String ?? "").components(separatedBy:CharacterSet(charactersIn:"/:").union(.controlCharacters)).joined(separator:"-").trimmingCharacters(in:CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn:".")))
         let secret = cmd["secret"] as? Bool == true
-        panel.title = plain ? "텍스트 내보내기" : "Markdown 내보내기"
+        panel.title = rich ? "서식 있는 원고 내보내기" : (plain ? "텍스트 내보내기" : "Markdown 내보내기")
         panel.nameFieldStringValue = (secret || title.isEmpty ? "qxxiit" : String(title.prefix(64))) + "." + ext
-        panel.allowedContentTypes = [UTType(filenameExtension:ext) ?? .plainText]
+        panel.allowedContentTypes = [UTType(filenameExtension:ext) ?? (rich ? .data : .plainText)]
         panel.canCreateDirectories = true
-        let detail = plain ? "본문을 UTF-8 텍스트로 저장합니다. 이미지는 텍스트 데이터로 포함됩니다." : "제목과 본문을 Markdown 파일로 저장합니다. 첨부한 이미지가 포함됩니다."
+        let detail: String
+        if rich {
+            detail = "제목, 본문, 서식과 첨부 이미지를 .qxxiit 파일에 함께 저장합니다. 파일을 다시 열면 새 초안으로 가져옵니다."
+        } else {
+            detail = plain ? "본문을 UTF-8 텍스트로 저장합니다. 이미지는 텍스트 데이터로 포함됩니다." : "제목과 본문을 Markdown 파일로 저장합니다. 첨부한 이미지가 포함됩니다."
+        }
         panel.message = secret ? "잠긴 원고를 비밀번호 없이 저장합니다. 나만 볼 수 있는 폴더를 선택하세요. " + detail : detail
         panel.beginSheetModal(for:window) { result in
             self.exporting = false

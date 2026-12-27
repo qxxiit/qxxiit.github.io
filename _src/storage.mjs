@@ -3,7 +3,8 @@ import {exportSite} from './publish.mjs'
 import fs from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {readPost,published,build,slugOk} from './build.mjs'
-import {titleIdea} from './mac/writing.mjs'
+import {titleIdea,checkRichManuscript} from './mac/writing.mjs'
+import {validateRich} from './assets/rich.mjs'
 const dir='.private/'
 const file=s=>dir+s+'.json'
 function atomic(path,str){
@@ -23,7 +24,7 @@ export function list(){
  map.set(slug,{...content(slug),draft:true})
  }
  return [...map.values()].map(({slug,title,tag,draft,published,body,format='markdown'})=>({
-  slug,title,tag,draft,published,format,suggestedTitle:!title?.trim()&&format==='text'?titleIdea(body,format):''
+  slug,title,tag,draft,published,format,suggestedTitle:!title?.trim()&&['rich','text'].includes(format)?titleIdea(body,format):''
  }))
 }
 export function save(p,publish=false){
@@ -34,11 +35,12 @@ export function save(p,publish=false){
  const target='posts/'+slug+'.md'
  const published=fs.existsSync(target)
  if(!p.published&&published)throw Error('이미 발행된 주소입니다.')
- // A legacy client may omit format. Keep an existing plain draft plain.
+ // A legacy client may omit format. Keep the saved document's format.
  const format=p.format??((published||fs.existsSync(file(slug)))?content(slug).format:undefined)??'markdown'
- if(!['text','markdown'].includes(format))throw Error('글 형식을 확인하세요.')
+ if(!['text','markdown','rich'].includes(format))throw Error('글 형식을 확인하세요.')
+ if(format==='rich')validateRich(body)
  fs.mkdirSync(dir,{recursive:true,mode:0o700})
- const meta={title,date,tag,subject,summary,...(format==='text'?{format}:{})}
+ const meta={title,date,tag,subject,summary,...(format==='markdown'?{}:{format})}
  if(published){
   const existing=readPost(slug)
   if(existing.originalId)meta.originalId=existing.originalId
@@ -47,6 +49,9 @@ export function save(p,publish=false){
  atomic(file(slug),JSON.stringify({...meta,slug,body}))
  if(!publish)return {draft:true}
  if(!title.trim()||!body.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('제목, 본문, 날짜를 입력하세요.')
+ if(format==='rich')checkRichManuscript(body,{requireContent:true,localImage:node=>{
+  if(!fs.existsSync('../'+node.src))throw Error('사진을 찾을 수 없어요. 이미지를 다시 첨부해 주세요.')
+ }})
  const previous=published?fs.readFileSync(target):null
  atomic(target,'---\n'+JSON.stringify(meta)+'\n---\n'+body)
  try{build(true)}catch(err){

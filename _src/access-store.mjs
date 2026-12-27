@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import {join} from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
+import {checkRichManuscript} from './mac/writing.mjs'
 const read=path=>JSON.parse(fs.readFileSync(path,'utf8'))
 const digest=data=>createHash('sha256').update(data).digest('hex')
 export const draftId=slug=>'n'+digest(slug+'.json').slice(0,24)
@@ -43,12 +44,22 @@ export function storeFor(root='../../private-backups',local='.private'){
    const name='p'+row.number+'-'+String(j).padStart(2,'0')+'.webp'
    images['./media/'+name]=fs.readFileSync(join(root,'secret-images',name)).toString('base64')
   }
-  return {title:p.title,subject:p.subject||p.tag||'',date:p.date,body:p.body,images,...(p.format==='text'?{format:'text'}:{})}
+  return {title:p.title,subject:p.subject||p.tag||'',date:p.date,body:p.body,images,...(['text','rich'].includes(p.format)?{format:p.format}:{})}
+ }
+ // The desktop editor may reopen a partially written draft before its
+ // photos are resolved. Only require publishable content when sealing it.
+ function readDraft(id){
+  const row=entries().get(id)
+  if(!row?.file)throw Error('Unknown entry')
+  return post(row)
  }
  function prepare(id){
   const rows=entries()
   if(!rows.has(id))throw Error('Unknown entry')
   const posts=id==='owner'?[...rows.values()].filter(x=>x.id.startsWith('s')).map(post):[post(rows.get(id))]
+  for(const p of posts)if(p.format==='rich')checkRichManuscript(p.body,{requireContent:true,localImage:node=>{
+   if(!p.images[node.src])throw Error('잠긴 글의 원본 사진을 찾을 수 없어요. 다시 첨부해 주세요.')
+  }})
   return {posts,version:fs.existsSync(fileFor(id))?digest(fs.readFileSync(fileFor(id))):'new'}
  }
  function save(id,data,previous){
@@ -67,5 +78,5 @@ export function storeFor(root='../../private-backups',local='.private'){
   if(!fs.existsSync(pending))return []
   return fs.readdirSync(pending).filter(f=>f.endsWith('.bin')&&valid(f.slice(0,-4))).map(f=>f.slice(0,-4)).sort()
  }
- return {list,prepare,save,localBytes,prepared}
+ return {list,prepare,save,localBytes,prepared,readDraft}
 }

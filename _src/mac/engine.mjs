@@ -6,7 +6,8 @@ import {pathToFileURL} from 'node:url'
 import {published,slugOk} from '../build.mjs'
 import {storeFor} from '../access-store.mjs'
 import {normalizeHome} from '../home.mjs'
-import {titleIdea} from './writing.mjs'
+import {titleIdea,migratedSource} from './writing.mjs'
+import {validateRich} from '../assets/rich.mjs'
 import {art} from '../archive.mjs'
 import {loginInfo,login,oid,publish,publishHome,publishLocked,stop} from './publisher.mjs'
 
@@ -24,6 +25,8 @@ const read=path=>JSON.parse(fs.readFileSync(path,'utf8'))
 const idOK=k=>typeof k==='string'&&(/^[ps]\d\d$|^n[a-f0-9]{24}$/.test(k)||(k.startsWith('a-')&&slugOk(k.slice(2))))
 const date=()=>new Date(Date.now()+32400000).toISOString().slice(0,10)
 const fields=['title','body','date','tag','subject','summary','slug']
+const knownFormat=format=>['rich','text'].includes(format)?format:'markdown'
+const blankRich=JSON.stringify({v:1,children:[]})
 // Each native request runs in its own Node process. Keep the version check,
 // remote write and local acknowledgement inside a single document lock.
 async function withLock(key,work){
@@ -55,7 +58,7 @@ function versions(key){
 }
 function snapshot(before,path){
  const {key,rev=0,images,link,...post}=before
- if(!post.title&&!post.body)return
+ if(!post.title&&(!post.body||post.body===blankRich&&post.format==='rich'))return
  const dir=historyDir(key),target=dir+rev+'.json'
  fs.mkdirSync(dir,{recursive:true,mode:0o700})
  // Draft files are immutable after rename. A hard link avoids copying a
@@ -110,16 +113,16 @@ export function desk(send=()=>{},fixture){
   if(fromDisk)p=read(path)
   else if(basePosts.has(key)){
    const {slug,title,subject,date,tag,summary,body,created,originalId,format}=basePosts.get(key)
-   p={key,slug,title,subject,date,tag,summary,body,created,originalId,format:format==='text'?'text':'markdown',secret:false,fixed:true,live:true,
+   p={key,slug,title,subject,date,tag,summary,body,created,originalId,format:knownFormat(format),secret:false,fixed:true,live:true,
     version:oid(fs.readFileSync('posts/'+slug+'.md'))}
   }else if(hidden.has(key)){
    const row=hidden.get(key)
    p={key,title:row.title,date:row.date,secret:true,group:row.group,slug:'',fixed:true,live:false}
-   if(withImages)Object.assign(p,store.prepare(key).posts[0])
+   if(withImages)Object.assign(p,store.readDraft(key))
   }else stop('원고를 찾을 수 없어요.')
   if(p.key!==key||typeof p.secret!=='boolean'||(hidden.has(key)&&!p.secret))stop('원고와 공개 범위를 확인하세요.')
   if(withImages){
-   if(hidden.has(key)&&!p.images)p.images=store.prepare(key).posts[0].images
+   if(hidden.has(key)&&!p.images)p.images=store.readDraft(key).images
    if(!p.secret&&basePosts.has(key)){
     p.images={}
     for(const [ref]of p.body.matchAll(/\.\/media\/p\d+-\d+\.webp/g)){
@@ -144,7 +147,7 @@ export function desk(send=()=>{},fixture){
   if(input.secret!==p.secret&&p.fixed)stop('이 글의 공개 범위는 고정되어 있습니다.')
   if(!p.fixed)p.secret=!!input.secret
   if(input.format!==undefined){
-   if(!['text','markdown'].includes(input.format))stop('글 형식을 확인하세요.')
+   if(!['text','markdown','rich'].includes(input.format))stop('글 형식을 확인하세요.')
    p.format=input.format
   }
   for(const f of fields){
@@ -153,6 +156,9 @@ export function desk(send=()=>{},fixture){
    p[f]=input[f]
   }
   if(Buffer.byteLength(p.body)>24000000)stop('본문이 24MB를 넘었습니다. 이미지를 줄여 주세요.')
+  if(p.format==='rich'){
+   try{validateRich(p.body)}catch{stop('원고 서식을 확인하세요. 기존 초안은 그대로 유지됩니다.')}
+  }
   delete p.images;delete p.link
   p.draft=true;p.rev=(p.rev||0)+1;p.updated=Date.now()
   snapshot(before,file(p.key))
@@ -184,6 +190,7 @@ export function desk(send=()=>{},fixture){
     // addresses or visibility supplied by the batch dialog.
     return {key,pass,confirm,pending:receipt(key),load:()=>{
      const post=data(key,true)
+     if(migratedSource(post))post.format='markdown'
      posts.set(key,post)
      return post
     }}
@@ -215,7 +222,7 @@ export function desk(send=()=>{},fixture){
   }
   if(action==='new'){
    const key='n'+randomBytes(12).toString('hex')
-   const post={key,date:date(),format:format==='text'?'text':'markdown',title:'',subject:'Notes',summary:'',tag:'Notes',slug:'post-'+key.slice(1,11),secret:false,body:'',updated:Date.now(),draft:true}
+   const post={key,date:date(),format:knownFormat(format),title:'',subject:'Notes',summary:'',tag:'Notes',slug:'post-'+key.slice(1,11),secret:false,body:format==='rich'?blankRich:'',updated:Date.now(),draft:true}
    write(file(key),post);return post
   }
   if(action==='open')return data(key,true)

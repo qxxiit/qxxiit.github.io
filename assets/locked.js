@@ -1,10 +1,19 @@
 import {decrypt} from './decrypt.mjs'
 import {render,plainSearchText} from '../render.mjs'
+import {richText} from './rich.mjs'
 import {hydrate} from './labs.js'
 const q=s=>document.querySelector(s)
 const form=q('#unlock'),select=q('#which'),input=q('#password'),message=q('#lockMessage'),panel=q('#personal')
 const list=q('#lockList'),read=q('#secretArticle'),filter=q('#filterSecret')
 let records=[],session=0,ids=[]
+// Keep plain search text in memory only while the group is unlocked.
+// Re-parsing the embedded image bytes on each keystroke can stall typing.
+const visualText=new Map()
+function words(p){
+ if(p.format!=='rich')return p.format==='text'?plainSearchText(p.body):p.body
+ if(!visualText.has(p))visualText.set(p,richText(p.body))
+ return visualText.get(p)
+}
 const same=q('#sameKey'),group=q('#together')
 const personal=id=>/^s\d\d$/.test(id)
 function restoreControls(){
@@ -23,7 +32,7 @@ function selectTarget(){
  }
 }
 function lock(){
- ++session;records=[];input.value='';filter.value=''
+ ++session;records=[];visualText.clear();input.value='';filter.value=''
  for(const id of ['#lockedBody','#lockedTitle','#lockedMeta','#privateCount','#lockList'])q(id).replaceChildren()
  q('#listArea').hidden=true;panel.hidden=true;read.hidden=true;form.hidden=false
  q('#listMessage').textContent=''
@@ -33,7 +42,7 @@ function showList(){
  read.hidden=true;q('#lockedBody').replaceChildren();q('#listArea').hidden=false
  const term=filter.value.trim().toLowerCase();list.replaceChildren()
  for(const p of records){
- if(term&&![p.title,p.subject,p.format==='text'?plainSearchText(p.body):p.body,p.date].join(' ').toLowerCase().includes(term))continue
+ if(term&&![p.title,p.subject,words(p),p.date].join(' ').toLowerCase().includes(term))continue
  const b=document.createElement('button');b.className='row'
  for(const [cls,t] of [['meta',p.subject],['rowtitle',p.title],['date',p.date]]){
  const x=document.createElement(cls==='date'?'time':'div');x.className=cls;x.textContent=t;b.append(x)
@@ -45,7 +54,7 @@ function showList(){
 function show(p){
  q('#listArea').hidden=true;read.hidden=false;q('#returnList').hidden=records.length===1&&!same.checked
  q('#lockedTitle').textContent=p.title
- q('#lockedMeta').textContent=[p.subject,p.date,window.qxxiitReadingTime?'약 '+window.qxxiitReadingTime(p.body)+'분':''].filter(Boolean).join(' · ')
+ q('#lockedMeta').textContent=[p.subject,p.date,window.qxxiitReadingTime?'약 '+window.qxxiitReadingTime(p.format==='rich'?words(p):p.body)+'분':''].filter(Boolean).join(' · ')
  const box=q('#lockedBody')
  box.innerHTML=render(p.body,true,p.format).html
  for(const image of box.querySelectorAll('img[data-private]')){
@@ -55,7 +64,14 @@ function show(p){
  else image.replaceWith(document.createTextNode(image.alt))
  image.removeAttribute('data-private')
  }
- for(const link of box.querySelectorAll('a')){link.rel='noopener noreferrer';link.target='_blank'}
+ for(const link of box.querySelectorAll('a[href]')){
+  const href=link.getAttribute('href')
+  // The page fragment stores the encrypted post ID. Local equation and
+  // heading links should scroll in place without triggering a relock.
+  if(/^#(?:eq-|s)\d+$/.test(href)&&box.querySelector(href)){
+   link.onclick=ev=>{ev.preventDefault();box.querySelector(href)?.scrollIntoView({block:'start'})}
+  }else{link.rel='noopener noreferrer';link.target='_blank'}
+ }
  hydrate(box);panel.scrollIntoView({block:'start'})
 }
 q('#relock').onclick=lock

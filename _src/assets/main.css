@@ -35,3 +35,12 @@ body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--sans
 .lab input[type=range]{min-width:65px}
 .lab .flex{flex-wrap:wrap}
 @media(prefers-reduced-motion:reduce){.lab .axis i{transition:none}}
+
+/* Shared styling for visual manuscripts, including password-protected articles. */
+.prose .rich-body .scroll :is(td,th){white-space:pre-wrap;overflow-wrap:anywhere}
+.prose :is(.rich-body,.qx-atom) figure:has(>.lab){margin:1em 0}
+.prose :is(.rich-body,.qx-atom) .qxChart{overflow-x:auto;overscroll-behavior-inline:contain;white-space:normal}
+.prose .rich-body .lab{white-space:normal}
+.prose :is(p,div):is([style*="text-align:left"],[style*="text-align: left"])>img{margin-inline:0 auto}
+.prose :is(p,div):is([style*="text-align:right"],[style*="text-align: right"])>img{margin-inline:auto 0}
+@media(max-width:480px){.prose :is(.rich-body,.qx-atom) .qxChart>svg{min-width:480px}}
