@@ -10,9 +10,10 @@
  <section id="rail">
   <div class="brand"><img src="mark.svg" width="25" height="25" alt="">qxxiit <span>Editor</span><button id="new" title="새 글  ⌘N" aria-label="새 글">＋</button></div>
   <input id="search" type="search" placeholder="제목 · 주소 · 날짜 검색" aria-label="제목 · 주소 · 날짜 검색" title="보관함 검색  ⇧⌘F">
-  <div class="switch" id="filter"><button data-tab="all" class="chosen">전체</button><button data-tab="secret">잠긴 글</button><button data-tab="draft">초안</button></div>
+  <div class="switch" id="filter"><button data-tab="all" class="chosen">전체</button><button data-tab="public">공개</button><button data-tab="protected">보호</button><button data-tab="private">비공개</button><button data-tab="draft">초안</button></div>
   <div id="counts"></div><div id="items"></div>
   <button id="layoutButton">홈 · CV 편집 <span class="chevron">›</span></button>
+  <button id="studioButton">Studio 편집 <span class="chevron">›</span></button>
   <button id="account"><i></i><span id="authLabel">GitHub 연결</span><span class="chevron">›</span></button>
  </section>
  <section id="desk">
@@ -45,9 +46,15 @@
      <button id="plainImage" title="이미지 붙여넣기 또는 드래그">＋ 이미지</button>
      <button id="focusQuick" title="집중 모드  ⇧⌘D">집중 모드</button>
      <span class="grow"></span>
-     <select id="visibility" aria-label="공개 범위"><option value="public">공개</option><option value="locked">🔒 비밀번호</option></select>
+     <input type="hidden" id="visibility" value="public">
+     <div class="switch" role="group" id="accessModes" aria-label="공개 범위">
+      <button type="button" data-scope="public" title="발행하면 누구나 읽을 수 있어요">공개</button>
+      <button type="button" data-scope="protected" title="글마다 비밀번호를 정해 공유해요">보호</button>
+      <button type="button" data-scope="private" title="내 전용 비밀번호로 잠가 모아 볼 수 있어요">비공개</button>
+     </div>
      <button id="details" aria-expanded="false" aria-controls="settings">글 설정 ⌄</button>
     </div>
+    <div id="scopeChange" hidden><span id="changeHint" role="status"></span><button type="button" id="resetScope">원래대로</button></div>
     <div id="settings" hidden>
      <label>작성일 <input id="date" type="date" aria-label="작성일"></label>
      <label>분류 <input id="tag" placeholder="분류" aria-label="분류"></label>
@@ -119,8 +126,9 @@
 <dialog id="confirm">
  <form id="publishForm" autocomplete="off">
  <div class="eyebrow" id="access"></div><h2 id="confirmTitle"></h2><p id="titleNotice" hidden>본문 첫 줄에서 가져온 제목입니다. 본문은 그대로 유지됩니다.</p><p id="reason"></p>
+ <label id="approvalRow" hidden><input id="scopeApproval" type="checkbox"><span id="approvalText"></span></label>
  <div id="setPassword">
-  <label>이 글의 비밀번호<input id="first" type="password" autocomplete="new-password" maxlength="256" placeholder="길고 추측하기 어려운 비밀번호"></label>
+  <label><span id="passLabel">이 글의 비밀번호</span><input id="first" type="password" autocomplete="new-password" maxlength="256" placeholder="길고 추측하기 어려운 비밀번호"></label>
   <label>비밀번호 확인<input id="second" type="password" autocomplete="new-password" maxlength="256" placeholder="한 번 더 입력하세요"></label>
  </div>
  <p id="result" role="status"></p>

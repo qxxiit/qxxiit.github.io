@@ -48,11 +48,17 @@ function selected(group,key,name){
   b.classList.toggle('chosen',b.dataset[key]===name);b.setAttribute('aria-pressed',String(b.dataset[key]===name))
  }
 }
+const scopeNames={public:'공개',protected:'보호',private:'비공개'}
+const scopeOf=p=>Object.hasOwn(scopeNames,p.visibility)?p.visibility:
+ !p.secret?'public':p.key?.startsWith('s')?'private':'protected'
+const liveScopeOf=p=>p.live?(p.liveVisibility||scopeOf(p)):null
+const mayExpose=p=>scopeOf(p)==='public'&&(p.requiresExposureConsent||['protected','private'].includes(liveScopeOf(p)))
+let openedScope='public'
 function draw(){
  const search=el('search').value.normalize().trim().toLowerCase().split(/\s+/)
  const shown=entries.filter(x=>{
-  const query=[x.title,x.suggestedTitle,x.slug,x.date,x.group,x.secret?'잠긴 글':'공개',x.live?'발행됨':'미발행'].join(' ').normalize().toLowerCase()
-  return (tab==='all'||x[tab])&&search.every(word=>query.includes(word))
+  const query=[x.title,x.suggestedTitle,x.slug,x.date,scopeNames[scopeOf(x)],x.secret?'잠긴 글':'공개',x.live?'발행됨':'미발행'].join(' ').normalize().toLowerCase()
+  return (tab==='all'||tab===scopeOf(x)||tab==='draft'&&x.draft||tab==='secret'&&x.secret)&&search.every(word=>query.includes(word))
  })
  const left=shown.filter(p=>p.secret&&!p.live).length
  el('counts').textContent=shown.length+'편'+(left?'  ·  잠긴 글 '+left+'편 미발행':'')
@@ -64,7 +70,10 @@ function draw(){
   b.onclick=()=>switchTo(p.key)
   title.textContent=p.title?.trim()||p.suggestedTitle||'제목 없음'
   tag.textContent=p.draft?'초안':p.live?'발행됨':'미발행'
-  meta.append((p.secret?(p.group||'보호글'):'공개')+' · '+p.date.replaceAll('-','.'),tag)
+  const now=liveScopeOf(p),next=scopeOf(p)
+  const label=now&&now!==next?scopeNames[now]+' → '+scopeNames[next]:scopeNames[next]
+  if(p.prepared&&!p.live&&!p.draft&&p.secret)tag.textContent='암호 설정됨'
+  meta.append(label+' · '+p.date.replaceAll('-','.'),tag)
   b.append(title,meta);list.append(b)
  }
  list.scrollTop=scroll
@@ -87,14 +96,24 @@ async function refresh(startup=false){
  }
 }
 function scope(){
- const locked=el('visibility').value==='locked'
- el('visibility').classList.toggle('locked',locked)
- el('scope').textContent=locked?'제목과 이미지까지 잠금 · 원고는 이 Mac에 보관':'공개 발행 시 누구나 읽을 수 있어요.'
- el('publish').textContent=locked?'비밀번호 설정 및 발행':current.live?'수정 발행':'발행'
+ const next=el('visibility').value,locked=next!=='public',was=liveScopeOf(current)
+ const old=was||openedScope
+ const transition=old!==next
+ selected('accessModes','scope',next)
+ el('accessModes').dataset.selected=next
+ el('scopeChange').hidden=!transition
+ el('changeHint').textContent=transition?
+  (was?'사이트의 '+scopeNames[old]+' 글은 발행할 때까지 그대로예요.':'이 Mac에만 저장한 초안이에요.')+'  '+scopeNames[old]+' → '+scopeNames[next]:''
+ el('scope').textContent=next==='private'?'내 전용 비밀번호로 잠금 · 같은 암호로 모아보기':
+  next==='protected'?'글별 비밀번호로 잠금 · 링크로 공유':'공개 발행 시 누구나 읽을 수 있어요.'
+ el('scope').title=el('scope').textContent
+ el('publish').textContent=transition?scopeNames[next]+'로 발행':locked?'비밀번호 설정 및 발행':current.live?'수정 발행':'발행'
+ el('slug').disabled=!!current.slugFixed
  el('addressField').hidden=el('summaryField').hidden=locked
  el('details').textContent=el('settings').hidden?'글 설정 ⌄':'설정 닫기 ⌃'
  el('details').setAttribute('aria-expanded',String(!el('settings').hidden))
  el('view').hidden=el('copy').hidden=!current.link
+ for(const button of [el('copy'),el('view')])button.title=was?'현재 발행된 '+scopeNames[was]+' 글의 링크':''
 }
 // Keep image bytes out of the text view. Tokens belong only to this manuscript
 // and are resolved to original data URLs before the draft leaves this window.
@@ -161,7 +180,7 @@ function preview(){
 function record(){
  const data=Object.fromEntries(fields.filter(k=>k!=='body').map(k=>[k,el(k).value]))
  const content=isVisual()?(original&&!visual.changed?original:{format:'rich',body:visual.expanded()}):{format:writingFormat,body:expand(el('body').value)}
- return {...data,...content,key:current.key,rev:current.rev,secret:el('visibility').value==='locked'}
+ return {...data,...content,key:current.key,rev:current.rev,visibility:el('visibility').value,secret:el('visibility').value!=='public'}
 }
 async function flush(){
  clearTimeout(timer)
@@ -174,10 +193,14 @@ async function flush(){
    el('saveState').textContent='저장 중…'
    const res=await api('save',{input:doc})
    if(current.key!==doc.key)return
-   Object.assign(current,doc,{rev:res.rev,draft:true})
+   Object.assign(current,doc,res,{draft:true})
+   if(before===version){
+    el('slug').value=current.slug||''
+    scope()
+   }
    if(before===version){dirty=false;el('saveState').textContent='Mac에 저장됨'}
    const row=entries.find(x=>x.key===doc.key)
-   if(row)Object.assign(row,{title:doc.title,suggestedTitle:doc.title.trim()?'':titleIdea(doc.body,doc.format),date:doc.date,draft:true,secret:doc.secret,rev:res.rev,slug:doc.slug})
+   if(row)Object.assign(row,{title:doc.title,suggestedTitle:doc.title.trim()?'':titleIdea(doc.body,doc.format),date:doc.date,draft:true,secret:doc.secret,rev:res.rev,visibility:scopeOf(current),liveVisibility:liveScopeOf(current),slug:current.slug||''})
    draw()
   }
   saving=task()
@@ -236,8 +259,9 @@ function show(p){
  for(const id of ['saveDoc','exportDoc','showFind','revisions','focus'])el(id).disabled=false
  for(const f of fields)el(f).value=f==='body'?(isVisual()?'':compact(p.body||'')):p[f]||''
  el('body').setSelectionRange(0,0)
- el('visibility').value=p.secret?'locked':'public';el('visibility').disabled=!!p.fixed
- el('slug').disabled=!!p.fixed;el('settings').hidden=true
+ openedScope=liveScopeOf(p)||(/^[ps]\d\d$/.test(p.key)?p.key.startsWith('s')?'private':'protected':scopeOf(p))
+ el('visibility').value=scopeOf(p)
+ el('settings').hidden=true
  el('publish').disabled=false
  el('saveState').textContent=p.draft?'저장된 초안':p.live?'발행됨':'백업에서 가져옴'
  scope();preview();draw()
@@ -265,8 +289,8 @@ const switchTo=safeAction(async (key,imported=null)=>{
   const p=key?await api('open',{key}):await api('new',{format:imported?.format||'rich'})
   if(!key)p.format=imported?.format||'rich'
   if(!key&&imported){
-   Object.assign(p,imported)
-   p.rev=(await api('save',{input:p})).rev
+   Object.assign(p,imported,{visibility:imported.secret?'protected':'public'})
+   Object.assign(p,await api('save',{input:p}))
   }
   if(!key){
    tab='all';selected('filter','tab',tab);el('search').value='';await refresh()
@@ -307,16 +331,28 @@ async function connect(kind){
 }
 function confirmPublication(){
  const p=current
- el('access').textContent=p.secret?'PASSWORD PROTECTED':'PUBLIC'
+ const next=scopeOf(p),was=liveScopeOf(p)
+ const expose=mayExpose(p),relock=was==='public'&&p.secret
+ el('access').textContent=was&&was!==next?scopeNames[was]+' → '+scopeNames[next]:scopeNames[next]+' 발행'
+ el('approvalRow').hidden=!(expose||relock)
+ el('approvalText').textContent=expose?'제목, 본문과 모든 첨부 파일을 누구나 볼 수 있도록 공개합니다.':
+  '이전 공개 버전이 Git 기록과 다른 사람이 저장한 사본에 남는 점을 확인했습니다.'
+ el('scopeApproval').checked=false
+ el('scopeApproval').required=expose||relock
+ el('passLabel').textContent=next==='private'?'내 전용 비밀번호':'이 글의 비밀번호'
  el('confirmTitle').textContent=p.title?.trim()||titleIdea(p.body,p.format||'markdown')
  el('titleNotice').hidden=!!p.title?.trim()
- el('reason').textContent=p.secret?(p.live?'이번에 입력한 비밀번호로 다시 잠급니다. 이전 버전은 당시 비밀번호로 계속 열 수 있어요.':'이 글의 비밀번호를 직접 정하세요. 발행 후 비밀번호를 아는 사람만 제목과 본문을 열 수 있습니다.'):'qxxiit.github.io/'+p.slug+'.html 에 제목과 본문, 첨부 이미지를 공개합니다.'
+ const warning=relock?'발행하면 현재 공개 페이지와 검색 목록에서 빠집니다. 이전 공개 버전은 Git 기록에 남아요. ':
+  was&&next!==was?'기존 글 주소가 바뀝니다. 이전 버전은 Git 기록에 남아요. ':p.secret&&was?'이전 버전은 당시 비밀번호로 열 수 있어요. ':''
+ el('reason').textContent=warning+(p.secret?(next==='private'?'내 전용 비밀번호로 발행하면 같은 비밀번호의 비공개글을 함께 열 수 있어요. ':'이 글을 공유할 사람에게 알려 줄 비밀번호를 정하세요. ')+
+  '제목과 본문, 사진은 암호화됩니다. 비밀번호를 아는 누구나 읽을 수 있습니다.':'qxxiit.github.io/'+p.slug+'.html 에 제목과 본문, 첨부 이미지를 공개합니다.')
  el('setPassword').hidden=!p.secret
  el('first').required=el('second').required=p.secret
  el('first').value=el('second').value=el('result').textContent=''
  el('send').textContent=p.secret?'잠그고 발행':'공개 발행'
  el('confirm').showModal()
  if(p.secret)el('first').focus()
+ else if(expose)el('scopeApproval').focus()
 }
 const beginPublish=safeAction(async()=>{
  if(!current||working||loginBusy||publishing||document.querySelector('dialog[open]'))return
@@ -332,6 +368,7 @@ const beginPublish=safeAction(async()=>{
  if(isVisual()&&migratedSource(current)){
   original=null;change();await flush()
  }
+ if(!current.secret&&!current.slug){el('settings').hidden=false;scope();el('slug').focus();toast('발행할 글 주소를 입력하세요.');return}
  if(!auth.connected)openLogin(true)
  else confirmPublication()
  }finally{working=false}
@@ -339,6 +376,8 @@ const beginPublish=safeAction(async()=>{
 el('publishForm').onsubmit=async ev=>{
  ev.preventDefault()
  if(publishing)return
+ if(!el('approvalRow').hidden&&!el('scopeApproval').checked){el('scopeApproval').focus();return}
+ const consent=!el('approvalRow').hidden&&el('scopeApproval').checked
  const pass=el('first').value,confirm=el('second').value
  if(current.secret&&(!pass.trim()||pass!==confirm)){el('result').textContent='두 비밀번호를 동일하게 입력하세요.';return}
  if(current.secret&&pass.length<12&&el('send').textContent!=='짧은 비밀번호로 발행'){
@@ -354,10 +393,12 @@ el('publishForm').onsubmit=async ev=>{
    el('title').value=el('confirmTitle').textContent
    change();await flush()
   }
-  const res=await api('publish',{key:current.key,rev:current.rev,pass,confirm})
+  const res=await api('publish',{key:current.key,rev:current.rev,pass,confirm,
+   confirmExposure:consent&&!current.secret,confirmRelock:consent&&current.secret})
   Object.assign(current,res,{fixed:true,draft:false,live:true})
   el('confirm').close()
-  el('visibility').disabled=el('slug').disabled=true
+  openedScope=scopeOf(current);current.liveVisibility=openedScope
+  el('visibility').value=openedScope;el('slug').value=current.slug||''
   el('saveState').textContent='발행됨';scope()
   toast('GitHub에 발행했어요. 사이트에 반영되기까지 잠시 걸립니다.')
   await refresh()
@@ -388,6 +429,17 @@ el('fromBackup').onclick=()=>{el('shell').classList.remove('collapsed');tab='sec
 el('search').oninput=draw
 for(const id of ['preview','oldBody'])el(id).onclick=e=>{if(e.target.closest('a'))e.preventDefault()}
 for(const f of fields)el(f).oninput=change
+function chooseScope(next){
+ if(!current||working||publishing||!Object.hasOwn(scopeNames,next)||next===el('visibility').value)return
+ el('visibility').value=next
+ if(next==='public'&&!el('slug').value&&!current.slugFixed){
+  const bytes=crypto.getRandomValues(new Uint8Array(6))
+  el('slug').value='post-'+Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('')
+ }
+ scope();change()
+}
+for(const b of el('accessModes').querySelectorAll('button'))b.onclick=()=>chooseScope(b.dataset.scope)
+el('resetScope').onclick=()=>chooseScope(liveScopeOf(current)||openedScope)
 el('visibility').onchange=()=>{scope();change()}
 for(const b of el('filter').querySelectorAll('button'))b.onclick=()=>{tab=b.dataset.tab;selected('filter','tab',tab);draw()}
 
@@ -748,7 +800,7 @@ async function loadRevision(){
   prior=doc;el('oldTitle').textContent=doc.title||'제목 없음'
   paintManuscript(el('oldBody'),doc.body,doc)
   el('historyPane').scrollTop=0
-  el('historyStatus').textContent=doc.secret&&!current.secret?'현재 원고의 공개 범위는 공개입니다.':''
+  el('historyStatus').textContent=doc.secret&&!current.secret?'이 버전은 잠금 상태로 복원돼요. 현재 공개 페이지는 발행할 때까지 그대로입니다.':''
   el('restore').disabled=false
  }catch(error){if(attempt===requestSerial)el('historyStatus').textContent=error.message}
 }
@@ -775,6 +827,10 @@ el('historyDialog').onclose=()=>{
 el('restore').onclick=safeAction(async()=>{
  if(!prior||!current||prior.key!==current.key||working)return
  const doc={...current,format:prior.format||'markdown',images:prior.images||current.images}
+ if(prior.secret&&!current.secret){
+  doc.visibility=scopeOf(prior);doc.secret=true
+  toast('잠긴 버전은 공개되지 않게 잠금 초안으로 복원합니다.')
+ }
  for(const f of fields)if(f!=='slug')doc[f]=prior[f]||''
  el('historyDialog').close()
  show(doc);change();await flush()

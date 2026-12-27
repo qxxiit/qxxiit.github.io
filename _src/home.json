@@ -5,5 +5,169 @@
   "limit": 6,
   "pin": "",
   "activity": true,
-  "cv": "## Education\n\n**POSTECH · 포항공과대학교**  \n컴퓨터공학과 학부 · 2025–현재\n\n## Selected projects\n\n**[Rhythm Chart Diffusion](https://github.com/qxxiit/rhythm-chart-diffusion)** · UGRP 2026  \n오디오에서 리듬 게임의 4키 채보를 생성하는 discrete diffusion 모델을 연구합니다. 음악의 리듬과 멜로디가 손으로 연주하는 패턴에 어떻게 반영되는지에 관심이 있습니다.\n\n**[Where Diffusion Generalizes?](https://qxxiit.github.io/where-diffusion-generalizes/)** · CSED490M  \n학습 데이터의 크기에 따라 확산 모델의 일반화가 어떻게 달라지는지 살펴보고, 생성 과정에서 샘플이 특정 학습점에 가까워지는 시점을 실험했습니다.\n\n## Interactive notes\n\n[Value Iteration](./dice-game.html)에서 할인율에 따라 선택이 달라지는 과정을, [Denoising](./denoising.html)에서 사후확률과 예측값의 관계를 직접 실험할 수 있습니다.\n\n## Beyond computing\n\n[피아노 커버](https://www.youtube.com/@qxxiit)와 [일러스트](https://www.instagram.com/qxxiit1/)를 기록합니다."
+  "cv": "## Education\n\n**POSTECH · 포항공과대학교**  \n컴퓨터공학과 학부 · 2025–현재\n\n## Selected projects\n\n**[Rhythm Chart Diffusion](https://github.com/qxxiit/rhythm-chart-diffusion)** · UGRP 2026  \n오디오에서 리듬 게임의 4키 채보를 생성하는 discrete diffusion 모델을 연구합니다. 음악의 리듬과 멜로디가 손으로 연주하는 패턴에 어떻게 반영되는지에 관심이 있습니다.\n\n**[Where Diffusion Generalizes?](https://qxxiit.github.io/where-diffusion-generalizes/)** · CSED490M  \n학습 데이터의 크기에 따라 확산 모델의 일반화가 어떻게 달라지는지 살펴보고, 생성 과정에서 샘플이 특정 학습점에 가까워지는 시점을 실험했습니다.\n\n## Interactive notes\n\n[Value Iteration](./dice-game.html)에서 할인율에 따라 선택이 달라지는 과정을, [Denoising](./denoising.html)에서 사후확률과 예측값의 관계를 직접 실험할 수 있습니다.\n\n## Beyond computing\n\n[피아노 커버](https://www.youtube.com/@qxxiit)와 [일러스트](https://www.instagram.com/qxxiit1/)를 기록합니다.",
+  "studio": {
+    "intro": "밴드와 피아노를 위한 악보, 직접 연주한 커버와 그림을 모았습니다.",
+    "musescore": "https://musescore.com/user/31538405",
+    "art": [
+      {
+        "title": "종강 후 티타임",
+        "url": "https://www.instagram.com/qxxiit1/p/DX6s_MMGd7q/",
+        "img": "tea.jpg"
+      },
+      {
+        "title": "빛을 안은 인물",
+        "url": "https://www.instagram.com/qxxiit1/p/DZjc5AsGU2H/",
+        "img": "light.jpg"
+      },
+      {
+        "title": "보라색 머리의 인물",
+        "url": "https://www.instagram.com/qxxiit1/p/DX4mRd5DgNs/",
+        "img": "violet.jpg"
+      },
+      {
+        "title": "분홍색 포니테일",
+        "url": "https://www.instagram.com/qxxiit1/p/DX4mMdFmX3w/",
+        "img": "pink.jpg"
+      }
+    ],
+    "music": [
+      {
+        "title": "last will",
+        "artist": "doriko",
+        "url": "https://www.youtube.com/watch?v=Rakdfkbpmyo",
+        "img": "will.avif",
+        "time": "4:51"
+      },
+      {
+        "title": "LEMON MELON COOKIE",
+        "artist": "TAK feat. 初音ミク",
+        "url": "https://www.youtube.com/watch?v=BkqA6Vhjq54",
+        "img": "lemon.avif",
+        "time": "2:44"
+      }
+    ],
+    "scores": [
+      {
+        "title": "恋愛裁判",
+        "artist": "40mP",
+        "url": "https://musescore.com/user/31538405/scores/35840069",
+        "kind": "band",
+        "wip": false,
+        "video": ""
+      },
+      {
+        "title": "Connect",
+        "artist": "ClariS",
+        "url": "https://musescore.com/user/31538405/scores/32889557/s/jsJGP5",
+        "kind": "band",
+        "wip": true,
+        "video": ""
+      },
+      {
+        "title": "ロミオとシンデレラ",
+        "artist": "doriko",
+        "url": "https://musescore.com/user/31538405/scores/36285581/s/owzhWx",
+        "kind": "band",
+        "wip": false,
+        "video": ""
+      },
+      {
+        "title": "それがあなたの幸せとしても",
+        "artist": "HeavenZ",
+        "url": "https://musescore.com/user/31538405/scores/33992768/s/nFCq0N",
+        "kind": "band",
+        "wip": true,
+        "video": ""
+      },
+      {
+        "title": "地球最後の告白を",
+        "artist": "kemu",
+        "url": "https://musescore.com/user/31538405/scores/36259322/s/nY5Mb5",
+        "kind": "band",
+        "wip": false,
+        "video": ""
+      },
+      {
+        "title": "IRIS OUT",
+        "artist": "Kenshi Yonezu",
+        "url": "https://musescore.com/user/31538405/scores/29343356",
+        "kind": "band",
+        "wip": false,
+        "video": ""
+      },
+      {
+        "title": "花降らし",
+        "artist": "n-buna",
+        "url": "https://musescore.com/user/31538405/scores/33737426/s/L661b5",
+        "kind": "band",
+        "wip": true,
+        "video": ""
+      },
+      {
+        "title": "時ノ雨、最終戦争",
+        "artist": "Orangestar",
+        "url": "https://musescore.com/user/31538405/scores/36241472/s/W2oWQ1",
+        "kind": "band",
+        "wip": false,
+        "video": ""
+      },
+      {
+        "title": "FIRE BIRD",
+        "artist": "Roselia",
+        "url": "https://musescore.com/user/31538405/scores/33254033",
+        "kind": "keyboard",
+        "wip": false,
+        "video": ""
+      },
+      {
+        "title": "LOUDER",
+        "artist": "Roselia",
+        "url": "https://musescore.com/user/31538405/scores/35122676/s/y_rhbG",
+        "kind": "keyboard",
+        "wip": false,
+        "video": ""
+      },
+      {
+        "title": "ハルカ",
+        "artist": "YOASOBI",
+        "url": "https://musescore.com/user/31538405/scores/36224990/s/pmbGXV",
+        "kind": "band",
+        "wip": false,
+        "video": ""
+      },
+      {
+        "title": "たぶん",
+        "artist": "YOASOBI",
+        "url": "https://musescore.com/user/31538405/scores/33504131/s/2tYHzn",
+        "kind": "keyboard",
+        "wip": false,
+        "video": ""
+      },
+      {
+        "title": "『知らぬがイム』",
+        "artist": "Noz.",
+        "url": "https://musescore.com/user/31538405/scores/34595057/s/tWZRi9",
+        "kind": "piano",
+        "wip": true,
+        "video": ""
+      },
+      {
+        "title": "LEMON MELON COOKIE",
+        "artist": "TAK",
+        "url": "https://musescore.com/user/31538405/scores/26251117",
+        "kind": "piano",
+        "wip": false,
+        "video": "https://www.youtube.com/watch?v=BkqA6Vhjq54"
+      },
+      {
+        "title": "굿바이 선언",
+        "artist": "Chinozo/flower",
+        "url": "https://musescore.com/user/31538405/scores/8293040",
+        "kind": "piano",
+        "wip": false,
+        "video": ""
+      }
+    ]
+  }
 }

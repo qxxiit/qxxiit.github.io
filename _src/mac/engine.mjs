@@ -27,6 +27,23 @@ const date=()=>new Date(Date.now()+32400000).toISOString().slice(0,10)
 const fields=['title','body','date','tag','subject','summary','slug']
 const knownFormat=format=>['rich','text'].includes(format)?format:'markdown'
 const blankRich=JSON.stringify({v:1,children:[]})
+const scopes=['public','protected','private']
+const labelFor=scope=>scope==='private'?'비공개':scope==='protected'?'보호글':'공개'
+const remoteScope=id=>/^s(?:\d\d|[a-f0-9]{24})$/.test(id)?'private':
+ /^(?:p(?:\d\d|[a-f0-9]{24})|n[a-f0-9]{24})$/.test(id)?'protected':null
+// The local draft key never changes. An encrypted article uses a separate
+// opaque ID when it moves groups. A public slug must never become a lock ID.
+function lockedTarget(p){
+ if(!p.secret)return null
+ if(p.liveVisibility===p.visibility)return p.liveId
+ if(p.lockId&&remoteScope(p.lockId)===p.visibility)return p.lockId
+ if(!p.live&&remoteScope(p.key)===p.visibility)return p.key
+ return (p.visibility==='private'?'s':'p')+randomBytes(12).toString('hex')
+}
+function status(p){
+ const {visibility,liveVisibility,secret,slug,slugFixed,rev,link,group,requiresExposureConsent}=p
+ return {visibility,liveVisibility,secret,slug,slugFixed,rev,link,group,requiresExposureConsent}
+}
 // Each native request runs in its own Node process. Keep the version check,
 // remote write and local acknowledgement inside a single document lock.
 async function withLock(key,work){
@@ -99,10 +116,14 @@ export function desk(send=()=>{},fixture){
  const basePosts=new Map(published().map(p=>['a-'+p.slug,p]))
  const hidden=new Map(store.list().filter(p=>p.id!=='owner').map(p=>[p.id,p]))
  const layoutFile=base+'home.json'
- const homeState=()=>fs.existsSync(layoutFile)?read(layoutFile):{config:normalizeHome(read('home.json')),version:oid(fs.readFileSync('home.json')),rev:0,draft:false}
+ const homeState=()=>{
+  const state=fs.existsSync(layoutFile)?read(layoutFile):{config:read('home.json'),version:oid(fs.readFileSync('home.json')),rev:0,draft:false}
+  return {...state,config:normalizeHome(state.config)}
+ }
  const profileInfo=()=>fs.existsSync(profile)?read(profile):{}
  const file=k=>docs+k+'.json'
- const url=p=>p.secret?'https://qxxiit.github.io/locked.html#'+p.key:'https://qxxiit.github.io/'+p.slug+'.html'
+ const url=p=>p.liveVisibility==='public'?'https://qxxiit.github.io/'+p.slug+'.html':'https://qxxiit.github.io/locked.html#'+p.liveId
+ const photos=key=>base+'photos-'+key+'.json'
  function data(key,withImages=false,revision){
   if(!idOK(key))stop('잘못된 글 번호입니다.')
   if(revision!==undefined&&(!Number.isSafeInteger(revision)||revision<0))stop('저장 기록을 찾을 수 없어요.')
@@ -120,38 +141,60 @@ export function desk(send=()=>{},fixture){
    p={key,title:row.title,date:row.date,secret:true,group:row.group,slug:'',fixed:true,live:false}
    if(withImages)Object.assign(p,store.readDraft(key))
   }else stop('원고를 찾을 수 없어요.')
-  if(p.key!==key||typeof p.secret!=='boolean'||(hidden.has(key)&&!p.secret))stop('원고와 공개 범위를 확인하세요.')
+  if(p.key!==key||typeof p.secret!=='boolean'||(hidden.has(key)&&!p.secret&&!p.visibility))stop('원고와 공개 범위를 확인하세요.')
+  const visibility=p.visibility??(p.secret?remoteScope(key):'public')
+  const liveVisibility=p.live?(p.liveVisibility??visibility):null
+  const liveId=liveVisibility&&liveVisibility!=='public'?(p.liveId??key):null
+  if(!scopes.includes(visibility)||p.secret!==(visibility!=='public')||
+     (liveVisibility&&!scopes.includes(liveVisibility))||
+     (liveId&&remoteScope(liveId)!==liveVisibility))stop('원고와 공개 범위를 확인하세요.')
+  Object.assign(p,{visibility,liveVisibility,liveId,group:labelFor(visibility),
+   slugFixed:!!p.slugFixed||basePosts.has(key)||liveVisibility==='public',
+   requiresExposureConsent:!p.secret&&liveVisibility!=='public'&&!!(p.requiresExposureConsent||liveId||hidden.has(key))})
+  p.lockId=lockedTarget(p)
   if(withImages){
+   for(const f of fields)if(p[f]==null)p[f]=''
    if(hidden.has(key)&&!p.images)p.images=store.readDraft(key).images
-   if(!p.secret&&basePosts.has(key)){
-    p.images={}
-    for(const [ref]of p.body.matchAll(/\.\/media\/p\d+-\d+\.webp/g)){
-     if(fs.existsSync('../'+ref))p.images[ref]=fs.readFileSync('../'+ref).toString('base64')
+   if(!hidden.has(key)){
+    p.images=fs.existsSync(photos(key))?read(photos(key)):{}
+    const source=basePosts.get(key)
+    if(source)for(const [ref]of source.body.matchAll(/\.\/media\/p\d+-\d+\.webp/g)){
+     if(!p.images[ref]&&fs.existsSync('../'+ref))p.images[ref]=fs.readFileSync('../'+ref).toString('base64')
     }
    }
+   if(!p.slug&&!p.slugFixed)p.slug='post-'+randomBytes(5).toString('hex')
   }
-  return {...p,link:p.live?url(p):null}
+  return {...p,link:p.live?url(p):null,prepared:!!hidden.get(key)?.ready}
  }
  function list(){
   const keys=new Set([...basePosts.keys(),...hidden.keys(),...fs.readdirSync(docs).filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5)).filter(idOK)])
-  return [...keys].map(k=>{
-   const {key,title,date,secret,group,live,draft,updated,slug,body,format,rev=0}=data(k)
+  const rows=[...keys].map(k=>{
+   const p=data(k),{key,title,date,live,draft,updated,body,format,prepared}=p
    const suggestedTitle=title?.trim()?'':titleIdea(body,format||'markdown')
-   return {key,title,date,secret,group,live,draft,updated,slug,rev,suggestedTitle}
-  }).sort((a,b)=>(b.updated||0)-(a.updated||0)||String(b.date).localeCompare(String(a.date)))
+   return {...status(p),key,title,date,live,draft,updated,rev:p.rev||0,suggestedTitle,prepared}
+  })
+  // When a checkout catches up to a post first published by this Mac,
+  // prefer the existing local manuscript to a second a-<slug> entry.
+  const known=new Set(rows.filter(p=>p.slugFixed&&!p.key.startsWith('a-')).map(p=>'a-'+p.slug))
+  return rows.filter(p=>!known.has(p.key)).sort((a,b)=>(b.updated||0)-(a.updated||0)||String(b.date).localeCompare(String(a.date)))
  }
  function save(input){
   const before=data(input.key,hidden.has(input.key)&&!fs.existsSync(file(input.key)))
   const p={...before}
   if((input.rev||0)!==(p.rev||0))stop('다른 창에서 이 글이 바뀌었습니다. 원고를 복사한 뒤 다시 열어 주세요.')
-  if(input.secret!==p.secret&&p.fixed)stop('이 글의 공개 범위는 고정되어 있습니다.')
-  if(!p.fixed)p.secret=!!input.secret
+  // Legacy requests have a boolean only. They can still create locked
+  // drafts but cannot silently unlock an existing protected manuscript.
+  const scope=input.visibility??(input.secret===p.secret?p.visibility:input.secret?'protected':null)
+  if(!scopes.includes(scope)||typeof input.secret!=='boolean'||input.secret!==(scope!=='public'))stop('공개 범위를 확인하세요.')
+  p.visibility=scope;p.secret=input.secret;p.group=labelFor(scope)
+  p.requiresExposureConsent=!p.secret&&p.liveVisibility!=='public'&&!!(before.secret||before.requiresExposureConsent||p.liveId||hidden.has(p.key))
+  p.lockId=lockedTarget(p)
   if(input.format!==undefined){
    if(!['text','markdown','rich'].includes(input.format))stop('글 형식을 확인하세요.')
    p.format=input.format
   }
   for(const f of fields){
-   if(f==='slug'&&p.fixed)continue
+   if(f==='slug'&&p.slugFixed)continue
    if(typeof input[f]!=='string')stop('글 입력값을 확인하세요.')
    p[f]=input[f]
   }
@@ -159,18 +202,25 @@ export function desk(send=()=>{},fixture){
   if(p.format==='rich'){
    try{validateRich(p.body)}catch{stop('원고 서식을 확인하세요. 기존 초안은 그대로 유지됩니다.')}
   }
-  delete p.images;delete p.link
+  if(p.secret&&p.liveVisibility==='public'&&!hidden.has(p.key)&&!fs.existsSync(photos(p.key))){
+   // Preserve the previous attachments locally before the public files are
+   // withdrawn, even if the author later pulls the latest public checkout.
+   const attachments=data(p.key,true).images
+   if(attachments&&Object.keys(attachments).length)write(photos(p.key),attachments)
+  }
+  delete p.images;delete p.prepared
   p.draft=true;p.rev=(p.rev||0)+1;p.updated=Date.now()
   snapshot(before,file(p.key))
   write(file(p.key),p)
-  return {rev:p.rev}
+  return status(p)
  }
  function acknowledge(p,result,pending){
-  delete p.images
-  Object.assign(p,{version:result.version,link:result.link,fixed:true,live:true,draft:false,rev:(p.rev||0)+1,updated:Date.now()})
+  delete p.images;delete p.prepared
+  Object.assign(p,{version:result.version,link:result.link,fixed:true,live:true,draft:false,rev:(p.rev||0)+1,updated:Date.now(),
+   liveVisibility:p.visibility,liveId:p.secret?result.key:null,slugFixed:!!p.slugFixed||!p.secret,requiresExposureConsent:false})
   write(file(p.key),p)
   pending.clear()
-  return {key:p.key,link:p.link,rev:p.rev}
+  return {key:p.key,...status(p),liveId:p.liveId}
  }
  async function publishBatch(input){
   if(!Array.isArray(input)||!input.length||input.length>hidden.size||
@@ -188,7 +238,7 @@ export function desk(send=()=>{},fixture){
     if((p.rev||0)!==rev)stop(key+' · 글이 바뀌었습니다. 먼저 다시 열어 주세요.')
     // Load images for just one article at a time. Never trust content,
     // addresses or visibility supplied by the batch dialog.
-    return {key,pass,confirm,pending:receipt(key),load:()=>{
+    return {key:p.lockId,localKey:key,pass,confirm,pending:receipt(key),load:()=>{
      const post=data(key,true)
      if(migratedSource(post))post.format='markdown'
      posts.set(key,post)
@@ -196,19 +246,20 @@ export function desk(send=()=>{},fixture){
     }}
    })
    const result=await publishLocked(rows,connection,send,fixture,true)
-   return {items:result.items.map((item,i)=>acknowledge(posts.get(item.key),item,rows[i].pending))}
+   return {items:result.items.map((item,i)=>acknowledge(posts.get(rows[i].localKey),item,rows[i].pending))}
   }
   return run(0)
  }
- async function handle({action,key,input,kind,pass,confirm,rev,format}){
+ async function handle({action,key,input,kind,pass,confirm,rev,format,confirmExposure,confirmRelock}){
   if(action==='list')return {items:list(),backupAvailable:fs.existsSync('../../private-backups/visibility.json'),...loginInfo(),connected:profileInfo().kind||null}
-  if(action==='home')return {...homeState(),covers:art.map(a=>a.title),pins:list().filter(p=>!p.secret&&p.live).map(({title,slug})=>({title,slug}))}
+  if(action==='home')return {...homeState(),covers:art.map(a=>a.title),pins:list().filter(p=>!p.secret&&p.liveVisibility==='public').map(({title,slug})=>({title,slug}))}
   if(action==='saveHome'||action==='publishHome'){
    const state=homeState()
    if(rev!==state.rev)stop('다른 창에서 설정을 바꿨어요. 다시 열어 주세요.')
    let config
-   try{config=normalizeHome(input)}catch{stop('홈 문구, 소개와 CV 입력란을 확인하세요.')}
-   if(config.pin&&!list().some(p=>!p.secret&&p.live&&p.slug===config.pin))stop('공개 글만 고정할 수 있어요.')
+   try{config=normalizeHome(input)}
+   catch(error){stop(error.message?.startsWith('Studio · ')?error.message:'홈 문구, 소개와 CV 입력란을 확인하세요.')}
+   if(config.pin&&!list().some(p=>!p.secret&&p.liveVisibility==='public'&&p.slug===config.pin))stop('공개 글만 고정할 수 있어요.')
    const next={...state,config,rev:rev+1,draft:true}
    if(action==='publishHome'){
     const connection=profileInfo().kind
@@ -223,7 +274,7 @@ export function desk(send=()=>{},fixture){
   if(action==='new'){
    const key='n'+randomBytes(12).toString('hex')
    const post={key,date:date(),format:knownFormat(format),title:'',subject:'Notes',summary:'',tag:'Notes',slug:'post-'+key.slice(1,11),secret:false,body:format==='rich'?blankRich:'',updated:Date.now(),draft:true}
-   write(file(key),post);return post
+   write(file(key),post);return data(key,true)
   }
   if(action==='open')return data(key,true)
   if(action==='history'){
@@ -251,11 +302,24 @@ export function desk(send=()=>{},fixture){
    if((p.rev||0)!==(rev||0))stop('글이 바뀌었습니다. 먼저 다시 열어 주세요.')
    const connection=profileInfo().kind
    if(!fixture&&!connection)stop('GitHub 로그인 후 발행할 수 있어요.')
-   if(!p.secret&&(!slugOk(p.slug)||(!basePosts.has(key)&&basePosts.has('a-'+p.slug))))stop('글 주소가 이미 있거나 사용할 수 없습니다.')
-   if(!p.secret&&hidden.has(key))stop('잠긴 원고는 공개할 수 없어요.')
+   if(!p.secret&&(!slugOk(p.slug)||(!p.slugFixed&&basePosts.has('a-'+p.slug))))stop('글 주소가 이미 있거나 사용할 수 없습니다.')
+   if(p.requiresExposureConsent&&confirmExposure!==true)stop('잠긴 원고를 공개하려면 제목과 본문, 사진의 공개에 동의해 주세요.')
+   const withdrawing=p.secret&&p.liveVisibility==='public'
+   if(withdrawing&&confirmRelock!==true)stop('이미 공개된 글은 Git 기록에 남습니다. 공개 중단을 확인하세요.')
+   if(migratedSource(p))p.format='markdown'
    const pending=receipt(key)
-   const result=await publish({key,post:p,secret:p.secret,expected:p.version,slug:p.slug,kind:connection,pass,confirm},send,fixture,pending)
-   return acknowledge(p,result,pending)
+   const commit=async()=>{
+    const result=await publish({key,post:p,secret:p.secret,expected:p.version,slug:p.slug,kind:connection,pass,confirm},send,fixture,pending)
+    if(result.unpin){
+     const home=homeState()
+     if(home.version===result.unpin.before){
+      if(home.config.pin===p.slug)home.config.pin=''
+      write(layoutFile,{...home,version:result.unpin.after,rev:home.rev+1})
+     }
+    }
+    return acknowledge(p,result,pending)
+   }
+   return withdrawing?withLock('home',commit):commit()
   }
   stop('알 수 없는 요청입니다.')
  }
