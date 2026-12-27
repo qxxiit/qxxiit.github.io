@@ -7,8 +7,13 @@ let current={},items=[],timer,previewTimer,dirty=false,revision=0,queue=Promise.
 const key='qxxiit:'
 let browserStore=null,temporary=false
 try{browserStore=window.localStorage}catch{browserStore={};temporary=true}
+let initialMath=true
+try{initialMath=browserStore?.['qx-auto-math']!=='off'}catch{}
+const autoMath=qxAutoButton(q('#autoMath'),initialMath,enabled=>{
+ try{browserStore['qx-auto-math']=enabled?'on':'off'}catch{}
+})
 const visual=typeof document.createRange==='function'?createVisual({
- paper,bar,notify:status,onChange:changed,allowLocalMedia:server||seed.length>0,
+ autoMath,paper,bar,notify:status,onChange:changed,allowLocalMedia:server||seed.length>0,
  onFiles:files=>files?addImages(files):q('#image').click()
 }):null
 const newDraft=()=>({subject:'Notes',tag:'Notes',date:today(),format:visual?'rich':'text',body:visual?emptyRich:''})
@@ -62,8 +67,10 @@ function refresh(){
  }catch(err){article.textContent=err.message}
 }
 function updateMode(){
+ markdownMath.reset()
  const rich=mode==='rich',plain=mode==='text'
  format.value=mode
+ q('#autoMath').hidden=plain
  q('#markdownTools').hidden=mode!=='markdown'
  q('#downloadText').hidden=!rich&&!plain
  q('#sourceImage').hidden=rich
@@ -135,6 +142,14 @@ function changed(){
  timer=setTimeout(run(()=>save()),1100)
 }
 for(const k of [...fields,'body'])q('#'+k).oninput=changed
+const markdownMath=qxMarkdownMath(autoMath,(from,to,next)=>{
+ const previous=body.value
+ body.setSelectionRange(from,to)
+ document.execCommand?.('insertText',false,next)
+ if(body.value===previous){body.setRangeText(next,from,to,'end');changed()}
+})
+for(const event of ['blur','pointerdown'])body.addEventListener(event,markdownMath.reset)
+body.addEventListener('keydown',e=>{if(mode==='markdown')markdownMath(e)})
 format.onchange=()=>{
  const next=format.value
  if(next===mode)return

@@ -21,6 +21,13 @@ try{
   if(!fs.existsSync('../'+p)||!fs.readFileSync('dist/'+p).equals(fs.readFileSync('../'+p)))diff.push(p)
  }
  assert.deepEqual(diff,[],'Outdated files in the Pages tree. Run node publish.mjs and review the result.')
+ // A withdrawn article may still be accessible at its old URL even when
+ // the catalog and every freshly built page look correct.
+ const pages=fs.readdirSync('..',{withFileTypes:true})
+  .filter(item=>item.isFile()&&item.name.endsWith('.html')).map(item=>item.name)
+ const legacy='CSE/2026-05-09-CSED232-Principles-of-Software-Construction/index.html'
+ if(fs.existsSync('../'+legacy))pages.push(legacy)
+ assert.deepEqual(pages.filter(file=>!paths.includes(file)),[],'Unexpected public HTML. Check for withdrawn articles before deploying.')
  const feed=read('dist/feed.xml'),index=read('dist/index.html'),notes=read('dist/notes.html'),catalog=read('dist/catalog.js')
  assert.match(index,/href="cv\.html"/)
  assert.match(read('dist/cv.html'),/id="printCV"/)

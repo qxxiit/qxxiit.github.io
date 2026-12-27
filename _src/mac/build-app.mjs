@@ -37,12 +37,12 @@ try{
  '"use strict";(()=>{',
  'const Marked=(()=>{'+read('vendor/marked.mjs').split('export{')[0]+';return D})();',
  'const katex=(()=>{'+read('vendor/katex.mjs').split('export default')[0]+';return Xt.exports})();',
- ...['assets/charts.mjs','assets/rich.mjs','render.mjs','assets/labs.js','assets/reading-time.js','mac/writing.mjs','mac/typing.js','mac/insert.js','mac/visual.js','mac/studio.js','mac/pages.js','mac/home.js','mac/migrate.js'].map(f=>read(f).replace(/^import .*$/gm,'').replace(/^export /gm,'')),
+ ...['assets/charts.mjs','assets/rich.mjs','render.mjs','assets/labs.js','assets/reading-time.js','mac/writing.mjs','mac/typing.js','mac/auto-math.js','mac/insert.js','mac/visual.js','mac/studio.js','mac/pages.js','mac/home.js','mac/migrate.js'].map(f=>read(f).replace(/^import .*$/gm,'').replace(/^export /gm,'')),
  '})();'].join('\n')
  fs.writeFileSync(path.join(ui,'bundle.js'),script)
  run(process.execPath,'--check',path.join(ui,'bundle.js'))
  const esc=v=>v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
- const info={CFBundleExecutable:'QxxiitEditor',CFBundleName:'Qxxiit Editor',CFBundleDisplayName:'Qxxiit Editor',CFBundleIdentifier:'io.github.qxxiit.editor',CFBundleVersion:'12',CFBundleShortVersionString:'2.3.0',NSDocumentsFolderUsageDescription:'블로그 원고와 티스토리 백업을 읽고 편집한 초안을 이 Mac에 저장합니다.',CFBundlePackageType:'APPL',CFBundleIconFile:'Qxxiit.icns',LSMinimumSystemVersion:'14.0',NSPrincipalClass:'NSApplication',WorkspacePath:process.cwd()}
+ const info={CFBundleExecutable:'QxxiitEditor',CFBundleName:'Qxxiit Editor',CFBundleDisplayName:'Qxxiit Editor',CFBundleIdentifier:'io.github.qxxiit.editor',CFBundleVersion:'13',CFBundleShortVersionString:'2.4.0',NSDocumentsFolderUsageDescription:'블로그 원고와 티스토리 백업을 읽고 편집한 초안을 이 Mac에 저장합니다.',CFBundlePackageType:'APPL',CFBundleIconFile:'Qxxiit.icns',LSMinimumSystemVersion:'14.0',NSPrincipalClass:'NSApplication',WorkspacePath:process.cwd()}
  fs.writeFileSync(path.join(root,'Info.plist'),'<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>'+Object.entries(info).map(([k,v])=>'<key>'+k+'</key><string>'+esc(v)+'</string>').join('')+'<key>NSHighResolutionCapable</key><true/></dict></plist>')
  run('/usr/bin/codesign','--force','--sign','-','--timestamp=none',path.dirname(root))
  run('/usr/bin/codesign','--verify','--strict',path.dirname(root))

@@ -5,7 +5,7 @@ const read=f=>fs.readFileSync(f,'utf8')
 const base=()=>[
  'const Marked=(()=>{'+read('vendor/marked.mjs').split('export{')[0]+';return D})();',
  'const katex=(()=>{'+read('vendor/katex.mjs').split('export default')[0]+';return Xt.exports})();',
- ...['assets/charts.mjs','assets/rich.mjs','render.mjs','assets/labs.js','mac/insert.js','mac/visual.js','mac/writing.mjs','importer.js','editor.js'].map(f=>read(f).replace(/^import .*$/gm,'').replace(/^export /gm,''))
+ ...['assets/charts.mjs','assets/rich.mjs','render.mjs','assets/labs.js','mac/typing.js','mac/auto-math.js','mac/insert.js','mac/visual.js','mac/writing.mjs','importer.js','editor.js'].map(f=>read(f).replace(/^import .*$/gm,'').replace(/^export /gm,''))
 ].join('\n')
 // editor(false, []) makes a portable, empty editor. Bundle every style and
 // font so opening the single file never requires a network connection.

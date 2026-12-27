@@ -1,10 +1,10 @@
 // Keep composition state for paste events, which may lack isComposing.
 const composingFields=new WeakSet()
-if(typeof document!=='undefined'){
+if(typeof document!=='undefined'&&document.addEventListener){
  document.addEventListener('compositionstart',e=>composingFields.add(e.target))
  for(const name of ['compositionend','focusout'])document.addEventListener(name,e=>composingFields.delete(e.target))
 }
-function canType(e){
+export function canType(e){
  const box=e.target
  return box?.id==='body'&&box.tagName==='TEXTAREA'&&!box.readOnly&&!box.disabled&&
   !e.defaultPrevented&&!e.isComposing&&e.keyCode!==229&&!composingFields.has(box)
@@ -12,14 +12,19 @@ function canType(e){
 
 // Only scan complete lines before the cursor. A shorter fence inside a
 // longer example does not close it.
-function insideCode(text,offset){
- let fence=''
- for(const [,mark,tail] of text.slice(0,offset).matchAll(/^ {0,3}(`{3,}|~{3,})(.*)$/gm)){
-  if(!fence){
+export function insideCode(text,offset,includeMath=false){
+ let fence='',display=''
+ const markers=includeMath?/^ {0,3}(\x60{3,}|~{3,}|\$\$|\\\[|\\\])(.*)$/gm:/^ {0,3}(`{3,}|~{3,})(.*)$/gm
+ for(const [,mark,tail] of text.slice(0,offset).matchAll(markers)){
+  if(display){
+   if(mark===display&&!tail.trim())display=''
+  }else if(!fence&&(mark[0]==='$'||mark[0]==='\\')){
+   if(!tail.trim()&&mark!=='\\]')display=mark==='$$'?mark:'\\]'
+  }else if(!fence){
    if(mark[0]!=='`'||!tail.includes('`'))fence=mark
   }else if(mark.startsWith(fence)&&!tail.trim())fence=''
  }
- return !!fence
+ return !!(fence||display)
 }
 function lineAt(text,pos){
  const start=pos?text.lastIndexOf('\n',pos-1)+1:0

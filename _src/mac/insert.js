@@ -1,4 +1,5 @@
 import katex from '../vendor/katex.mjs'
+import {lectureMacros} from '../render.mjs'
 import {chartHTML,chartSpecValid} from '../assets/charts.mjs'
 import {hydrate} from '../assets/labs.js'
 
@@ -38,11 +39,12 @@ export function openInsert(kind,existing,done){
  }
  if(!Object.hasOwn(definitions,kind))return
  const [title,build]=definitions[kind]
- const editing=!!existing&&existing.tag!==undefined&&existing.new!==true
+ const converting=kind==='math'&&existing?.selection===true
+ const editing=!!existing&&existing.tag!==undefined&&existing.new!==true&&!converting
  const dialog=qxEl('dialog','qxInsert ix-'+kind),body=qxEl('div','ix-body'),error=qxEl('div','ix-error')
  dialog.setAttribute('aria-label',title)
  const cancel=()=>dialog.close()
- const submit=qxAction(editing?'적용':'삽입',commit,'ix-ok')
+ const submit=qxAction(converting?'수식으로 변환':editing?'적용':'삽입',commit,'ix-ok')
  const x=qxAction('×',cancel,'ix-x')
  x.setAttribute('aria-label','닫기')
  error.setAttribute('role','alert')
@@ -86,6 +88,45 @@ const qxMathTypes={
 const qxSymbols={
  'π':'pi','α':'alpha','β':'beta','γ':'gamma','δ':'delta','μ':'mu','σ':'sigma','λ':'lambda','θ':'theta','φ':'phi','Δ':'Delta',
  '∞':'infty','±':'pm','×':'times','÷':'div','·':'cdot','≠':'ne','≤':'le','≥':'ge','≈':'approx','→':'to','∈':'in','∂':'partial','∇':'nabla','∑':'sum','∫':'int','√':'surd'
+}
+// A step is the exact punctuation crossed by one Tab. Keep the stops out
+// of the formula itself, including when templates are nested.
+const qxMathSteps=new Map([
+ ...['frac','dfrac','tfrac','binom','overset','underset'].map(name=>[name,['{','}{','}']]),
+ ...['sum','prod','int','bigcup','bigcap'].map(name=>[name,['_{','}^{','}']]),
+ ...['lim','argmin','argmax'].map(name=>[name,['_{','}']]),
+ ...['sqrt','mathbb','mathbf','mathcal','mathrm','mathsf','text','operatorname','boldsymbol','bm',
+    'bar','hat','tilde','vec','overline','underline','norm','abs'].map(name=>[name,['{','}']])
+])
+const qxMathStops=new WeakMap()
+export function qxMathTab(e){
+ if(e.key!=='Tab'||e.defaultPrevented||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.isComposing||e.keyCode===229)return
+ const field=e.target,at=field.selectionStart
+ if(field.readOnly||field.disabled||at==null||at!==field.selectionEnd)return
+ const before=field.value.slice(0,at),after=field.value.slice(at)
+ const prev=qxMathStops.get(field)
+ qxMathStops.delete(field)
+ const steps=prev&&before.startsWith(prev.prefix)&&after===prev.suffix?prev.steps:[]
+ const name=/(?:^|[^\\])\\([A-Za-z]+)$/.exec(before)?.[1]
+ const snippet=qxMathSteps.get(name)
+ if(snippet&&!/^[a-zA-Z{_^]/.test(after)){
+  const extra=snippet.join('')
+  if(field.maxLength>=0&&field.value.length+extra.length>field.maxLength)return
+  e.preventDefault()
+  // Preserve the native undo stack when WebKit supports insertText.
+  const previous=field.value
+  if(field.ownerDocument?.activeElement===field)field.ownerDocument.execCommand?.('insertText',false,extra)
+  if(field.value===previous){
+   field.setRangeText(extra,at,at,'end')
+   field.dispatchEvent(new Event('input',{bubbles:true}))
+  }
+  steps.unshift(...snippet)
+ }else if(steps.length)e.preventDefault()
+ else return
+ const next=at+steps.shift().length
+ field.setSelectionRange(next,next)
+ if(steps.length)qxMathStops.set(field,{prefix:field.value.slice(0,next),suffix:field.value.slice(next),steps})
+ return true
 }
 function qxMathField(s){
  return String(s).trim().replace(/[παβγδμσλθφΔ∞±×÷·≠≤≥≈→∈∂∇∑∫√]/g,c=>'\\'+qxSymbols[c]+' ')
@@ -131,7 +172,7 @@ function qxMathForm(body,old,report,submit){
   const block=placement.value==='block'
   try{
    preview.innerHTML=katex.renderToString(tex,{displayMode:block,throwOnError:true,trust:false,maxSize:20,maxExpand:600,strict:'ignore',
-    macros:typeof lectureMacros==='undefined'?{}:{...lectureMacros}})
+    macros:{...lectureMacros}})
    state={tag:'math',tex,block,parts:structuredClone(parts)};submit.disabled=false
   }catch{preview.append(qxHint('식을 완성하면 미리보기가 나타납니다. 괄호와 입력값을 확인하세요.'))}
  }
@@ -150,6 +191,8 @@ function qxMathForm(body,old,report,submit){
    for(const [j,label]of labels.entries()){
     const input=qxInput(part.values[j],{maxLength:2048,placeholder:part.type==='input'?'예) y = 2x + 1':part.type==='latex'?'예) \\frac{1}{2}':''})
     input.onfocus=()=>{active=input}
+    input.onblur=()=>qxMathStops.delete(input)
+    input.onkeydown=qxMathTab
     input.oninput=()=>{part.values[j]=input.value;update()}
     if(!i&&!j)input.autofocus=true
     grid.append(qxLabel(label,input))
@@ -181,7 +224,7 @@ function qxMathForm(body,old,report,submit){
   symbols.append(b)
  }
  const reset=qxAction('비우기',()=>{parts=[{type:'input',values:['']}];draw(0)})
- body.append(qxRow(placement,reset),preview,templates,rows,symbols,qxHint('원하는 요소를 차례로 추가하세요. 기호를 클릭하면 입력 중인 칸에 들어갑니다.'))
+ body.append(qxRow(placement,reset),preview,templates,rows,symbols,qxHint('\\frac, \\sqrt, \\sum 뒤에서 Tab을 누르면 괄호가 생겨요. 다시 누르면 다음 칸으로 이동합니다.'))
  draw(0)
  return ()=>state
 }
