@@ -249,11 +249,21 @@ export function build(local=false){
  const write=(f,s)=>fs.writeFileSync('dist/'+f,s)
  const js=file=>fs.readFileSync('assets/'+file+'.js','utf8').replace(/^import .*$/gm,'').replace('export function','function')
  write('app.js','(()=>{'+js('labs')+'\n'+js('reading-time')+'\n'+js('main')+'\n'+js('reader')+'\n'+js('lightbox')+'})();')
+ // Version the assets of the main pages by their actual published bytes.
+ // Preserve article URLs, user-authored content and the feed across UI updates.
+ const revisions=new Map(['assets/main.css','assets/mark.svg','app.js'].map(file=>{
+  const id=createHash('sha256').update(fs.readFileSync('dist/'+file)).digest('hex').slice(0,12)
+  return [file,file+'?v='+id]
+ }))
+ const versioned=html=>html.replace(/(src|href)="(assets\/main\.css|assets\/mark\.svg|app\.js)"/g,
+  (_,attribute,file)=>attribute+'="'+revisions.get(file)+'"')
  const urls=[]
  function page(name,title,body,active=title,post){
   urls.push(base+(name==='index'?'':name+'.html'))
-  const top=head(title,active,local,name,post,desc[name])
-  write(name+'.html',(englishPage(name)?englishChrome(top):top)+body+(englishPage(name)?englishChrome(foot):foot))
+  let top=head(title,active,local,name,post,desc[name]),bottom=foot
+  if(!post){top=versioned(top);bottom=versioned(bottom)}
+  if(englishPage(name)){top=englishChrome(top);bottom=englishChrome(bottom)}
+  write(name+'.html',top+body+bottom)
  }
  // A page view only needs metadata. Request the full text on the first search.
  write('catalog.js','window.catalog='+JSON.stringify([...entries,...research,...pages.playground.projects,...studioCatalog(studio)].map(({body,...p})=>body===undefined?p:{...p,minutes:readingTime(p.format==='rich'?richText(body):body)}))+';')
