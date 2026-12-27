@@ -5,9 +5,9 @@
   "limit": 6,
   "pin": "",
   "activity": true,
-  "cv": "## Education\n\n**Pohang University of Science and Technology (POSTECH)**  \nUndergraduate in Computer Science and Engineering, 2025–present\n\n## Selected projects\n\n**[Rhythm Chart Diffusion](https://github.com/qxxiit/rhythm-chart-diffusion)** · UGRP 2026  \nI’m developing a discrete diffusion model that turns audio into four-key rhythm game charts. I study how the placement and duration of notes can capture a song’s rhythm and melody.\n\n**[Where Diffusion Generalizes?](https://qxxiit.github.io/where-diffusion-generalizes/)** · CSED490M  \nI studied how training set size affects generalization in diffusion models and measured when a generated sample begins to converge on a particular training example.\n\n## Interactive notes\n\n[Value Iteration](./dice-game.html) lets readers change the discount factor and watch the optimal strategy shift. [Denoising](./denoising.html) shows how a denoiser combines two possible clean signals using their posterior probabilities.\n\n## Beyond computing\n\nI share [piano covers](https://www.youtube.com/@qxxiit) and [illustrations](https://www.instagram.com/qxxiit1/).",
+  "cv": "## Education\n\n**Pohang University of Science and Technology (POSTECH)**  \nB.S. in Computer Science and Engineering, in progress · Feb 2025–present\n\n## Research and projects\n\n**[Rhythm Chart Diffusion](https://github.com/qxxiit/rhythm-chart-diffusion)** · Team lead, UGRP · Apr 2026–present  \nI trained a masked diffusion model to generate four-key osu!mania charts from audio. On 240 validation songs, the model scored 0.77 onset F1 when evaluated on note timing alone.\n\n**[Where Diffusion Generalizes?](https://qxxiit.github.io/where-diffusion-generalizes/)** · CSED490M · 2026  \nI varied the size of the training set and measured when generated samples began to converge on individual training examples.\n\n**[Crimson Echoes](https://store.steampowered.com/app/2895060/Crimson_Echoes/)** · 2024  \nI led my high school game development club, programmed the game, wrote the music, and published it on Steam.\n\n## Talks and activities\n\n**POSCAT AI Study** · Speaker · Nov 2026  \nI presented “Reward Alone Does Not Decide What RL Learns” and reproduced a small experiment from *RL’s Razor*.\n\n**Syuukougo Tea Time (종강 후 티타임)** · Band member · 2025–present  \nI [transcribe music for band and piano in MuseScore](https://musescore.com/user/31538405) and occasionally compose.\n\n**Algorithm practice** · Baekjoon · [qxxiit](https://solved.ac/en/u/qxxiit)",
   "studio": {
-    "intro": "밴드와 피아노를 위한 악보, 직접 연주한 커버와 그림을 모았습니다.",
+    "intro": "I transcribe songs for band and piano in MuseScore and occasionally compose my own music. I also share piano covers and illustrations here.",
     "musescore": "https://musescore.com/user/31538405",
     "art": [
       {
@@ -174,7 +174,7 @@
     "about": {
       "title": "About",
       "intro": "Pohang, South Korea",
-      "body": "I’m a computer science undergraduate at **POSTECH**. I like turning an equation from class into a small experiment I can play with.\n\nOne question I’ve explored is when a diffusion model starts to [reproduce a training example](https://qxxiit.github.io/where-diffusion-generalizes/). Another comes from playing rhythm games. How can a [four-key chart](https://github.com/qxxiit/rhythm-chart-diffusion) make you feel like you’re playing the music?\n\nI also play the piano, draw portraits, and watch anime. You can find my recordings and drawings in the [Studio](./studio.html).",
+      "body": "I’m a computer science undergraduate at **POSTECH**. I study how to make rhythm games feel like playing music.\n\nWhen a singer holds a note over a drum fill, should you hold one key, tap out the fill, or do both? That’s the question behind my [work on rhythm game charts](https://github.com/qxxiit/rhythm-chart-diffusion). I also study [when diffusion models reproduce their training examples](https://qxxiit.github.io/where-diffusion-generalizes/).\n\nOn campus, I’m part of the **POSCAT** AI study group and the band club **Syuukougo Tea Time (종강 후 티타임)**. I play piano, [transcribe songs in MuseScore](https://musescore.com/user/31538405), and occasionally compose. I share my piano covers and illustrations in the [Studio](./studio.html).\n\nI’m getting back into solving problems on [Baekjoon](https://www.acmicpc.net/user/qxxiit) as [qxxiit](https://solved.ac/en/u/qxxiit). My goal for winter break is to reach Platinum on solved.ac.",
       "heading": "Archive",
       "subject": "Life",
       "showPosts": true,
@@ -206,7 +206,7 @@
           "title": "Rhythm Chart Diffusion",
           "tag": "UGRP 2026",
           "url": "https://github.com/qxxiit/rhythm-chart-diffusion",
-          "summary": "A discrete diffusion model that turns rhythms and melodies into four-key rhythm game charts.",
+          "summary": "I lead a team building a masked diffusion model that turns audio into four-key osu!mania charts.",
           "img": "rhythm.svg"
         }
       ]
