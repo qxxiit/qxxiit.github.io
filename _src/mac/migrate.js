@@ -7,7 +7,9 @@ function migrationDesk(){
  const node=(name,text='')=>{const x=document.createElement(name);x.textContent=text;return x}
  let records=[],personal=null,review=false
  const selectedRows=()=>records.filter(row=>row.tick.checked)
- const isOwner=row=>shared.checked&&row.item.key.startsWith('s')
+ const privateRow=row=>scopeOf(row.item)==='private'
+ const inGroup=(row,letter)=>privateRow(row)===(letter==='s')
+ const isOwner=row=>shared.checked&&privateRow(row)
  function pair(label){
   const section=node('div');section.className='pairFields'
   const fields=['비밀번호','한 번 더'].map(title=>{
@@ -30,12 +32,12 @@ function migrationDesk(){
   const chosen=selectedRows()
   msg.textContent=''
   for(const [letter,master] of Object.entries(masters)){
-   const group=records.filter(x=>x.item.key.startsWith(letter)&&!x.item.live)
+   const group=records.filter(x=>inGroup(x,letter)&&!x.item.live)
    master.disabled=!group.length
    master.checked=group.length>0&&group.every(x=>x.tick.checked)
    master.indeterminate=!master.checked&&group.some(x=>x.tick.checked)
   }
-  const hasPrivate=chosen.some(row=>row.item.key.startsWith('s'))
+  const hasPrivate=chosen.some(row=>privateRow(row))
   shared.disabled=masters.s.disabled
   owner.hidden=review||!hasPrivate||!shared.checked
   if(!hasPrivate||!shared.checked)personal.clear()
@@ -44,7 +46,7 @@ function migrationDesk(){
    row.pair.section.hidden=!show
    if(!show)row.pair.clear()
    row.state.hidden=show
-   row.state.textContent=row.item.live?'발행됨':row.tick.checked?'내 전용 비밀번호':''
+   row.state.textContent=row.item.live?'발행됨':row.tick.checked?'내 전용 비밀번호':row.item.prepared?'암호 설정됨':''
   }
   const n=chosen.length
   go.hidden=masters.s.disabled&&masters.p.disabled
@@ -57,7 +59,7 @@ function migrationDesk(){
   const tick=node('input'),label=node('label'),line=node('div'),state=node('span'),info=node('div')
   tick.type='checkbox';tick.disabled=!!item.live;tick.onchange=sync
   label.append(tick,item.title)
-  const caption=item.key+' · '+item.group+' · '+item.date+(item.draft?' · 편집한 초안':'')
+  const caption=item.key+' · '+scopeNames[scopeOf(item)]+' · '+item.date+(item.draft?' · 편집한 초안':'')
   info.append(label,node('small',caption))
   const fields=pair(item.key)
   line.className='batchRow';state.className='batchState'
@@ -65,7 +67,7 @@ function migrationDesk(){
   return {tick,pair:fields,item,state,caption}
  }
  for(const [prefix,master] of Object.entries(masters))master.onchange=()=>{
-  for(const row of records)if(!row.tick.disabled&&row.item.key.startsWith(prefix))row.tick.checked=master.checked
+  for(const row of records)if(!row.tick.disabled&&inGroup(row,prefix))row.tick.checked=master.checked
   sync()
  }
  shared.onchange=sync

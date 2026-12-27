@@ -15,20 +15,22 @@ function words(p){
  return visualText.get(p)
 }
 const same=q('#sameKey'),group=q('#together')
-const personal=id=>/^s\d\d$/.test(id)
+const personal=id=>/^s(?:\d{2}|[a-f0-9]{24})$/.test(id)
 function restoreControls(){
  select.disabled=same.disabled=q('#open').disabled=false
  input.disabled=false
 }
 const local=location.hostname==='127.0.0.1'&&location.port==='4271'
-const title=id=>id==='owner'?'내 비공개글 모음':id.startsWith('p')?'보호글 '+id.slice(1):id.startsWith('s')?'비공개글 '+id.slice(1):'글 '+id.slice(-8)
+const title=id=>id==='owner'?'내 비공개글 모음':(personal(id)?'비공개글 ':'보호글 ')+(id.length===3?id.slice(1):id.slice(-8))
 function selectTarget(){
  if(!form.hidden){
  const id=location.hash.slice(1)
- if(ids.includes(id))select.value=id
- same.checked=false
+ const allPrivate=id==='private'&&ids.some(personal)
+ if(allPrivate)select.value=ids.find(personal)
+ else if(ids.includes(id))select.value=id
+ same.checked=allPrivate&&ids.filter(personal).length>1
  group.hidden=!personal(select.value)||ids.filter(personal).length<2
- input.value='';message.textContent=id&&!ids.includes(id)?'아직 등록되지 않은 글입니다.':''
+ input.value='';message.textContent=id&&!allPrivate&&!ids.includes(id)?'아직 등록되지 않은 글입니다.':''
  }
 }
 function lock(){
@@ -121,8 +123,15 @@ if(local)q('#manage').hidden=false
 try{
  const r=await fetch('./protected-index.json',{cache:'no-store'})
  if(!r.ok)throw Error()
- ids=(await r.json()).filter(id=>/^(owner|[ps]\d{2}|n[a-f0-9]{24})$/.test(id))
+ ids=(await r.json()).filter(id=>/^(owner|[ps](?:\d{2}|[a-f0-9]{24})|n[a-f0-9]{24})$/.test(id))
  for(const id of ids)select.add(new Option(title(id),id))
- if(ids.length){q('#fields').hidden=false;q('#empty').hidden=true;selectTarget()}
+ if(ids.length){
+  q('#fields').hidden=false;q('#empty').hidden=true;selectTarget()
+  const batch=q('#openPrivate')
+  if(batch&&ids.filter(personal).length>1){
+   batch.hidden=false
+   batch.onclick=()=>{history.replaceState(null,'',location.pathname+'#private');selectTarget();input.focus()}
+  }
+ }
  else q('#empty').textContent=local?'글을 선택해 비밀번호를 먼저 설정하세요.':'아직 등록된 보호글이 없습니다.'
 }catch{q('#empty').textContent='목록을 불러오지 못했습니다.'}

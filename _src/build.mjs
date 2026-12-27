@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import {esc as e,render,plainSearchText} from './render.mjs'
 import {loadHome,cvPage,activityBlock,rss} from './home.mjs'
-import {research,art,music} from './archive.mjs'
+import {research,art,music,normalizeStudio} from './archive.mjs'
 import {richText} from './assets/rich.mjs'
 import {readingTime} from './assets/reading-time.js'
 import {icon as i} from './assets/visuals.mjs'
@@ -25,7 +25,7 @@ const descriptions={
  notes:'과목과 주제별로 컴퓨터과학 강의 노트, 실험과 일상의 기록을 찾아보세요.',
  research:'생성 모델의 일반화와 리듬 게임 채보 생성을 탐구하는 프로젝트.',
  playground:'직접 값을 바꿔 보는 머신러닝과 알고리즘 노트.',
- studio:'qxxiit의 피아노 커버와 @qxxiit1의 일러스트.',
+ studio:'밴드와 피아노 악보, qxxiit의 피아노 커버와 @qxxiit1의 그림.',
  cv:'문정현의 학력과 프로젝트, 인터랙티브 노트.',
  about:'컴퓨터과학을 공부하고 피아노를 치고 그림을 그리는 문정현의 소개.',
  locked:'비밀번호로 잠긴 글을 여세요.'
@@ -59,8 +59,94 @@ const hero=home=>`<div class="hero"><div class="bio"><div class="eyebrow"><b></b
 <path stroke="var(--red)" d="M382 51q0 18 15 20-17 3-19 20-2-17-15-20 16-2 19-20m23 37v14m-7-7h14M53 256q17-13 53-8t14-10q-10-4-3 3t31 1m-9-6 10 6-9 9"/>
 <path d="M152 30l7 11m-18-1 10 6m15-21v11M365 249q13-2 18-11m-11 21 17-4"/></svg>
 <div class="changer"><button aria-label="이전 그림">←</button><output>0${home.cover+1} / 04</output><button aria-label="다음 그림">→</button></div></div></div>`
-function gallery(){return `<div class="gallery">${art.map(p=>link(p.url,img(p.img,p.title)+'<span>'+p.title+' '+i('out',15)+'</span>')).join('')}</div>
-${section('Piano covers','https://www.youtube.com/@qxxiit')}<div class="covers">${music.map(p=>link(p.url,img(p.img,p.title)+`<div class="flex"><h3>${p.title} ${i('out',16)}</h3><small>${p.time}</small></div><p>${p.artist}</p>`)).join('')}</div>`}
+const scoreKinds={band:'밴드',piano:'피아노',keyboard:'키보드'}
+// Shared links from search use the MuseScore ID so reordering the list
+// does not change a score's fragment. Never put a share token in a fragment.
+function scoreId(item,index,list){
+ const id=item.url.match(/^https:\/\/(?:www\.)?musescore\.com\/[^?#]*\/scores\/(\d+)/)?.[1]
+ if(!id)return 'score-row-'+(index+1)
+ const collision=list.slice(0,index).some(x=>x.url.split('/scores/')[1]?.split(/[/?#]/)[0]===id)
+ return 'score-'+id+(collision?'-'+(index+1):'')
+}
+const studioImage=({img:file,title})=>file
+ ?'<img loading="lazy" decoding="async" src="'+(file.startsWith('data:')?file:'assets/'+e(file))+'" alt="'+e(title)+'">'
+ :''
+function studioCatalog(studio){
+ // Keep image bytes and score share suffixes out of the site-wide search index.
+ return [
+  ...studio.art.map(({title,url})=>({title,url,tag:'Illustration',subject:'Studio 그림'})),
+  ...studio.music.map(({title,artist,url})=>({title,artist,url,tag:'Piano cover',subject:'Studio 피아노 커버'})),
+  ...studio.scores.map((item,index)=>({title:item.title,artist:item.artist,url:'studio.html#'+scoreId(item,index,studio.scores),
+   tag:'악보 · '+scoreKinds[item.kind],subject:'Studio MuseScore '+item.kind+(item.wip?' WIP 작업 중':'')}))
+ ]
+}
+function studioStrip(studio){
+ // Keep large inline covers out of the home page. Its Studio link opens
+ // the full gallery, including any newly uploaded images.
+ const local=item=>item.img&&!item.img.startsWith('data:')
+ const covers=studio.music.filter(local),images=studio.art.filter(local)
+ const items=[...images.slice(0,covers.length?2:3),...covers].slice(0,3)
+ return items.length?'<div class="strip">'+items.map(a=>link(a.url,studioImage(a))).join('')+'</div>':''
+}
+function studioTitle(title,id,source,label){
+ return '<div class="section flex"><h2 id="'+id+'">'+title+'</h2>'+(source?link(source,label+' '+i('out',14),'studioSource'):'')+'</div>'
+}
+function scoresSection(studio,post){
+ const {scores}=studio
+ if(!scores.length)return ''
+ const chips=[['','전체'],...Object.entries(scoreKinds),['wip','작업 중']].map(([kind,name])=>{
+  const count=scores.filter(x=>!kind||(kind==='wip'?x.wip:x.kind===kind)).length
+  return count?'<button type="button" aria-pressed="'+!kind+'" data-kind="'+kind+'">'+name+'<span>'+count+'</span></button>':''
+ }).join('')
+ const rows=scores.map((p,index)=>{
+  const kind=scoreKinds[p.kind]
+  const play=p.video?link(p.video,i('play',15)+'<span>연주</span><span class="studioSR">'+e(p.title)+'</span>','scorePlay'):''
+  const number='<span class="scoreIndex" aria-hidden="true">'+String(index+1).padStart(2,'0')+'</span>'
+  const byline=p.artist?'<span class="scoreBy">'+e(p.artist)+'</span>':''
+  const tags='<span class="scoreMarks"><span>'+kind+'</span>'+(p.wip?'<span class="scoreWIP">작업 중</span>':'')+'</span>'
+  const main=number+'<span class="scoreName"><strong>'+e(p.title)+'</strong>'+byline+'</span>'+tags+i('out',16)
+  return '<li id="'+scoreId(p,index,scores)+'" data-kind="'+p.kind+'" data-wip="'+p.wip+'">'+link(p.url,main,'scoreOpen')+play+'</li>'
+ }).join('')
+ const original=post?link(post.url,'악보 링크 원문 '+i('arrow',15),'studioOriginal'):''
+ return '<section id="scores" aria-labelledby="scoreHeading">'+studioTitle('Sheet music','scoreHeading',studio.musescore,'MuseScore')+
+  '<div id="scoreFilters" hidden><label class="scoreSearch">'+i('search',17)+'<input id="scoreQuery" type="search" placeholder="곡명, 아티스트 검색" aria-label="악보 검색" aria-controls="scoreList"><output id="scoreCount" aria-live="polite"></output></label>'+
+  '<div class="scoreTypes" role="group" aria-label="악보 분류">'+chips+'</div></div>'+
+  '<ol id="scoreList">'+rows+'</ol><div id="scoreEmpty" hidden>일치하는 악보가 없어요. <button type="button">전체 보기</button></div>'+original+'</section>'
+}
+function coversSection(studio){
+ if(!studio.music.length)return ''
+ const rows=studio.music.map(p=>{
+  const score=studio.scores.find(s=>s.video===p.url)
+  const frame=p.img?'<span class="coverFrame">'+studioImage(p)+'<span class="coverPlay">'+i('play',18)+'</span></span>':''
+  const title='<span class="coverName"><strong>'+e(p.title)+'</strong>'+i('out',15)+(p.time?'<time>'+e(p.time)+'</time>':'')+'</span>'
+  const sheet=score?link(score.url,'악보 '+i('out',13),'sheetLink'):''
+  return '<div class="studioCover">'+link(p.url,frame+title,'coverLink')+'<div class="flex"><p>'+e(p.artist)+'</p>'+sheet+'</div></div>'
+ }).join('')
+ return '<section id="piano" aria-labelledby="pianoHeading">'+studioTitle('Piano covers','pianoHeading','https://www.youtube.com/@qxxiit','YouTube')+
+  '<div class="studioCovers">'+rows+'</div></section>'
+}
+function artSection(studio){
+ if(!studio.art.length)return ''
+ const cards=studio.art.map(p=>link(p.url,studioImage(p)+'<span>'+e(p.title)+' '+i('out',14)+'</span>','artwork')).join('')
+ return '<section id="illustration" aria-labelledby="artHeading">'+studioTitle('Illustration','artHeading','https://www.instagram.com/qxxiit1/','Instagram')+
+  '<div class="studioArt">'+cards+'</div></section>'
+}
+function studioPage(studio,posts){
+ const original=posts.find(p=>p.slug==='tistory-33')
+ const journal=posts.filter(p=>p.subject==='Studio'||p.subject==='Music'&&(p!==original||!studio.scores.length))
+ const {scores,music,art}=studio
+ const tabs=[['scores','악보',scores],['piano','연주',music],['illustration','그림',art],['studioNotes','기록',journal]]
+  .filter(([, ,items])=>items.length).map(([id,name,items])=>link('#'+id,name+' <span>'+items.length+'</span>')).join('')
+ const links=tabs?'<div class="studioJumps" role="navigation" aria-label="Studio 바로가기">'+tabs+'</div>':''
+ const top='<div class="studioIntro"><div class="intro"><h1>Studio</h1>'+(studio.intro?'<p>'+e(studio.intro)+'</p>':'')+'</div>'+links+'</div>'
+ const media=coversSection(studio)+artSection(studio)
+ const notes=journal.length?'<section id="studioNotes" aria-labelledby="studioPosts">'+studioTitle('Studio notes','studioPosts')+journal.map(row).join('')+'</section>':''
+ const list=scoresSection(studio,original)
+ const empty=studio.musescore&&!scores.length?link(studio.musescore,'MuseScore '+i('out',15),'studioSource'):''
+ return top+empty+'<div class="studioLayout'+(list&&media?'':' single')+'">'+list+(media?'<div class="studioMedia">'+media+'</div>':'')+'</div>'+notes
+}
+
+
 export function build(local=false){
  fs.rmSync('dist',{recursive:true,force:true});fs.mkdirSync('dist')
  fs.cpSync('assets','dist/assets',{recursive:true})
@@ -73,7 +159,7 @@ export function build(local=false){
  if(fs.existsSync('../sealed')){
   fs.mkdirSync('dist/sealed')
   for(const entry of fs.readdirSync('../sealed',{withFileTypes:true})){
-   if(!entry.isFile()||!/^(owner|[ps]\d{2}|n[a-f0-9]{24})\.bin$/.test(entry.name))throw Error('배포용 폴더에 허용되지 않은 파일이 있습니다.')
+   if(!entry.isFile()||!/^(owner|[ps](?:\d{2}|[a-f0-9]{24})|n[a-f0-9]{24})\.bin$/.test(entry.name))throw Error('배포용 폴더에 허용되지 않은 파일이 있습니다.')
    fs.copyFileSync('../sealed/'+entry.name,'dist/sealed/'+entry.name)
   }
  }
@@ -82,11 +168,12 @@ export function build(local=false){
  fs.mkdirSync(path,{recursive:true})
  fs.writeFileSync(path+'/index.html','<!doctype html><meta charset="utf-8"><title>Lecture 8</title><meta http-equiv="refresh" content="0; url=../../csed232-lecture-8.html"><a href="../../csed232-lecture-8.html">Lecture 8. Object Oriented Contracts</a>')
  }
- const ids=fs.existsSync('dist/sealed')?fs.readdirSync('dist/sealed').filter(f=>/^(owner|[ps]\d{2}|n[a-f0-9]{24})\.bin$/.test(f)).map(f=>f.slice(0,-4)).sort():[]
+ const ids=fs.existsSync('dist/sealed')?fs.readdirSync('dist/sealed').filter(f=>/^(owner|[ps](?:\d{2}|[a-f0-9]{24})|n[a-f0-9]{24})\.bin$/.test(f)).map(f=>f.slice(0,-4)).sort():[]
  fs.writeFileSync('dist/protected-index.json',JSON.stringify(ids))
  const posts=published().sort((a,b)=>(b.created||b.date).localeCompare(a.created||a.date))
  const entries=posts
  const home=loadHome()
+ const studio=home.studio||normalizeStudio()
  const pin=entries.find(p=>p.slug===home.pin)
  const labs=posts.filter(p=>p.subject==='Playground')
  const write=(f,s)=>fs.writeFileSync('dist/'+f,s)
@@ -98,16 +185,16 @@ export function build(local=false){
   write(name+'.html',head(title,active,local,name,post)+body+foot)
  }
  // A page view only needs metadata. Request the full text on the first search.
- write('catalog.js','window.catalog='+JSON.stringify([...entries,...research,...art,...music].map(({body,...p})=>body===undefined?p:{...p,minutes:readingTime(p.format==='rich'?richText(body):body)}))+';')
+ write('catalog.js','window.catalog='+JSON.stringify([...entries,...research,...studioCatalog(studio)].map(({body,...p})=>body===undefined?p:{...p,minutes:readingTime(p.format==='rich'?richText(body):body)}))+';')
  write('search.js','window.qxText='+JSON.stringify(Object.fromEntries(entries.map(p=>[p.slug,p.format==='rich'?richText(p.body):p.format==='text'?plainSearchText(p.body):searchText(p.body)])))+';')
  write('feed.xml',rss(entries))
  page('cv','CV',cvPage(home),'About')
- page('index','Home',hero(home)+`<div class="columns"><section>${section('Recent posts','notes.html')}${pin?'<div class="pinned"><small>고정 글</small>'+row(pin)+'</div>':''}${entries.filter(p=>p!==pin).slice(0,home.limit).map(row).join('')}</section><section>${section('Selected work','research.html')}${research.map(card).join('')}${section('Studio','studio.html')}<div class="strip">${[art[1],art[2],music[1]].map(p=>link(p.url,img(p.img,p.title))).join('')}</div></section></div>`+(home.activity?activityBlock(entries):''))
+ page('index','Home',hero(home)+`<div class="columns"><section>${section('Recent posts','notes.html')}${pin?'<div class="pinned"><small>고정 글</small>'+row(pin)+'</div>':''}${entries.filter(p=>p!==pin).slice(0,home.limit).map(row).join('')}</section><section>${section('Selected work','research.html')}${research.map(card).join('')}${section('Studio','studio.html')}${studioStrip(studio)}</section></div>`+(home.activity?activityBlock(entries):''))
  write('locked.html',head('Locked','Locked',local).replace('<head>',`<head><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'">`)+fs.readFileSync('locked-fragment.html','utf8').replace(/<a id="manage".*?<\/a>/,local?'$&':'<span id="manage" hidden></span>')+foot)
  page('notes','Notes',intro('Notes','강의 노트, 실험, 일상의 기록.')+`<div class="flex filters"><input type="search" placeholder="제목, 본문, 과목 검색" aria-label="노트 검색"><select aria-label="과목"><option value="">모든 과목</option>${[...new Set(entries.map(p=>p.tag))].sort().map(x=>'<option>'+e(x)+'</option>').join('')}</select><select id="order" aria-label="정렬"><option value="recent">최신순</option><option value="old">오래된순</option><option value="short">짧은 글부터</option></select><button id="favorites" aria-pressed="false" title="이 브라우저에 저장한 공개 글">책갈피</button><output aria-live="polite"></output></div><div class="topics" aria-label="주제별 보기"></div><section id="entries">${entries.map(row).join('')}</section>`)
  page('research','Research',intro('Research','생성 모델과 음악을 주제로 한 실험과 프로젝트.')+'<div class="projects">'+research.map(card).join('')+'</div>'+posts.filter(p=>p.subject==='Research').map(row).join(''))
  page('playground','Playground',intro('Playground','숫자를 바꿔 가며 수식이 어떻게 작동하는지 확인해 보세요.')+labs.map(p=>link(p.url,'<small>'+e(p.tag)+'</small><h2>'+e(p.title)+' →</h2><p>'+e(p.summary)+'</p>','experiment')).join(''))
- page('studio','Studio',intro('Studio','@qxxiit1의 그림과 @qxxiit의 피아노 커버.')+gallery()+posts.filter(p=>p.subject==='Studio').map(row).join('')+posts.filter(p=>p.tag==='Life'&&p.subject==='Music').map(row).join(''))
+ page('studio','Studio',studioPage(studio,posts))
  page('about','About',intro('About','문정현  ·  POSTECH CSE ’25  ·  Pohang, Korea')+`<article class="prose"><div class="cvLink"><a href="cv.html">CV · 학력과 프로젝트 ↗</a></div><h2>${e(home.motto)}</h2><p>컴퓨터과학을 공부하며 수식으로 배운 내용을 직접 구현해 봅니다. 최근에는 생성 모델이 학습 데이터를 어떻게 기억하고, 음악을 어떻게 리듬 게임 채보로 바꿀 수 있는지 탐구하고 있습니다.</p><p>공부 밖에서는 좋아하는 곡을 피아노로 연주하고 인물을 그립니다. ${link('studio.html','Studio')}에서 그림과 연주를 모아 볼 수 있습니다.</p>${socials}<h2>Archive</h2>${posts.filter(p=>p.tag==='Life').map(row).join('')}</article>`)
  for(const p of posts){
  const {html,toc}=render(p.body,false,p.format)

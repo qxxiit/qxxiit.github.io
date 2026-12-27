@@ -25,3 +25,15 @@
 #batchReview p:last-of-type{font-weight:600;color:var(--ink)}
 #migrate[aria-busy=true] #batchMessage{color:var(--red)}
 @media(max-height:650px){#migrate{max-height:96vh;padding:12px 20px}}
+
+#accessModes{flex:none}
+#accessModes button{font-size:12px;padding:4px 10px}
+#accessModes button[aria-pressed=true]{font-weight:650;color:var(--red)}
+#accessModes button[data-scope=public][aria-pressed=true]{color:var(--ink)}
+#scopeChange{background:var(--accent-soft);color:var(--ink);font-size:12px;margin:7px 0 0;padding:4px 6px 4px 10px;border-radius:7px;display:flex;align-items:center;justify-content:space-between;gap:6px}
+#scopeChange button{font-size:12px;color:var(--red);padding:4px 6px;white-space:nowrap}
+#approvalRow{display:flex;gap:9px;align-items:flex-start;cursor:pointer;font-size:13px;line-height:1.55;margin:14px 0;color:var(--ink)}
+#approvalRow input{flex:none;width:16px;height:16px;margin-top:2px;accent-color:var(--red)}
+#filter button{padding-inline:5px}
+@container(max-width:750px){#accessModes button{padding-inline:6px}#language button{padding-inline:7px}}
+@media(prefers-color-scheme:dark){#scopeChange{background:var(--soft)}#scopeChange button,#accessModes button.chosen:not([data-scope=public]){color:#ffad9b}}

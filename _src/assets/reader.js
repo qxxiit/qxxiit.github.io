@@ -314,3 +314,48 @@ if(q('#lockedBody'))new MutationObserver(()=>{
  }
  root.prepend(d)
 }).observe(q('#lockedBody'),{childList:true})
+
+// These filters use only the already-rendered, public score list. No
+// third-party player is loaded before the reader follows a link.
+const scoreList=q('#scoreList')
+if(scoreList){
+ const query=q('#scoreQuery'),empty=q('#scoreEmpty')
+ const buttons=all('.scoreTypes button'),items=all('li',scoreList)
+ const normalize=s=>s.normalize('NFKC').toLowerCase().trim()
+ const terms=items.map(li=>normalize([
+  li.querySelector('strong').textContent,li.querySelector('.scoreBy')?.textContent,
+  li.querySelector('.scoreMarks').textContent,li.dataset.kind,li.dataset.wip==='true'?'WIP':''
+ ].join(' ')))
+ let kind=''
+ function apply(){
+  let count=0
+  const words=normalize(query.value).split(/\s+/)
+  for(const [index,li] of items.entries()){
+   const match=!kind||(kind==='wip'?li.dataset.wip==='true':kind===li.dataset.kind)
+   li.hidden=!match||!words.every(word=>terms[index].includes(word))
+   if(!li.hidden)count++
+  }
+  for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.kind===kind))
+  empty.hidden=count>0
+  q('#scoreCount').textContent=count+'곡'
+ }
+ function clear(){
+  kind='';query.value='';apply()
+ }
+ function reveal(){
+  const id=location.hash.slice(1)
+  const target=items.find(li=>li.id===id)
+  if(target?.hidden){clear();target.scrollIntoView({block:'center'})}
+ }
+ for(const b of buttons)b.onclick=()=>{kind=b.dataset.kind;apply()}
+ query.oninput=apply
+ empty.querySelector('button').onclick=()=>{clear();query.focus()}
+ q('#scoreFilters').hidden=false
+ apply()
+ window.addEventListener('hashchange',reveal)
+ window.addEventListener('pageshow',reveal)
+}
+if(current?.slug==='tistory-33'&&window.catalog.some(p=>p.url?.startsWith('studio.html#score-'))){
+ const original=q('.reading article>.prose')
+ original?.before(go('studio.html#scores','Studio에서 악보 검색 ↗','studioBrowse'))
+}

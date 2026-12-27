@@ -46,7 +46,7 @@ http.createServer(async(req,res)=>{
    return res.end('Saved')
   }catch{return fail(409,'Check local source or refresh the page')}
  }
- if(req.method==='GET'&&/^sealed\/(owner|[ps]\d{2}|n[a-f0-9]{24})\.bin$/.test(name)){
+ if(req.method==='GET'&&/^sealed\/(owner|[ps](?:\d{2}|[a-f0-9]{24})|n[a-f0-9]{24})\.bin$/.test(name)){
   const bytes=protectedPosts.localBytes(name.slice(7,-4))
   if(bytes){res.setHeader('Content-Type','application/octet-stream');return res.end(bytes)}
  }

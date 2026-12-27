@@ -1,6 +1,14 @@
-<dialog id="layout">
- <div class="flex"><h2>홈 · CV 편집</h2><button id="layoutClose">닫기</button></div>
- <div class="layoutGrid">
+<dialog id="layout" aria-labelledby="layoutTitle">
+ <div class="layoutHeading">
+  <h2 id="layoutTitle">블로그 편집</h2>
+  <div id="layoutTabs" class="switch" role="group" aria-label="편집할 페이지">
+   <button id="layoutHomeTab" aria-controls="layoutHome">홈 · CV</button>
+   <button id="layoutStudioTab" aria-controls="layoutStudio">Studio</button>
+  </div>
+  <span class="grow"></span>
+  <button id="layoutRevert" hidden>변경 취소</button><button id="layoutClose">닫기</button>
+ </div>
+ <div class="layoutGrid" id="layoutHome">
   <fieldset id="layoutInputs">
    <label>첫 문장<input id="motto" maxlength="80"></label>
    <label>소개<input id="bio" maxlength="200"></label>
@@ -18,5 +26,56 @@
    <div class="eyebrow">CURRICULUM VITAE</div><article class="prose" id="previewCV"></article>
   </section>
  </div>
+ <fieldset class="layoutGrid" id="layoutStudio" hidden aria-label="Studio 편집">
+  <section class="studioIndex">
+   <details id="studioDetails">
+    <summary>Studio 소개 · MuseScore 프로필</summary>
+    <label>소개 문장<textarea id="studioIntro" rows="2" maxlength="240"></textarea></label>
+    <label>MuseScore 프로필 주소<input type="url" id="studioProfile" maxlength="2048" spellcheck="false" placeholder="https://musescore.com/user/…"></label>
+   </details>
+   <div class="switch" id="studioGroups" role="group" aria-label="작품 종류">
+    <button data-section="scores">악보</button><button data-section="music">피아노 커버</button><button data-section="art">그림</button>
+   </div>
+   <div class="studioActions">
+    <input id="studioSearch" type="search" placeholder="곡명 또는 아티스트 검색" aria-label="작품 검색">
+    <button id="studioAdd">＋ 악보</button>
+   </div>
+   <div id="studioEntries" role="group" aria-label="Studio 작품 목록"></div>
+   <div id="studioTrash" hidden><span id="studioRemoved"></span><button id="studioUndo">삭제 취소</button></div>
+  </section>
+  <section id="studioInspector" aria-label="작품 상세">
+   <div id="studioEmpty" hidden><h3>표시할 작품이 없어요.</h3><p id="studioEmptyHelp"></p></div>
+   <div id="studioForm">
+    <div class="studioActions">
+     <strong id="studioPosition"></strong><span class="grow"></span>
+     <button id="studioUp" title="한 칸 위로 이동">↑ 위로</button><button id="studioDown" title="한 칸 아래로 이동">↓ 아래로</button>
+     <button id="studioRemove">삭제</button>
+    </div>
+    <div class="studioSample" aria-label="작품 미리보기">
+     <img id="studioThumb" alt="작품 미리보기" hidden>
+     <div><small id="studioEyebrow"></small><h3 id="studioSampleTitle"></h3><p id="studioSampleDetail"></p></div>
+    </div>
+    <div class="studioActions" id="studioMedia">
+     <button id="studioPick">사진 선택</button>
+     <input type="file" accept="image/jpeg,image/png,image/webp" id="studioFile" hidden>
+     <button id="studioClear">사진 빼기</button>
+     <small>끌어놓기 또는 ⌘V</small>
+    </div>
+    <label>제목<input id="studioTitle" maxlength="160" placeholder="작품 제목"></label>
+    <div id="studioCredits">
+     <label>아티스트<input id="studioArtist" maxlength="120" placeholder="아티스트 또는 작곡가"></label>
+     <label id="studioKindField">편곡<select id="studioKind"><option value="band">밴드</option><option value="piano">피아노</option><option value="keyboard">키보드</option></select></label>
+     <label id="studioTimeField">재생 시간<input id="studioTime" maxlength="12" placeholder="4:51"></label>
+    </div>
+    <label><span id="studioURLLabel">악보 링크</span><input id="studioURL" type="url" maxlength="2048" spellcheck="false" placeholder="https://…"></label>
+    <div id="studioScoreExtras">
+     <label>연주 영상 연결<select id="studioPickVideo"></select></label>
+     <label id="studioVideoField">영상 주소<input id="studioVideo" type="url" maxlength="2048" spellcheck="false" placeholder="https://…"></label>
+     <label class="checkLine"><input type="checkbox" id="studioWip">작업 중으로 표시</label>
+    </div>
+    <p id="studioItemHelp"></p>
+   </div>
+  </section>
+ </fieldset>
  <div class="end"><output id="layoutStatus" aria-live="polite"></output><button id="layoutSave">Mac에 저장</button><button class="accent" id="layoutPublish">변경 사항 발행</button></div>
 </dialog>
