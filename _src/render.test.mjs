@@ -1,4 +1,5 @@
 import test from 'node:test'
+import {richText,validateRich} from './assets/rich.mjs'
 import assert from 'node:assert/strict'
 import {esc,plainSearchText,render,textImageLine} from './render.mjs'
 
@@ -114,4 +115,108 @@ test('Rich text does not opt into arbitrary HTML, external locked media or code 
  assert.match(html,/data-private="https:\/\/example.org\/pic.png"/)
  assert.match(html,/<code>\\eqref\{test\}<\/code>/)
  assert.match(html,/\$bad\$/)
+})
+
+const richBody=(...children)=>JSON.stringify({v:1,children})
+const richPreview=(...children)=>render(richBody(...children),false,'rich')
+const qxAtoms=html=>Array.from(html.matchAll(/data-qx-node="([^"]+)"/g),m=>JSON.parse(m[1].replaceAll('&#39;',"'").replaceAll('&quot;','"').replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&amp;','&')))
+test('Visual manuscripts preserve text, styles, editable tables and stable outline links',()=>{
+ const body=richBody(
+  {tag:'h2',children:['새 문단']},
+  {tag:'h3',id:'s1',children:['수', {tag:'em',children:['식']},'과 표']},
+  {tag:'h2',id:'s1',children:['마지막']},
+  {tag:'p',style:{textAlign:'right',lineHeight:1.8,marginLeft:'32px'},children:['공백  두 칸\n', {tag:'span',style:{fontFamily:'"Times New Roman"',fontSize:'23px',color:'rgb(12, 34, 56)',backgroundColor:'#FFEABB',fontWeight:'bold',fontStyle:'italic',textDecoration:'underline line-through'},children:['글꼴']}]},
+  {tag:'blockquote',tone:'warning',className:'callout',children:[{tag:'span',className:'callout-label',children:['주의']}]},
+  {tag:'table',children:[{tag:'tbody',children:[{tag:'tr',children:[{tag:'td',colspan:2,rowspan:3,children:['첫 칸']}]}]}]},
+  {tag:'a',href:'#s1',children:['목차']},{tag:'pre',language:'js',children:[{tag:'code',children:['x < 3']}]}
+ )
+ const {toc,html}=render(body,false,'rich')
+ assert.deepEqual(toc,[{depth:2,text:'새 문단',id:'s2'},{depth:3,text:'수식과 표',id:'s1'},{depth:2,text:'마지막',id:'s3'}])
+ for(const value of ['공백  두 칸\n','text-align:right','line-height:1.8','margin-left:min(32px, 32%)','font-family:Times New Roman,serif','font-size:23px','color:rgb(12, 34, 56)','background-color:#FFEABB','font-weight:bold','font-style:italic','text-decoration:underline line-through','data-tone="warning"','class="callout-label"','class="scroll"><table>','<td colspan="2" rowspan="3">첫 칸','href="#s1"','<button class="copy">복사</button><code>x &lt; 3</code>'])assert.ok(html.includes(value),value)
+ const edit=render(body,false,'rich',true).html
+ assert.match(edit,/^<h2 id="s2">/)
+ assert.match(edit,/<table><tbody><tr><td colspan="2" rowspan="3">/)
+ assert.doesNotMatch(edit,/rich-body|class="scroll"|<button|contenteditable|data-qx-node/)
+ assert.equal(richText(body),'새 문단 수식과 표 마지막 공백 두 칸 글꼴 주의 첫 칸 목차 x < 3')
+})
+test('Visual math, graphs and interactive examples retain editable data, not generated controls',()=>{
+ const objects=[
+  {tag:'math',tex:'\\frac{x}{1}',block:false,parts:[{type:'fraction',values:['x','1']}]},
+  {tag:'math',tex:'\\sum_{i=1}^n i',block:true},
+  {tag:'chart',kind:'bar',title:'평균 "<기사>"',labels:['서울','제주'],series:[{name:"A & B's",values:[3,-1],color:'#345678'}]},
+  {tag:'demo',kind:'DenoiseDemo',caption:'잡음 <제거>'},
+  {tag:'demo',kind:'ValueIterationDemo',gamma:0},
+  {tag:'demo',kind:'FunctionDemo',fn:'quadratic',amplitude:2.5,shift:-2,offset:1,caption:'이차함수'}
+ ]
+ const body=richBody(...objects)
+ const {html}=render(body,false,'rich')
+ assert.doesNotMatch(html,/data-qx-node|contenteditable|katex-error|<기사>|<제거>/)
+ for(const needle of ['class="katex"','class="katex-display"','<svg ','data-kind="DenoiseDemo"','data-kind="ValueIterationDemo" data-gamma="0"','data-fn="quadratic" data-amplitude="2.5" data-offset="1" data-shift="-2"','<figcaption>잡음 &lt;제거&gt;</figcaption>'])assert.ok(html.includes(needle),needle)
+ assert.match(richText(body),/서울 제주 A & B's 잡음 <제거> Value Iteration 이차함수/)
+ const edit=render(body,true,'rich',true).html
+ assert.match(edit,/^<span class="qx-atom qx-math"/)
+ assert.match(edit,/<div class="qx-atom qx-math"/)
+ assert.equal(edit.match(/contenteditable="false"/g).length,objects.length)
+ assert.deepEqual(qxAtoms(edit),objects)
+})
+test('Markdown conversion preserves math, demos, code and cells for visual editing',()=>{
+ const body='한글 **굵게**와 $x+y$입니다.\n\n$$\\sqrt{x}$$\n\n<ValueIterationDemo gamma={0.8} />\n\n|변수|값|\n|---|---|\n|n|1|\n\n~~~js\nconst n = 3\n~~~\n\n![그림](./media/p7-01.webp)'
+ const edit=render(body,false,'markdown',true).html
+ assert.match(edit,/<strong>굵게<\/strong>와 <span class="qx-atom qx-math"/)
+ assert.match(edit,/<span style="display:block" class="qx-atom qx-math"/)
+ assert.match(edit,/<table>/)
+ assert.match(edit,/<pre data-language="js"><code>const n = 3<\/code>/)
+ assert.match(edit,/data-private="\.\/media\/p7-01.webp"/)
+ assert.doesNotMatch(edit,/class="scroll"|class="copy"| src=/)
+ assert.deepEqual(qxAtoms(edit),[{tag:'math',tex:'x+y',block:false},{tag:'math',tex:'\\sqrt{x}',block:true},{tag:'demo',kind:'ValueIterationDemo',gamma:.8}])
+ const html=render(body,false,'markdown').html
+ assert.doesNotMatch(html,/data-qx-node|contenteditable|data-private/)
+ assert.match(html,/class="scroll"/)
+})
+test('Media remain inert in private and editing views, and are excluded from search and time estimates',()=>{
+ const files=['./media/p7-12.webp','data:image/png;base64,aGVsbG8=','attachment:fad1e56c209a','https://example.org/alert.png']
+ const body=richBody(...files.map((src,index)=>({tag:'img',src,alt:'사진'+index,width:60})))
+ assert.equal(richText(body),'사진0 사진1 사진2 사진3')
+ for(const html of [render(body,true,'rich').html,render(body,false,'rich',true).html]){
+  assert.doesNotMatch(html,/ src=|data-qx-node/)
+  for(const src of files)assert.ok(html.includes('data-private="'+src+'"'))
+  assert.equal(html.match(/width:60%/g).length,4)
+ }
+ const edit=render(body,true,'rich',true).html
+ assert.equal(edit.match(/data-width="60"/g).length,4)
+ const publicHtml=render(body,false,'rich').html
+ assert.match(publicHtml,/ src="data:image\/png;base64,aGVsbG8="/)
+ assert.doesNotMatch(publicHtml,/attachment:|data-private|data-width/)
+})
+test('Visual documents isolate text from HTML, allow only known CSS, links, media, and widget types',()=>{
+ const {html}=richPreview(
+  '<script>alert(1)</script>',
+  {tag:'p',className:'bad" onclick="bad',style:{position:'absolute',color:'red;display:none',fontFamily:'var(--danger)',fontSize:'8px;background:url(bad)',lineHeight:'expression(1)'},children:['보존']},
+  {tag:'a',href:'javascript:alert(1)',children:['버튼']},
+  {tag:'a',href:'https://example.org/a?a=1&b=2',children:['외부']},
+  {tag:'a',href:'//example.org',children:['안전']},
+  {tag:'math',tex:'\\href{javascript:alert(1)}{x}'}
+ )
+ assert.match(html,/&lt;script&gt;/)
+ assert.match(html,/<p>보존<\/p><a>버튼<\/a>/)
+ assert.match(html,/href="https:\/\/example.org\/a\?a=1&amp;b=2" rel="noopener noreferrer"/)
+ assert.doesNotMatch(html,/<script|onclick=|href="javascript:|href="\/\/|position:absolute|--danger|display:none|url\(bad\)|expression\(1\)/)
+ const bad=[{tag:'script'},{tag:'p',children:'text'},{tag:'svg'},{tag:'img',src:'data:image/svg+xml;base64,AQ=='},{tag:'img',src:'file:///etc/passwd'},{tag:'demo',kind:'CustomDemo'},{tag:'demo',kind:'FunctionDemo',amplitude:7},{tag:'demo',kind:'ValueIterationDemo',gamma:1.4},{tag:'math',tex:'x',parts:[{type:'raw',values:[true]}]},{tag:'chart',kind:'bar',series:[]}]
+ for(const node of bad)assert.throws(()=>richPreview(node),/원고/)
+ for(const doc of ['{','null','{}','{"v":2,"children":[]}',richBody(Array.from({length:90}).reduce(child=>({tag:'p',children:[child]}),'x'))])assert.throws(()=>validateRich(doc),/원고/)
+ assert.deepEqual(validateRich(richBody('본문')),{v:1,children:['본문']})
+})
+
+test('Rich highlights and deep indents remain readable without changing the edit value',()=>{
+ const doc=JSON.stringify({v:1,children:[{tag:'p',style:{marginLeft:'280px'},children:[
+  {tag:'span',style:{backgroundColor:'#ffeb9b'},children:['note']},
+  {tag:'span',style:{backgroundColor:'rgb(6, 12, 32)'},children:['dark']},
+  {tag:'span',style:{color:'#660011',backgroundColor:'#ffff00'},children:['ink']}
+ ]}]})
+ const reader=render(doc,true,'rich').html
+ assert.ok(reader.includes('margin-left:min(280px, 32%)'))
+ assert.ok(reader.includes('background-color:#ffeb9b;color:#161616'))
+ assert.ok(reader.includes('background-color:rgb(6, 12, 32);color:#fff'))
+ assert.ok(reader.includes('color:#660011;background-color:#ffff00"'))
+ assert.ok(render(doc,true,'rich',true).html.includes('margin-left:280px'))
 })

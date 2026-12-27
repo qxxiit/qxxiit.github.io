@@ -104,3 +104,58 @@ test('Offline editor, save a Korean draft, reopen and check preview',async()=>{
  assert.match(get('article').innerHTML,/<strong>테스트<\/strong>/)
  assert.match(get('article').innerHTML,/class="katex"/)
 })
+
+test('Portable editor includes its fonts and scripts but no seed posts or network dependencies',()=>{
+ const html=editor(false,[])
+ const page=html.split('<script>').at(0)
+ assert.doesNotMatch(page,/<link rel="stylesheet"|<script src=|url\(fonts\/|<img src="assets/)
+ assert.match(page,/data:font\/woff2;base64,/)
+ assert.match(page,/id="visual"[^>]+contenteditable="true"/)
+ assert.match(page,/id="toolbar"/)
+ assert.match(page,/\.qx-toolbar/)
+ assert.match(page,/\.qxInsert/)
+ assert.match(html,/const server=false,seed=\[\];/)
+ assert.match(html,/function createVisual\(/)
+ assert.match(html,/function portableRichFile\(/)
+ const code=html.split('<script>').pop().split('</script>')[0]
+ new vm.Script(code)
+ const hostile=editor(false,[{slug:'check',title:'</script><script>alert(1)</script>',body:'<!--<script></script> -->'}])
+ assert.doesNotMatch(hostile,/<script>alert\(1\)<\/script>/)
+})
+
+test('Visual draft saves preserve unchanged source and only convert body edits',async()=>{
+ // Exercise the adapter independently of browser selection and layout APIs.
+ const nodes=new Map()
+ function get(s){
+  if(!nodes.has(s))nodes.set(s,{value:'',textContent:'',hidden:false,addEventListener(){},replaceChildren(){},focus(){},querySelectorAll:()=>[]})
+  return nodes.get(s)
+ }
+ const store={},post={slug:'test',title:'원본 제목',body:'## 원본\n\n한글 **굵게**',subject:'Notes',date:'2026-12-27'}
+ const ctx={document:{querySelector:get,querySelectorAll:()=>[],createRange(){}},window:{localStorage:store},location:{search:'?slug=test'},URLSearchParams,Option:function(){},clearTimeout,setTimeout,
+  fakeVisual({onChange}){
+   const visual={changed:false,empty:false,load(source,format){this.source=source;this.type=format;this.changed=false},focus(){},body(){return this.source},expanded(){return this.source},onChange}
+   ctx.view=visual;return visual
+  }}
+ const code=editor(false,[post]).split('<script>').pop().split('</script>')[0]
+ await vm.runInNewContext(code.replace('?createVisual({','?fakeVisual({'),ctx)
+ assert.equal(get('#format').value,'rich')
+ assert.equal(get('#body').hidden,true)
+ assert.equal(ctx.view.type,'markdown')
+ get('#title').value='고친 제목'
+ await get('#save').onclick()
+ const stored=()=>JSON.parse(store['qxxiit:test'])
+ assert.equal(stored().format,'markdown')
+ assert.equal(stored().body,post.body)
+ assert.equal(stored().title,'고친 제목')
+ const edited=JSON.stringify({v:1,children:[{tag:'p',children:['본문 ',{tag:'b',children:['굵게']}]}]})
+ ctx.view.source=edited;ctx.view.changed=true;ctx.view.onChange()
+ await get('#save').onclick()
+ assert.equal(stored().format,'rich')
+ assert.equal(stored().body,edited)
+ await get('#new').onclick()
+ assert.equal(ctx.view.type,'rich')
+ await get('#docs').onchange({target:{value:'test'}})
+ assert.equal(ctx.view.source,edited)
+ await get('#toggle').onclick()
+ assert.match(get('article').innerHTML,/<p>본문 <b>굵게<\/b><\/p>/)
+})

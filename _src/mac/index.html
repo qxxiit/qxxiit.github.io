@@ -21,7 +21,7 @@
   <div class="dropdown"><button id="fileButton" aria-controls="fileMenu" aria-expanded="false">원고 ⌄</button>
    <div id="fileMenu" class="popup" hidden>
     <button id="createDoc">새 글 <kbd>⌘N</kbd></button>
-    <button id="importDoc">텍스트 · Markdown 가져오기 <kbd>⌘O</kbd></button>
+    <button id="importDoc">원고 가져오기 <kbd>⌘O</kbd></button>
     <button id="exportDoc" disabled><span id="exportLabel">내보내기</span> <kbd>⇧⌘S</kbd></button>
     <hr>
     <button id="saveDoc" disabled>Mac에 저장 <kbd>⌘S</kbd></button>
@@ -30,7 +30,7 @@
     <button id="showFind" disabled>본문에서 찾기 <kbd>⌘F</kbd></button>
     <button id="focus" disabled>집중 모드 <kbd>⇧⌘D</kbd></button>
    </div>
-   <input id="mdFile" type="file" accept=".md,.markdown,.txt" hidden>
+   <input id="mdFile" type="file" accept=".md,.markdown,.txt,.qxxiit" hidden>
   </div>
   <span id="saveState" role="status">원고를 가져오는 중…</span>
   <div class="switch" id="modes" hidden><button data-mode="edit" title="편집  ⌘1">편집</button><button data-mode="split" class="chosen" title="나란히  ⌘2">나란히</button><button data-mode="preview" title="미리보기  ⌘3">미리보기</button></div>
@@ -41,7 +41,7 @@
    <div id="paper">
     <input id="title" aria-label="글 제목" placeholder="제목은 나중에 적어도 돼요" spellcheck="false">
     <div class="metadata">
-     <div id="language" class="switch" role="group" aria-label="본문 형식"><button data-format="text" title="줄바꿈과 기호를 쓴 그대로 보여 줍니다">일반 텍스트</button><button data-format="markdown" title="수식, 표, 소제목과 코드 블록을 사용합니다">Markdown</button></div>
+     <div id="language" class="switch" role="group" aria-label="본문 형식"><button data-format="rich" title="글꼴, 문단, 표, 수식과 그래프를 직접 편집합니다">서식 편집</button><button data-format="text" title="줄바꿈과 기호를 쓴 그대로 보여 줍니다">일반 텍스트</button><button data-format="markdown" title="수식, 표, 소제목과 코드 블록을 사용합니다">Markdown</button></div>
      <button id="plainImage" title="이미지 붙여넣기 또는 드래그">＋ 이미지</button>
      <button id="focusQuick" title="집중 모드  ⇧⌘D">집중 모드</button>
      <span class="grow"></span>
@@ -56,6 +56,7 @@
      <label id="summaryField">요약 <input id="summary" placeholder="글 목록에 표시할 한 줄 소개"></label>
     </div>
    </div>
+   <div id="visualBar" hidden></div>
    <div id="format" role="group" aria-label="Markdown 서식">
     <button data-tool="h" title="소제목">H₂</button><button data-tool="b" title="굵게  ⌘B"><b>B</b></button><button data-tool="i" title="기울임  ⌘I"><em>I</em></button>
     <span></span><button data-tool="quote" title="인용문">“ ”</button><button data-tool="list" title="글머리 기호">• 목록</button><button data-tool="code" title="코드 블록  ⇧⌘C">&lt;/&gt;</button><button data-tool="math" title="줄 안 수식  ⇧⌘M">∑</button><button data-tool="link" title="링크  ⌘K">링크</button><button id="photo" title="붙여넣기와 드래그도 가능해요">＋ 이미지</button><input id="pick" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,image/avif" hidden>
@@ -80,6 +81,7 @@
     <button id="replaceOne">하나 바꾸기</button><button id="replaceAll">모두 바꾸기</button>
    </div>
    <div id="panes" data-mode="split">
+    <div id="visualBody" role="textbox" aria-label="서식 본문" aria-multiline="true" contenteditable="true" spellcheck="false" autocorrect="off" autocapitalize="off" hidden></div>
     <textarea id="body" placeholder="여기서부터 바로 쓰세요." spellcheck="false" autocorrect="off" autocapitalize="off" aria-label="Markdown 본문"></textarea>
     <article class="prose" id="preview" aria-label="미리보기" tabindex="0"></article>
    </div>
@@ -95,7 +97,7 @@
     <button id="retryLoad">다시 읽기</button>
    </div>
   </div>
-  <div id="welcome" hidden><img src="mark.svg" width="36" alt=""><h1>어떤 글을 쓸까요?</h1><p>바로 쓰거나 .txt, .md 파일을 이 창에 끌어 놓으세요.</p><p id="backupHint" hidden role="status">티스토리 백업을 찾지 못했어요. 잠긴 원고가 빠졌다면 private-backups 폴더와 접근 권한을 확인하세요.</p><div class="welcomeActions"><button id="fromBackup">잠긴 글 보기</button><button id="importStart">파일 가져오기</button><button id="start" class="accent">＋ 새 글 <kbd>⌘N</kbd></button></div><button id="resume" hidden>이어서 쓰기</button><button id="startConnect">GitHub 연결하기 ↗</button></div>
+  <div id="welcome" hidden><img src="mark.svg" width="36" alt=""><h1>어떤 글을 쓸까요?</h1><p>새 글을 열어 바로 쓰거나 .qxxiit, .txt, .md 파일을 끌어 놓으세요.</p><p id="backupHint" hidden role="status">티스토리 백업을 찾지 못했어요. 잠긴 원고가 빠졌다면 private-backups 폴더와 접근 권한을 확인하세요.</p><div class="welcomeActions"><button id="fromBackup">잠긴 글 보기</button><button id="importStart">파일 가져오기</button><button id="start" class="accent">＋ 새 글 <kbd>⌘N</kbd></button></div><button id="resume" hidden>이어서 쓰기</button><button id="startConnect">GitHub 연결하기 ↗</button></div>
  </section>
 </div>
 <!--LAYOUT-->
@@ -128,4 +130,5 @@
 <div id="dropDocument" hidden>놓아서 새 초안으로 열기</div>
 <div id="toast" role="status" hidden></div>
 <script src="bundle.js"></script>
+<dialog id="copyAs"><form method="dialog"><h2>텍스트만 복사할까요?</h2><p>현재 서식 원고는 그대로 보관해요. 글자만 복사한 새 잠금 초안을 엽니다. 그림, 수식과 데모 등은 원본에 남아요.</p><div class="end"><button value="cancel" autofocus>취소</button><button value="ok" class="accent">새 초안 열기</button></div></form></dialog>
 </body></html>

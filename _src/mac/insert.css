@@ -1,0 +1,81 @@
+/* Each insert dialog is scoped to the writing surface, including its preview. */
+dialog.qxInsert{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(660px,94vw);max-width:none;max-height:min(92vh,850px);padding:0;border:1px solid var(--line);border-radius:17px;box-shadow:0 24px 92px #12100c36;color:var(--ink);background:var(--paper);font:14px/1.5 var(--sans);text-align:left;overflow:hidden;color-scheme:inherit}
+dialog.qxInsert[open]{display:flex;flex-direction:column}
+dialog.qxInsert::backdrop{background:#1a181551}
+dialog.qxInsert.ix-chart{width:min(900px,95vw)}
+dialog.qxInsert.ix-link,dialog.qxInsert.ix-image{width:min(520px,94vw)}
+.qxInsert *{box-sizing:border-box}
+.qxInsert .ix-head,.qxInsert .ix-foot{display:flex;align-items:center;flex:none;gap:8px;padding:13px 22px}
+.qxInsert .ix-head{justify-content:space-between;border-bottom:1px solid var(--line)}
+.qxInsert .ix-head h2{margin:0;color:inherit;font:650 19px/1.35 var(--sans);letter-spacing:-.5px}
+.qxInsert .ix-foot{border-top:1px solid var(--line)}
+.qxInsert .ix-body{min-height:0;display:flex;flex-direction:column;gap:15px;overflow:auto;overscroll-behavior:contain;padding:20px 22px}
+.qxInsert .ix-body>*{flex-shrink:0}
+.qxInsert .ix-error{color:var(--red);font-size:12px;flex:1;overflow-wrap:anywhere}
+.qxInsert .ix-hint{font-size:13px;line-height:1.65;color:var(--muted);word-break:keep-all;overflow-wrap:anywhere}
+.qxInsert :is(input,textarea,select,button){display:block;min-width:0;max-width:100%;padding:8px 10px;margin:0;line-height:1.4;font-size:14px;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:8px}
+.qxInsert :is(input,textarea,select,button):focus-visible{outline:2px solid var(--red);outline-offset:1px}
+.qxInsert button{cursor:pointer;white-space:nowrap;font:550 13px/1.35 var(--sans)}
+.qxInsert button:hover{background:var(--soft)}
+.qxInsert button:disabled{opacity:.46;cursor:default}
+.qxInsert .ix-foot button{min-width:70px;padding:9px 14px}
+.qxInsert .ix-ok{background:var(--red);border-color:var(--red);color:var(--paper)}
+.qxInsert .ix-ok:hover{background:var(--red);filter:brightness(.94)}
+.qxInsert .ix-x{font:22px/1 var(--sans);color:var(--muted);padding:3px 8px;border-color:transparent;background:none}
+.qxInsert .ix-row,.qxInsert .ix-gridTools,.qxInsert .ix-check,.qxInsert .ix-tones{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.qxInsert .ix-field{display:flex;min-width:0;flex:1 1 auto;flex-direction:column;gap:5px;font:560 13px/1.4 var(--sans)}
+.qxInsert .ix-field :is(input,select,textarea){width:100%;font-weight:400}
+.qxInsert input[type=range]{padding:0;accent-color:var(--red)}
+.qxInsert .ix-field textarea{resize:vertical;min-height:170px;padding:13px;font:14px/1.75 var(--mono);tab-size:4}
+.qxInsert .ix-body>.ix-row{justify-content:space-between}
+.qxInsert .ix-check input{height:16px;width:16px;accent-color:var(--red)}
+.qxInsert .ix-templates,.qxInsert .ix-symbols{display:flex;flex-wrap:wrap;gap:5px}
+.qxInsert .ix-equation{display:grid;align-items:center;justify-items:safe center;overflow:auto;background:var(--soft);border-radius:12px;border:1px solid var(--line);min-height:88px;max-height:23vh;padding:12px 16px;font-size:18px}
+.qxInsert .ix-equation .katex-display{margin:0}
+.qxInsert .ix-templates button{padding:6px 9px}
+.qxInsert .ix-symbols button{font:17px/1.25 Georgia,serif;min-width:31px;padding:4px 6px;flex:1}
+.qxInsert .ix-mathRows{display:flex;flex-direction:column;gap:9px}
+.qxInsert .ix-mathRow{display:grid;align-items:center;grid-template-columns:72px minmax(0,1fr) 32px;gap:10px}
+.qxInsert .ix-mathRow b{font-size:13px}
+.qxInsert .ix-operands{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:8px}
+.qxInsert .ix-operands.ix-matrix{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:row}
+.qxInsert .ix-operands input{font:15px/1.4 var(--mono)}
+.qxInsert .ix-gridTools>.ix-row{gap:4px}
+.qxInsert .ix-gridTools span{font-size:13px;color:var(--muted);margin-right:3px}
+.qxInsert .ix-gridTools input{width:52px;text-align:center;font-size:14px;font-variant-numeric:tabular-nums;padding:6px 4px;appearance:textfield}
+.qxInsert .ix-gridTools input::-webkit-inner-spin-button{-webkit-appearance:none}
+.qxInsert .ix-gridTools button{padding:7px 9px}
+.qxInsert .ix-gridTools>button{margin-left:auto;color:var(--muted);font-size:12px}
+.qxInsert .ix-grid{max-height:38vh;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.qxInsert .ix-grid table{border-collapse:separate;border-spacing:0;min-width:100%;table-layout:auto;margin:0;line-height:1;padding:0}
+.qxInsert .ix-grid :is(td,th){min-width:94px;padding:0;background:var(--paper);border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.qxInsert .ix-grid tr:last-child td{border-bottom:none}
+.qxInsert .ix-grid tr>:last-child{border-right:none}
+.qxInsert .ix-grid th{background:var(--soft);position:sticky;top:0;z-index:1}
+.qxInsert .ix-grid input{display:block;width:100%;min-width:94px;padding:9px 10px;border:none;border-radius:0;background:transparent}
+.qxInsert .ix-grid input:focus-visible{outline-offset:-2px}
+.qxInsert .ix-grid th input{font-weight:650}
+.qxInsert .ix-chartColumns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:16px;align-items:start}
+.qxInsert .ix-data{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.qxInsert .ix-chartPreview{border:1px solid var(--line);border-radius:12px;min-height:230px;display:grid;grid-template-columns:minmax(0,1fr);align-items:center;text-align:center;padding:12px;overflow:auto;max-height:56vh}
+.qxInsert .ix-chartPreview figure.qxChart{margin:5px auto!important}
+.qxInsert .ix-tones label{display:flex;gap:6px;align-items:center;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.qxInsert input[type=color]{width:36px;height:28px;padding:1px}
+.qxInsert .ix-interact .lab{padding:18px 20px;margin:0}
+.qxInsert .ix-interact .lab label{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+.qxInsert .ix-interact .lab .flex{flex-wrap:wrap;gap:7px}
+.qxInsert .ix-interact .lab input{flex:1;min-width:70px}
+.qxInsert .ix-interact .lab svg{max-height:28vh}
+.qxInsert .ix-imagePreview{display:grid;align-items:center;justify-items:center;grid-template-columns:minmax(0,1fr);background:var(--soft);padding:10px;border-radius:10px}
+.qxInsert .ix-imagePreview img{height:auto;max-height:32vh;object-fit:contain}
+.qxInsert [hidden]{display:none!important}
+@media(max-width:780px){
+ .qxInsert .ix-chartColumns{grid-template-columns:minmax(0,1fr)}
+ .qxInsert .ix-chartPreview{min-height:120px}
+ .qxInsert .ix-body{gap:12px;padding:14px 16px}
+ .qxInsert .ix-foot,.qxInsert .ix-head{padding:10px 16px}
+ .qxInsert .ix-mathRow{grid-template-columns:minmax(0,1fr) 32px}
+ .qxInsert .ix-mathRow b{grid-column:1/-1}
+ .qxInsert .ix-operands:is(.ix-integral,.ix-limit,.ix-sum){grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:row}
+}
+

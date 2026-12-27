@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {build,published} from './build.mjs'
+import {richText} from './assets/rich.mjs'
 import {readingTime} from './assets/reading-time.js'
 import {loadHome} from './home.mjs'
 
@@ -39,15 +40,17 @@ try{
   assert.ok(notes.includes('href="'+item.url+'"'),item.url)
   assert.ok(page.includes('class="reading"'),item.url)
   const card=posts.find(p=>p.slug===item.slug)
-  assert.equal(card.minutes,readingTime(item.body))
+  const words=item.format==='rich'?richText(item.body):item.body
+  if(item.format==='rich')assert.equal(fullText[item.slug],words)
+  assert.equal(card.minutes,readingTime(words))
   assert.equal(card.text,undefined)
   assert.equal(card.body,undefined)
   assert.ok(sitemap.includes('<loc>https://qxxiit.github.io/'+item.url+'</loc>'))
   assert.ok(page.includes('rel="canonical" href="https://qxxiit.github.io/'+item.url+'"'))
   assert.doesNotMatch(page,/katex-error|class="missing"/)
-  assert.ok(readingTime(item.body)>0)
+  assert.ok(readingTime(words)>0)
   for(const [,src] of page.matchAll(/<img [^>]*src="(\.\/media\/[^"]+)"/g))assert.ok(fs.existsSync('dist/'+src),item.url+' → '+src)
  }
- for(const f of ['app.js','catalog.js','search.js','assets/locked.js'])execFileSync(process.execPath,['--check','dist/'+f])
+ for(const f of ['app.js','catalog.js','search.js','assets/locked.js','assets/rich.mjs','assets/charts.mjs','render.mjs'])execFileSync(process.execPath,['--check','dist/'+f])
  console.log('Verified '+entries.length+' public articles, feeds, assets, CV and '+paths.length+' generated files.')
 }finally{build(true)}

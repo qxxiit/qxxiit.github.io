@@ -8,6 +8,7 @@ import {normalizeHome} from '../home.mjs'
 import {build,slugOk} from '../build.mjs'
 import {render,textImageLine} from '../render.mjs'
 import {encrypt,decrypt} from '../assets/decrypt.mjs'
+import {checkRichManuscript} from './writing.mjs'
 
 const source=fileURLToPath(new URL('../',import.meta.url))
 const remote='https://github.com/qxxiit/qxxiit.github.io.git'
@@ -169,27 +170,45 @@ function checkPost({title,date,body}){
  const time=Date.parse(date+'T12:00:00Z')
  if(!title?.trim()||!body?.trim()||!/^\d{4}-\d\d-\d\d$/.test(date)||!Number.isFinite(time)||new Date(time).toISOString().slice(0,10)!==date)stop('제목과 날짜, 본문을 입력해 주세요.')
 }
+function requireRichContent(body,localImage){
+ try{checkRichManuscript(body,{requireContent:true,localImage})}
+ catch(error){stop(error.message)}
+}
+const storedFormat=post=>['text','rich'].includes(post.format)?{format:post.format}:{}
 // Inspect the same rendered images as the locked reader. Markdown references,
 // code examples and literal text are difficult to distinguish with a source regex.
 function lockedImages(post){
  const images={}
- const {html}=render(post.body,true,post.format)
- for(const [,ref] of html.matchAll(/<img\b[^>]*\bdata-private="([^"]*)"/g)){
-  if(/^data:image\/(png|jpeg|gif|webp|avif);base64,[a-zA-Z0-9+/]+={0,2}$/.test(ref))continue
+ function original(ref){
   if(!/^\.\/media\/p\d+-\d+\.webp$/.test(ref))stop('잠긴 글에는 외부 사진 링크 대신 이미지 파일을 붙여 넣어 주세요.')
   const data=post.images?.[ref]
   if(!data||!/^RIFF[\s\S]{4}WEBP/.test(Buffer.from(data.slice(0,16),'base64').toString('latin1')))stop('보관된 사진을 확인할 수 없어요. 원본을 확인하거나 이미지를 다시 첨부하세요.')
   images[ref]=data
  }
+ if(post.format==='rich'){
+  requireRichContent(post.body,node=>original(node.src))
+ }else{
+  const {html}=render(post.body,true,post.format)
+  for(const [,ref] of html.matchAll(/<img\b[^>]*\bdata-private="([^"]*)"/g)){
+   if(/^data:image\/(png|jpeg|gif|webp|avif);base64,[a-zA-Z0-9+/]+={0,2}$/.test(ref))continue
+   original(ref)
+  }
+ }
  return images
 }
-async function lockedBytes(row,recovered){
+async function lockedBytes(row,recovered,repo){
  const {key,pass}=row
  const post=row.load()
  if(post.key!==key||post.secret!==true)stop('잠긴 글만 발행할 수 있어요.')
  checkPost(post)
+ if(post.format==='rich'){
+  // An old reader would display the serialized document as Markdown.
+  for(const file of ['render.mjs','assets/rich.mjs','assets/charts.mjs','assets/locked.js','assets/labs.js']){
+   if(repo.entries.get(file)!==oid(fs.readFileSync(path.join(source,file))))stop('블로그와 앱의 서식 버전이 달라요. 최신 버전을 확인하세요.')
+  }
+ }
  const {title,body,date,subject}=post
- const records=[{title,body,date,subject,images:lockedImages(post),...(post.format==='text'?{format:'text'}:{})}]
+ const records=[{title,body,date,subject,images:lockedImages(post),...storedFormat(post)}]
  delete post.images
  if(recovered){
   try{
@@ -223,7 +242,7 @@ export async function publishLocked(rows,kind,notice=()=>{},fixture,batch=false)
    const {key,expected,pending}=row
    notice({message:(items.length+1)+' / '+rows.length+' · 제목과 본문, 이미지를 잠그고 확인하는 중…'})
    let data
-   try{data=await lockedBytes(row,batch&&recovered?repo.read(name):null)}
+   try{data=await lockedBytes(row,batch&&recovered?repo.read(name):null,repo)}
    catch(error){stop(key+' · '+(error.forEditor?error.message:'글과 첨부 파일을 확인하세요.'))}
    files.set(name,data)
    items.push({key,version:stage(pending,name,expected,data),link:'https://qxxiit.github.io/locked.html#'+key})
@@ -253,7 +272,10 @@ export async function publish({key,post,secret,expected,kind,pass,confirm,slug},
     if(ref.startsWith('attachment:')||(ref.startsWith('./media/')&&!repo.entries.has(ref.slice(2))))stop('사진을 찾을 수 없어요. 이미지를 다시 첨부해 주세요.')
    }
   }
-  const files=publicFiles(repo,{title,date,tag,subject,summary,body,...(post.format==='text'?{format:'text'}:{}),...(created?{created:date+created.slice(10)}:{}),...(post.originalId?{originalId:post.originalId}:{})},slug)
+  if(post.format==='rich')requireRichContent(body,node=>{
+   if(!repo.entries.has(node.src.slice(2)))stop('사진을 찾을 수 없어요. 이미지를 다시 첨부해 주세요.')
+  })
+  const files=publicFiles(repo,{title,date,tag,subject,summary,body,...storedFormat(post),...(created?{created:date+created.slice(10)}:{}),...(post.originalId?{originalId:post.originalId}:{})},slug)
   const version=stage(pending,name,expected,files.get(name))
   notice({message:'GitHub에 발행하는 중…'})
   const sha=repo.commit(files,'Publish '+slug)
