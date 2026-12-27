@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import {fileURLToPath} from 'node:url'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {test} from 'node:test'
@@ -35,6 +36,25 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   }
   process.chdir(src)
   const send=desk(()=>{},remote)
+  await t.test('Native engine returns one response through an aliased entry path',()=>{
+   const alias=join(base,'Editor link.mjs')
+   fs.symlinkSync(fileURLToPath(new URL('./engine.mjs',import.meta.url)),alias)
+   const call=()=>execFileSync(process.execPath,[alias],{cwd:src,input:'{"action":"list","startup":true,"id":11}\n',encoding:'utf8',timeout:8000})
+    .trim().split('\n').map(s=>JSON.parse(s)).filter(o=>o.id)
+   const replies=call()
+   assert.equal(replies.length,1)
+   assert.equal(replies[0].id,11)
+   assert.equal(replies[0].value.items.length,5)
+   assert.equal(replies[0].value.backupAvailable,true)
+   const folder=join(backup,'converted')
+   fs.renameSync(folder,folder+'.bak')
+   try{
+    const [failure]=call()
+    assert.equal(failure.ok,false)
+    assert.match(failure.error,/백업/)
+    assert.ok(!failure.error.includes(base))
+   }finally{fs.renameSync(folder+'.bak',folder)}
+  })
   const rows=await send({action:'list'})
   assert.equal(rows.items.length,5)
   assert.equal(rows.items.find(p=>p.key==='p02').rev,0)
@@ -154,6 +174,53 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   const state=JSON.parse(fs.readFileSync(file));state.version='0'.repeat(40)
   fs.writeFileSync(file,JSON.stringify(state))
   await assert.rejects(publish('p01',pass,state.rev),/다른 버전/)
+  await t.test('Plain text drafts preserve literal lines through public and locked publication',async()=>{
+   // Existing clients omit format and continue to publish Markdown.
+   assert.equal(a.format??'markdown','markdown')
+   assert.match(get('first-public-post.html').toString(),/class="katex"/)
+   const plain=await send({action:'new',format:'text'})
+   assert.equal(plain.format,'text')
+   const firstLine='아침 메모',body=firstLine+'\n# 목차\n**그대로** $x+1$'
+   const slug='plain-text-note',before=head()
+   await save({...plain,format:'text',body,slug})
+   const open=()=>send({action:'open',key:plain.key})
+   const saved=await open()
+   assert.equal(saved.format,'text')
+   assert.equal(saved.body,body)
+   assert.equal(saved.title,'')
+   const row=(await send({action:'list'})).items.find(p=>p.key===plain.key)
+   assert.equal(row.suggestedTitle,firstLine)
+   await assert.rejects(publish(plain.key,undefined,saved.rev),/제목/)
+   assert.equal(head(),before)
+   const titled=await save({...saved,title:'확정한 제목',format:'text'})
+   await publish(plain.key,undefined,titled.rev)
+   const raw=get('_src/posts/'+slug+'.md').toString()
+   assert.equal(JSON.parse(raw.split('\n')[1]).format,'text')
+   assert.equal(raw.slice(raw.indexOf('\n---\n')+5),body)
+   const html=get(slug+'.html').toString()
+   assert.ok(html.replace(/<br\s*\/?>\n?/gi,'\n').replace(/<[^>]+>/g,'').includes(body))
+   await save({...await open(),format:'markdown'})
+   const changed=await open()
+   assert.equal(changed.format,'markdown')
+   assert.equal(changed.body,body)
+   assert.equal(get('_src/posts/'+slug+'.md').toString(),raw)
+
+   const privateDraft=await send({action:'new',format:'text'})
+   const title='비공개 제목 '+crypto.randomUUID(),marker='개인 원고 '+crypto.randomUUID()
+   const lockedBody=marker+'\n**메모**\n![그대로](https://example.invalid/photo.png)'
+   const locked=await save({...privateDraft,secret:true,format:'text',title,body:lockedBody})
+   await publish(privateDraft.key,pass,locked.rev)
+   const bin='sealed/'+privateDraft.key+'.bin'
+   const paths=git('--git-dir',remote,'diff','--name-only','master^','master').toString().trim().split('\n')
+   assert.deepEqual(paths,['protected-index.json',bin])
+   for(const bytes of [...paths.map(path=>get(path)),git('--git-dir',remote,'log','-1','--format=%B')]){
+    assert.ok(!bytes.includes(title)&&!bytes.includes(marker)&&!bytes.includes(pass))
+   }
+   const [record]=await decrypt(privateDraft.key,get(bin),pass)
+   assert.equal(record.format,'text')
+   assert.equal(record.title,title)
+   assert.equal(record.body,lockedBody)
+  })
   for(const file of fs.readdirSync('.private/studio/drafts')){
    const data=fs.readFileSync('.private/studio/drafts/'+file)
    assert.ok(!data.includes(next)&&!data.includes(pass))

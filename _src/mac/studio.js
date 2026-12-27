@@ -1,12 +1,24 @@
 const el=id=>document.getElementById(id)
 const fields=['title','date','subject','tag','slug','summary','body']
 const pending=new Map()
+let writingFormat='text',zoom=0
+const isPlain=()=>writingFormat==='text'
+const cursors=new Map()
 let counter=0,current=null,entries=[],auth={},tab='all',working=false,loginBusy=false,publishing=false,afterLogin=false
 let dirty=false,timer,previewTimer,noticeTimer,version=0,saving=null
 function post(action,extra={}){window.webkit.messageHandlers.editor.postMessage(JSON.parse(JSON.stringify({action,...extra})))}
 function api(action,extra={}){
  const id=++counter
- return new Promise((resolve,reject)=>{pending.set(id,{resolve,reject});post(action,{...extra,id})})
+ return new Promise((resolve,reject)=>{
+  const request={resolve,reject}
+  pending.set(id,request)
+  if(action==='list'&&extra.startup)request.timeout=setTimeout(()=>{
+   if(!pending.delete(id))return
+   reject(Error('원고 폴더 연결이 지연되고 있어요. macOS 접근 요청에 응답한 뒤 다시 시도하세요.'))
+  },20000)
+  try{post(action,{...extra,id})}
+  catch(error){pending.delete(id);clearTimeout(request.timeout);reject(error)}
+ })
 }
 window.receive=reply=>{
  if(reply.event){
@@ -19,7 +31,7 @@ window.receive=reply=>{
   return
  }
  const request=pending.get(reply.id);if(!request)return
- pending.delete(reply.id)
+ clearTimeout(request.timeout);pending.delete(reply.id)
  if(reply.ok)request.resolve(reply.value);else request.reject(Error(reply.error))
 }
 function toast(text){
@@ -36,7 +48,7 @@ function selected(group,key,name){
 function draw(){
  const search=el('search').value.normalize().trim().toLowerCase().split(/\s+/)
  const shown=entries.filter(x=>{
-  const query=[x.title,x.slug,x.date,x.group,x.secret?'잠긴 글':'공개',x.live?'발행됨':'미발행'].join(' ').normalize().toLowerCase()
+  const query=[x.title,x.suggestedTitle,x.slug,x.date,x.group,x.secret?'잠긴 글':'공개',x.live?'발행됨':'미발행'].join(' ').normalize().toLowerCase()
   return (tab==='all'||x[tab])&&search.every(word=>query.includes(word))
  })
  const left=shown.filter(p=>p.secret&&!p.live).length
@@ -47,7 +59,7 @@ function draw(){
   b.className='entry'+(current?.key===p.key?' selected':'')
   if(current?.key===p.key)b.setAttribute('aria-current','true')
   b.onclick=()=>switchTo(p.key)
-  title.textContent=p.title||'제목 없음'
+  title.textContent=p.title?.trim()||p.suggestedTitle||'제목 없음'
   tag.textContent=p.draft?'초안':p.live?'발행됨':'미발행'
   meta.append((p.secret?(p.group||'보호글'):'공개')+' · '+p.date.replaceAll('-','.'),tag)
   b.append(title,meta);list.append(b)
@@ -60,17 +72,24 @@ function connection(){
  el('startConnect').hidden=!!auth.connected
  el('authLabel').textContent=auth.connected?'qxxiit.github.io':'GitHub 연결'
 }
-async function refresh(){
- const {items,...info}=await api('list')
+async function refresh(startup=false){
+ const {items,...info}=await api('list',{startup:startup===true})
+ el('backupHint').hidden=info.backupAvailable!==false
  entries=items;auth=info;connection();draw()
+ const recent=entries.find(p=>p.draft&&(p.title?.trim()||p.suggestedTitle))
+ el('resume').hidden=!recent
+ if(recent){
+  el('resume').textContent='이어서 쓰기  ·  '+(recent.title?.trim()||recent.suggestedTitle)
+  el('resume').onclick=()=>switchTo(recent.key)
+ }
 }
 function scope(){
  const locked=el('visibility').value==='locked'
  el('visibility').classList.toggle('locked',locked)
  el('scope').textContent=locked?'제목과 이미지까지 잠금 · 원고는 이 Mac에 보관':'공개 발행 시 누구나 읽을 수 있어요.'
  el('publish').textContent=locked?'비밀번호 설정 및 발행':current.live?'수정 발행':'발행'
- el('details').hidden=locked
- if(locked)el('settings').hidden=true
+ el('addressField').hidden=el('summaryField').hidden=locked
+ el('details').textContent=el('settings').hidden?'글 설정 ⌄':'설정 닫기 ⌃'
  el('details').setAttribute('aria-expanded',String(!el('settings').hidden))
  el('view').hidden=el('copy').hidden=!current.link
 }
@@ -83,16 +102,23 @@ function cacheImage(url){
  images.set(key,url)
  return key
 }
-function compact(text){images.clear();return text.replace(imageData,cacheImage)}
+function compact(text){
+ images.clear()
+ if(isPlain())return text.replace(textImageLine,(line,alt,ref)=>ref.startsWith('data:')?'!['+alt+']('+cacheImage(ref)+')':line)
+ return text.replace(imageData,cacheImage)
+}
 function expand(text){
- return text.replace(/attachment:[a-f0-9]{12}/g,key=>{
-  if(!images.has(key))throw Error('다른 원고의 이미지입니다. 원본 이미지를 다시 첨부하세요.')
-  return images.get(key)
+ // A literal attachment identifier in a paragraph is ordinary user text.
+ return text.replace(/attachment:[a-f0-9]{12}/g,(key,at)=>{
+  if(images.has(key))return images.get(key)
+  if(text[at-1]==='('&&text[at-2]===']'&&text[at+key.length]===')'&&
+    /!\[[^\n\]]*\]\($/.test(text.slice(Math.max(0,at-512),at)))throw Error('이미지 파일을 다시 첨부하세요. 다른 원고의 이미지일 수 있어요.')
+  return key
  })
 }
 function paintManuscript(box,text,doc,local=false){
  try{
-  box.innerHTML=render(text,true).html
+  box.innerHTML=render(text,true,local?writingFormat:doc.format).html
   for(const img of box.querySelectorAll('img[data-private]')){
    const ref=img.dataset.private
    if(local&&images.has(ref))img.src=images.get(ref)
@@ -113,12 +139,12 @@ function preview(){
  const text=el('body').value
  if(painted===text)return
  painted=text
- const plain=text.replace(/!\[[^\]\n]*\]\([^)]+\)/g,'').replace(/\[([^\]\n]+)\]\([^)]+\)/g,'$1').replace(/^(?:#{1,6}|>|-) +/gm,'').trim()
+ const plain=isPlain()?text.replace(textImageLine,'').trim():text.replace(/!\[[^\]\n]*\]\([^)]+\)/g,'').replace(/\[([^\]\n]+)\]\([^)]+\)/g,'$1').replace(/^(?:#{1,6}|>|-) +/gm,'').trim()
  const words=(plain.match(/\S+/g)||[]).length
  el('length').textContent=plain.length.toLocaleString()+'자 · '+words.toLocaleString()+' 단어 · 약 '+(text.trim()?readingTime(text):0)+'분'
  const box=el('preview')
  paintManuscript(box,text,current,true)
- const outline=el('outline'),headings=box.querySelectorAll(':is(h1,h2,h3,h4,h5,h6)[id]')
+ const outline=el('outline'),headings=[...box.querySelectorAll(':is(h1,h2,h3,h4,h5,h6)[id]')].filter(h=>h.textContent.trim())
  outline.hidden=!headings.length
  outline.replaceChildren(new Option('목차 · '+headings.length,''))
  for(const h of headings){
@@ -128,7 +154,7 @@ function preview(){
  syncPreview()
  if(!el('findBar').hidden)searchBody(false)
 }
-function record(){return {key:current.key,rev:current.rev,secret:el('visibility').value==='locked',...Object.fromEntries(fields.map(f=>[f,f==='body'?expand(el(f).value):el(f).value]))}}
+function record(){return {format:writingFormat,key:current.key,rev:current.rev,secret:el('visibility').value==='locked',...Object.fromEntries(fields.map(f=>[f,f==='body'?expand(el(f).value):el(f).value]))}}
 async function flush(){
  clearTimeout(timer)
  // A navigation or manual save can overlap autosave. Wait for every newer
@@ -143,7 +169,7 @@ async function flush(){
    Object.assign(current,doc,{rev:res.rev,draft:true})
    if(before===version){dirty=false;el('saveState').textContent='Mac에 저장됨'}
    const row=entries.find(x=>x.key===doc.key)
-   if(row)Object.assign(row,{title:doc.title,date:doc.date,draft:true,secret:doc.secret,rev:res.rev,slug:doc.slug})
+   if(row)Object.assign(row,{title:doc.title,suggestedTitle:doc.title.trim()?'':titleIdea(doc.body,doc.format),date:doc.date,draft:true,secret:doc.secret,rev:res.rev,slug:doc.slug})
    draw()
   }
   saving=task()
@@ -159,9 +185,20 @@ function change(){
  clearTimeout(timer);clearTimeout(previewTimer)
  timer=setTimeout(safeAction(flush),750);previewTimer=setTimeout(preview,140)
 }
+function writingUI(){
+ selected('language','format',writingFormat)
+ el('editor').classList.toggle('plain',isPlain())
+ el('exportLabel').textContent=isPlain()?'텍스트 내보내기 (.txt)':'Markdown 내보내기 (.md)'
+ el('body').placeholder=isPlain()?'바로 쓰세요. 줄바꿈과 기호는 그대로 남아요.':'Markdown으로 작성하세요. 수식, 표, 코드와 그림도 넣을 수 있어요.'
+ el('body').setAttribute('aria-label',isPlain()?'일반 텍스트 본문':'Markdown 본문')
+ el('title').placeholder='제목은 나중에 적어도 돼요'
+}
 function show(p){
  clearTimeout(previewTimer);current=p;dirty=false
  painted=null;hideMenus();closeSearch()
+ writingFormat=p.format==='text'?'text':'markdown'
+ writingUI()
+ mode(isPlain()?'edit':'split')
  el('editor').hidden=el('modes').hidden=false;el('welcome').hidden=true
  for(const id of ['saveDoc','exportDoc','showFind','revisions','focus'])el(id).disabled=false
  for(const f of fields)el(f).value=f==='body'?compact(p.body||''):p[f]||''
@@ -171,7 +208,11 @@ function show(p){
  el('publish').disabled=false
  el('saveState').textContent=p.draft?'저장된 초안':p.live?'발행됨':'백업에서 가져옴'
  scope();preview();draw()
- el('body').scrollTop=el('preview').scrollTop=0
+ const saved=cursors.get(p.key)
+ el('body').scrollTop=saved?.scroll||0
+ if(saved)el('body').setSelectionRange(saved.a,saved.b)
+ else if(p.draft)el('body').setSelectionRange(el('body').value.length,el('body').value.length)
+ el('preview').scrollTop=0;syncPreview()
  const list=el('items'),active=list.querySelector('.selected')
  if(active){
   const r=active.getBoundingClientRect(),bounds=list.getBoundingClientRect()
@@ -181,12 +222,17 @@ function show(p){
 }
 const switchTo=safeAction(async (key,imported=null)=>{
  if(working||publishing||loginBusy||key===current?.key&&key)return
+ if(!key&&!imported&&current?.draft&&!current.fixed&&!el('body').value&&!el('title').value&&!dirty&&!current.rev){
+  mode('edit');bodyField.focus();return
+ }
+ if(current)cursors.set(current.key,{a:bodyField.selectionStart,b:bodyField.selectionEnd,scroll:bodyField.scrollTop})
  if(focused)toggleFocus()
  if(importingImages){toast('이미지를 불러오는 중입니다. 잠시 후 다시 시도하세요.');return}
  working=true;el('desk').inert=true
  try{
   await flush()
-  const p=key?await api('open',{key}):await api('new')
+  const p=key?await api('open',{key}):await api('new',{format:imported?.format||'text'})
+  if(!key)p.format=imported?.format||'text'
   if(!key&&imported){
    Object.assign(p,imported)
    p.rev=(await api('save',{input:p})).rev
@@ -195,9 +241,11 @@ const switchTo=safeAction(async (key,imported=null)=>{
    tab='all';selected('filter','tab',tab);el('search').value='';await refresh()
   }
   show(p)
-  if(!key)mode('split')
  }finally{working=false;el('desk').inert=false}
- if(!key)el('title').focus()
+ if(!key||current.draft){
+  bodyField.focus({preventScroll:true})
+  if(!cursors.has(current.key)&&current.draft){bodyField.scrollTop=bodyField.scrollHeight;syncPreview()}
+ }
 })
 function openLogin(fromPublish){
  afterLogin=fromPublish
@@ -206,6 +254,7 @@ function openLogin(fromPublish){
   (auth.installed?'브라우저에서 GitHub CLI에 로그인하세요.':auth.canInstall?'처음 한 번 Homebrew로 GitHub CLI를 설치하고 브라우저에서 로그인합니다.':'GitHub CLI를 설치하거나 Mac의 기존 Git 인증을 사용하세요.')+' 이미 Git을 사용 중이라면 아래 연결 방식도 선택할 수 있어요.'
  el('github').textContent=auth.installed?'GitHub 로그인':auth.canInstall?'GitHub CLI 설치 후 로그인':'GitHub CLI가 필요합니다'
  el('github').disabled=!auth.installed&&!auth.canInstall
+ el('existingCLI').hidden=!auth.installed
  el('disconnect').hidden=!auth.connected
  el('methods').hidden=!!auth.connected
  el('loginState').textContent='';el('device').hidden=true
@@ -227,7 +276,8 @@ async function connect(kind){
 function confirmPublication(){
  const p=current
  el('access').textContent=p.secret?'PASSWORD PROTECTED':'PUBLIC'
- el('confirmTitle').textContent=p.title
+ el('confirmTitle').textContent=p.title?.trim()||titleIdea(p.body,writingFormat)
+ el('titleNotice').hidden=!!p.title?.trim()
  el('reason').textContent=p.secret?(p.live?'이번에 입력한 비밀번호로 다시 잠급니다. 이전 버전은 당시 비밀번호로 계속 열 수 있어요.':'이 글의 비밀번호를 직접 정하세요. 발행 후 비밀번호를 아는 사람만 제목과 본문을 열 수 있습니다.'):'qxxiit.github.io/'+p.slug+'.html 에 제목과 본문, 첨부 이미지를 공개합니다.'
  el('setPassword').hidden=!p.secret
  el('first').required=el('second').required=p.secret
@@ -242,7 +292,9 @@ const beginPublish=safeAction(async()=>{
  working=true
  try{
  await flush()
- if(!current.title?.trim()||!current.body?.trim()||!current.date){toast('제목과 날짜, 본문을 입력하세요.');return}
+ if(!current.body?.trim()){toast('본문을 먼저 적어 주세요.');bodyField.focus();return}
+ if(!current.title?.trim()&&!titleIdea(current.body,writingFormat)){toast('제목을 입력하세요.');el('title').focus();return}
+ if(!current.date){el('settings').hidden=false;scope();el('date').focus();toast('작성일을 확인하세요.');return}
  preview()
  if(el('preview').querySelector('.missing')&&current.secret){toast('잠긴 글에는 이미지 파일을 직접 첨부하세요.');return}
  if(!auth.connected)openLogin(true)
@@ -263,6 +315,10 @@ el('publishForm').onsubmit=async ev=>{
  el('setPassword').hidden=true;el('cancel').disabled=el('send').disabled=true
  el('result').textContent='발행 준비 중…'
  try{
+  if(!current.title?.trim()){
+   el('title').value=el('confirmTitle').textContent
+   change();await flush()
+  }
   const res=await api('publish',{key:current.key,rev:current.rev,pass,confirm})
   Object.assign(current,res,{fixed:true,draft:false,live:true})
   el('confirm').close()
@@ -282,6 +338,7 @@ el('cancel').onclick=()=>el('confirm').close()
 el('back').onclick=()=>el('login').close()
 el('startConnect').onclick=el('account').onclick=safeAction(async()=>{await flush();openLogin(false)})
 el('github').onclick=()=>connect(auth.installed?'gh':'install')
+el('existingCLI').onclick=()=>connect('gh-existing')
 el('ssh').onclick=()=>connect('ssh')
 el('keychain').onclick=()=>connect('mac')
 el('device').onclick=()=>post('device')
@@ -321,7 +378,8 @@ function mode(value){
  selected('modes','mode',value)
  if(value==='preview')closeSearch()
  el('panes').dataset.mode=value
- el('format').hidden=value==='preview'
+ el('format').hidden=isPlain()||value==='preview'
+ el('plainImage').hidden=!isPlain()||value==='preview'
  el('sync').hidden=value!=='split'
  if(value==='split')syncPreview()
 }
@@ -335,7 +393,29 @@ function toggleFocus(){
  mode(focused?'edit':previousMode)
  if(el('panes').dataset.mode!=='preview')bodyField.focus()
 }
-el('focus').onclick=el('exitFocus').onclick=toggleFocus
+el('focus').onclick=el('focusQuick').onclick=el('exitFocus').onclick=toggleFocus
+el('title').onkeydown=e=>{
+ if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229&&!e.metaKey&&!e.ctrlKey){
+  e.preventDefault()
+  if(el('panes').dataset.mode==='preview')mode(isPlain()?'edit':'split')
+  bodyField.focus()
+ }
+}
+for(const b of el('language').querySelectorAll('button'))b.onclick=()=>{
+ if(!current||working||writingFormat===b.dataset.format)return
+ writingFormat=b.dataset.format;painted=null
+ writingUI();mode(isPlain()?'edit':'split')
+ change();preview();bodyField.focus({preventScroll:true})
+}
+function zoomText(delta){
+ zoom=delta?Math.max(-3,Math.min(8,zoom+delta)):0
+ el('editor').style.setProperty('--zoom',zoom+'px')
+ el('textSizeDown').disabled=zoom<=-3;el('textSizeUp').disabled=zoom>=8
+ syncPreview()
+}
+el('textSizeDown').onclick=()=>zoomText(-1)
+el('textSizeUp').onclick=()=>zoomText(1)
+
 function syncPreview(){
  if(el('sync').getAttribute('aria-pressed')!=='true'||el('panes').dataset.mode!=='split')return
  const box=el('preview')
@@ -364,7 +444,9 @@ function replaceSelection(from,to,next,start=next.length,end=start){
  b.setSelectionRange(from,to)
  // WebKit preserves native Undo groups for typing commands.
  const before=version
- if(!document.execCommand('insertText',false,next)&&b.value===old)b.setRangeText(next,from,to,'end')
+ if(!next&&to>from)document.execCommand('delete',false)
+ else document.execCommand('insertText',false,next)
+ if(b.value===old&&old.slice(from,to)!==next)b.setRangeText(next,from,to,'end')
  b.setSelectionRange(from+start,from+end)
  if(version===before)change()
 }
@@ -415,13 +497,48 @@ for(const b of el('format').querySelectorAll('button')){
  b.onmousedown=e=>e.preventDefault()
  if(b.dataset.tool)b.onclick=()=>formatText(b.dataset.tool)
 }
-let matchIndex=0
+let matchIndex=0,matchPositions=[]
+const plainReplace=all=>{
+ if(!current||!el('find').value||working||importingImages)return
+ searchBody(false)
+ if(!matchPositions.length)return
+ const term=el('find').value,replacement=el('replaceValue').value,text=bodyField.value
+ const matches=all?matchPositions:[matchPositions[matchIndex]]
+ const first=matches[0],last=matches.at(-1)+term.length
+ // Leave embedded media untouched. A replacement in its token could
+ // orphan the inline attachment when the new revision is saved.
+ const refs=[...text.matchAll(/attachment:[a-f0-9]{12}/g)]
+ if(text.length+matches.length*(replacement.length-term.length)>24000000){
+  toast('변경 후 본문이 너무 길어요.');return
+ }
+ let next='',from=first,ref=0
+ for(const pos of matches){
+  while(refs[ref]&&refs[ref].index+refs[ref][0].length<=pos)ref++
+  if(refs[ref]&&refs[ref].index<pos+term.length){toast('이미지 주소는 바꿀 수 없어요. 이미지 밖의 단어를 선택하세요.');return}
+  next+=text.slice(from,pos)+replacement
+  from=pos+term.length
+ }
+ replaceSelection(first,last,next)
+ searchBody(false)
+ matchIndex=Math.max(0,matchPositions.findIndex(p=>p>=first+next.length))
+ searchBody(!all)
+ if(all)toast(matches.length+'곳을 바꿨어요. ⌘Z로 되돌릴 수 있어요.')
+}
+el('replaceToggle').onclick=()=>{
+ el('replacement').hidden=!el('replacement').hidden
+ el('replaceToggle').setAttribute('aria-expanded',String(!el('replacement').hidden))
+ if(!el('replacement').hidden)el('replaceValue').focus()
+}
+el('replaceOne').onclick=()=>plainReplace(false)
+el('replaceAll').onclick=()=>plainReplace(true)
+el('replaceValue').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();plainReplace(false)}}
 function searchBody(jump,delta=0){
  const term=el('find').value,all=[]
  if(term){
   const regex=new RegExp(term.replace(/[.*+?^{}$()|[\]\\]/g,'\\$&'),'giu')
   for(const match of bodyField.value.matchAll(regex))all.push(match.index)
  }
+ matchPositions=all;el('replaceAll').disabled=el('replaceOne').disabled=!all.length
  if(all.length)matchIndex=(matchIndex+all.length+delta)%all.length
  else matchIndex=0
  el('matches').textContent=term?(all.length?(matchIndex+1)+' / '+all.length:'결과 없음'):''
@@ -440,7 +557,10 @@ function searchBody(jump,delta=0){
  mirror.remove()
 }
 function closeSearch(){
- el('findBar').hidden=true;el('find').value='';matchIndex=0
+ el('replacement').hidden=el('findBar').hidden=true
+ el('replaceToggle').setAttribute('aria-expanded','false')
+ el('replaceValue').value=el('find').value=''
+ matchIndex=0;matchPositions=[]
 }
 function openSearch(){
  if(!current)return
@@ -484,36 +604,59 @@ async function addImages(files){
   const start=useLabel?from:to
   const prefix=start&&initial[start-1]!=='\n'?'\n\n':''
   const text=prefix+markdown+'\n\n'
-  if(useLabel||files.length>1)replaceSelection(start,to,text)
+  if(isPlain()||useLabel||files.length>1)replaceSelection(start,to,text)
   else replaceSelection(start,to,text,prefix.length+2,prefix.length+5)
  }finally{importingImages=false}
 }
-el('photo').onclick=()=>el('pick').click()
+el('plainImage').onclick=el('photo').onclick=()=>el('pick').click()
 el('pick').onchange=safeAction(async()=>{const files=[...el('pick').files];el('pick').value='';await addImages(files)})
-bodyField.onpaste=e=>{if(e.clipboardData.files.length){e.preventDefault();addImages([...e.clipboardData.files]).catch(report)}}
-bodyField.ondragover=e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();bodyField.classList.add('dropping')}}
-bodyField.ondragleave=()=>bodyField.classList.remove('dropping')
-bodyField.ondrop=e=>{
- bodyField.classList.remove('dropping')
- if(e.dataTransfer.files.length){e.preventDefault();addImages([...e.dataTransfer.files]).catch(report)}
+bodyField.onkeydown=e=>{if(!isPlain())handleTyping(e)}
+bodyField.onpaste=e=>{
+ if(isPlain()&&e.clipboardData.getData('text/plain'))return
+ if(e.clipboardData.files.length){e.preventDefault();addImages([...e.clipboardData.files]).catch(report)}
+ else if(!isPlain())pasteLink(e)
 }
-
-el('importDoc').onclick=el('importStart').onclick=()=>el('mdFile').click()
-el('mdFile').onchange=safeAction(async()=>{
- const file=el('mdFile').files[0];el('mdFile').value=''
- if(!file)return
- if(!/\.(md|markdown|txt)$/i.test(file.name)||file.size>24000000)throw Error('24MB 이하의 Markdown 또는 텍스트 파일을 선택하세요.')
- let text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()).replace(/\r\n?/g,'\n')
- const title=text.match(/^#[ \t]+([^\n]+)(?:\n|$)/)
- await switchTo(null,{title:title?.[1]||'',body:title?text.slice(title[0].length).replace(/^\n/,''):text,secret:true})
+const importFile=safeAction(async file=>{
+ if(!file||working||publishing||loginBusy||importingImages||document.querySelector('dialog[open]'))return
+ if(!isWritingFile(file.name)||file.size>24000000)throw Error('24MB 이하의 .txt 또는 .md 파일을 선택하세요.')
+ const doc=fileDraft(file.name,await file.arrayBuffer())
+ await switchTo(null,doc)
 })
+const filesIn=e=>Array.from(e.dataTransfer?.types||[]).includes('Files')
+document.addEventListener('dragover',e=>{
+ if(!filesIn(e))return
+ e.preventDefault()
+ if(!el('startup').hidden||document.querySelector('dialog[open]'))return
+ const image=e.dataTransfer.items?.[0]?.type?.startsWith('image/')
+ const hint=el('dropDocument')
+ hint.textContent=image?'이미지를 본문에 추가':'놓아서 새 초안으로 열기'
+ hint.hidden=image&&!current
+})
+document.addEventListener('dragleave',e=>{if(!e.relatedTarget)el('dropDocument').hidden=true})
+document.addEventListener('drop',e=>{
+ el('dropDocument').hidden=true
+ if(!filesIn(e))return
+ e.preventDefault()
+ if(!el('startup').hidden||document.querySelector('dialog[open]'))return
+ const files=[...e.dataTransfer.files]
+ if(files.length===1&&isWritingFile(files[0].name))return importFile(files[0])
+ if(files.some(f=>!f.type.startsWith('image/'))){toast('텍스트 파일은 한 번에 한 편씩 가져오세요.');return}
+ if(!current){toast('이미지를 넣을 원고를 먼저 여세요.');return}
+ if(el('panes').dataset.mode==='preview')mode(isPlain()?'edit':'split')
+ addImages(files).catch(report)
+})
+el('importDoc').onclick=el('importStart').onclick=()=>el('mdFile').click()
+el('mdFile').onchange=()=>{
+ const file=el('mdFile').files[0];el('mdFile').value=''
+ return importFile(file)
+}
 el('exportDoc').onclick=safeAction(async()=>{
  if(!current||working||importingImages)return
  const doc=record()
- const md=(doc.title?'# '+doc.title+'\n\n':'')+doc.body.replace(/\]\((\.\/media\/p\d+-\d+\.webp)\)/g,(link,ref)=>
+ const md=(!isPlain()&&doc.title?'# '+doc.title+'\n\n':'')+doc.body.replace(/\]\((\.\/media\/p\d+-\d+\.webp)\)/g,(link,ref)=>
   current.images?.[ref]?'](data:image/webp;base64,'+current.images[ref]+')':link)
- const saved=await api('exportMarkdown',{md,secret:doc.secret})
- if(saved)toast('Markdown 파일을 저장했어요.')
+ const saved=await api('exportMarkdown',{md,secret:doc.secret,format:doc.format,title:doc.title})
+ if(saved)toast(isPlain()?'텍스트 파일을 저장했어요.':'Markdown 파일을 저장했어요.')
 })
 el('saveDoc').onclick=safeAction(flush)
 let prior=null,requestSerial=0
@@ -553,7 +696,7 @@ el('historyDialog').onclose=()=>{
 }
 el('restore').onclick=safeAction(async()=>{
  if(!prior||!current||prior.key!==current.key||working)return
- const doc={...current,images:prior.images||current.images}
+ const doc={...current,format:prior.format||'markdown',images:prior.images||current.images}
  for(const f of fields)if(f!=='slug')doc[f]=prior[f]||''
  el('historyDialog').close()
  show(doc);change();await flush()
@@ -576,7 +719,7 @@ function runCommand(action){
  else if(['importDoc','exportDoc','saveDoc','revisions'].includes(action))el(action).click()
 }
 document.onkeydown=e=>{
- if(e.isComposing)return
+ if(e.isComposing||e.keyCode===229)return
  const key=e.code?.replace(/^(Key|Digit)/,'').toLowerCase()||e.key.toLowerCase()
  if(e.metaKey&&key==='s'&&el('layout').open){e.preventDefault();saveLayout();return}
  if(document.querySelector('dialog[open]'))return
@@ -587,12 +730,15 @@ document.onkeydown=e=>{
   return
  }
  if(!e.metaKey||e.altKey||e.ctrlKey||working)return
+ if(current&&['Equal','Minus','Digit0'].includes(e.code)){
+  e.preventDefault();zoomText(e.code==='Digit0'?0:e.code==='Minus'?-1:1);return
+ }
  const action=e.shiftKey?{s:'exportDoc',f:'library',d:'toggleFocus',g:'prev'}[key]:
   {n:'new',o:'importDoc',s:'saveDoc',f:'find',g:'next',1:'edit',2:'split',3:'preview',enter:'publish'}[key]
  if(action&&(current||['new','importDoc','library'].includes(action))){
   e.preventDefault();runCommand(action);return
  }
- if(e.target!==bodyField)return
+ if(e.target!==bodyField||isPlain())return
  const kind=e.shiftKey?{c:'code',m:'math'}[key]:{b:'b',i:'i',k:'link'}[key]
  if(kind){e.preventDefault();formatText(kind)}
 }
@@ -618,7 +764,7 @@ window.startEditor=async()=>{
  el('startupHint').textContent='이 Mac에 저장한 원고와 발행 기록을 확인합니다.'
  const warn=setTimeout(()=>startupHelp('처음 실행하거나 앱을 업데이트한 뒤에는 폴더 접근이 필요할 수 있습니다.'),5500)
  try{
-  await refresh()
+  await refresh(true)
   el('saveState').textContent='이 Mac에 자동 저장'
   el('rail').inert=el('top').inert=false
   el('startup').hidden=true;el('welcome').hidden=false

@@ -6,6 +6,7 @@ import {pathToFileURL} from 'node:url'
 import {published,slugOk} from '../build.mjs'
 import {storeFor} from '../access-store.mjs'
 import {normalizeHome} from '../home.mjs'
+import {titleIdea} from './writing.mjs'
 import {art} from '../archive.mjs'
 import {loginInfo,login,oid,publish,publishHome,publishLocked,stop} from './publisher.mjs'
 
@@ -108,8 +109,8 @@ export function desk(send=()=>{},fixture){
   let p
   if(fromDisk)p=read(path)
   else if(basePosts.has(key)){
-   const {slug,title,subject,date,tag,summary,body,created,originalId}=basePosts.get(key)
-   p={key,slug,title,subject,date,tag,summary,body,created,originalId,secret:false,fixed:true,live:true,
+   const {slug,title,subject,date,tag,summary,body,created,originalId,format}=basePosts.get(key)
+   p={key,slug,title,subject,date,tag,summary,body,created,originalId,format:format==='text'?'text':'markdown',secret:false,fixed:true,live:true,
     version:oid(fs.readFileSync('posts/'+slug+'.md'))}
   }else if(hidden.has(key)){
    const row=hidden.get(key)
@@ -131,8 +132,9 @@ export function desk(send=()=>{},fixture){
  function list(){
   const keys=new Set([...basePosts.keys(),...hidden.keys(),...fs.readdirSync(docs).filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5)).filter(idOK)])
   return [...keys].map(k=>{
-   const {key,title,date,secret,group,live,draft,updated,slug,rev=0}=data(k)
-   return {key,title,date,secret,group,live,draft,updated,slug,rev}
+   const {key,title,date,secret,group,live,draft,updated,slug,body,format,rev=0}=data(k)
+   const suggestedTitle=title?.trim()?'':titleIdea(body,format||'markdown')
+   return {key,title,date,secret,group,live,draft,updated,slug,rev,suggestedTitle}
   }).sort((a,b)=>(b.updated||0)-(a.updated||0)||String(b.date).localeCompare(String(a.date)))
  }
  function save(input){
@@ -141,6 +143,10 @@ export function desk(send=()=>{},fixture){
   if((input.rev||0)!==(p.rev||0))stop('다른 창에서 이 글이 바뀌었습니다. 원고를 복사한 뒤 다시 열어 주세요.')
   if(input.secret!==p.secret&&p.fixed)stop('이 글의 공개 범위는 고정되어 있습니다.')
   if(!p.fixed)p.secret=!!input.secret
+  if(input.format!==undefined){
+   if(!['text','markdown'].includes(input.format))stop('글 형식을 확인하세요.')
+   p.format=input.format
+  }
   for(const f of fields){
    if(f==='slug'&&p.fixed)continue
    if(typeof input[f]!=='string')stop('글 입력값을 확인하세요.')
@@ -187,8 +193,8 @@ export function desk(send=()=>{},fixture){
   }
   return run(0)
  }
- async function handle({action,key,input,kind,pass,confirm,rev}){
-  if(action==='list')return {items:list(),...loginInfo(),connected:profileInfo().kind||null}
+ async function handle({action,key,input,kind,pass,confirm,rev,format}){
+  if(action==='list')return {items:list(),backupAvailable:fs.existsSync('../../private-backups/visibility.json'),...loginInfo(),connected:profileInfo().kind||null}
   if(action==='home')return {...homeState(),covers:art.map(a=>a.title),pins:list().filter(p=>!p.secret&&p.live).map(({title,slug})=>({title,slug}))}
   if(action==='saveHome'||action==='publishHome'){
    const state=homeState()
@@ -209,15 +215,15 @@ export function desk(send=()=>{},fixture){
   }
   if(action==='new'){
    const key='n'+randomBytes(12).toString('hex')
-   const post={key,date:date(),title:'',subject:'Notes',summary:'',tag:'Notes',slug:'post-'+key.slice(1,11),secret:false,body:'',updated:Date.now(),draft:true}
+   const post={key,date:date(),format:format==='text'?'text':'markdown',title:'',subject:'Notes',summary:'',tag:'Notes',slug:'post-'+key.slice(1,11),secret:false,body:'',updated:Date.now(),draft:true}
    write(file(key),post);return post
   }
   if(action==='open')return data(key,true)
   if(action==='history'){
    const current=data(key)
    const items=versions(key).filter(n=>n<(current.rev||0)).map(rev=>{
-    const {updated,title}=data(key,false,rev)
-    return {rev,updated,title}
+    const doc=data(key,false,rev)
+    return {rev,updated:doc.updated,title:doc.title||titleIdea(doc.body,doc.format||'markdown')}
    })
    return {items}
   }
@@ -252,17 +258,27 @@ export function desk(send=()=>{},fixture){
   return handle(cmd)
  }
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+// LaunchServices may supply symlinked paths, e.g. /tmp on macOS.
+if(process.argv[1]&&fs.existsSync(process.argv[1])&&import.meta.url===pathToFileURL(fs.realpathSync(process.argv[1])).href){
  process.umask(0o077)
  const reply=o=>process.stdout.write(JSON.stringify(o)+'\n')
  reply({boot:'보관함 준비 중'})
- const handle=desk(event=>reply({event}))
+ let handle,initialError
+ try{
+  if(Number(process.versions.node.split('.')[0])<22)stop('Node.js 22 이상을 설치한 뒤 앱을 다시 여세요.')
+  handle=desk(event=>reply({event}))
+ }catch(error){
+  initialError=error.forEditor?error.message:
+   /private-backups/.test(error.path||'')?'티스토리 백업을 읽지 못했어요. private-backups 폴더와 접근 권한을 확인하세요.':
+   '원고를 읽지 못했어요. _src 폴더의 원고와 읽기·쓰기 권한을 확인하세요.'
+ }
  reply({boot:'원고 불러오기'})
  for await(const line of createInterface({input:process.stdin,crlfDelay:Infinity})){
   let id=0
   try{
    const cmd=JSON.parse(line);id=cmd.id;reply({boot:'원고 표시 중'})
-   reply({id,ok:true,value:await handle(cmd)})
+   if(initialError)reply({id,ok:false,error:initialError})
+   else reply({id,ok:true,value:await handle(cmd)})
   }catch(e){reply({id,ok:false,error:e.forEditor?e.message:'작업을 끝내지 못했습니다. 연결과 로컬 원고를 확인하세요.'})}
  }
 }

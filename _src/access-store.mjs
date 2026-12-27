@@ -43,7 +43,7 @@ export function storeFor(root='../../private-backups',local='.private'){
    const name='p'+row.number+'-'+String(j).padStart(2,'0')+'.webp'
    images['./media/'+name]=fs.readFileSync(join(root,'secret-images',name)).toString('base64')
   }
-  return {title:p.title,subject:p.subject||p.tag||'',date:p.date,body:p.body,images}
+  return {title:p.title,subject:p.subject||p.tag||'',date:p.date,body:p.body,images,...(p.format==='text'?{format:'text'}:{})}
  }
  function prepare(id){
   const rows=entries()

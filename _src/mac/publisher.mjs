@@ -6,7 +6,7 @@ import {execFileSync,spawn} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {normalizeHome} from '../home.mjs'
 import {build,slugOk} from '../build.mjs'
-import {render} from '../render.mjs'
+import {render,textImageLine} from '../render.mjs'
 import {encrypt,decrypt} from '../assets/decrypt.mjs'
 
 const source=fileURLToPath(new URL('../',import.meta.url))
@@ -15,18 +15,21 @@ const ssh='git@github.com:qxxiit/qxxiit.github.io.git'
 const cli=()=>['/opt/homebrew/bin/gh','/usr/local/bin/gh'].find(f=>fs.existsSync(f))
 const brew=()=>['/opt/homebrew/bin/brew','/usr/local/bin/brew'].find(f=>fs.existsSync(f))
 const authDir=path.join(os.homedir(),'Library','Application Support','Qxxiit Editor','GitHub')
-const env=()=>({HOME:os.homedir(),PATH:'/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',
- LANG:'en_US.UTF-8',LC_ALL:'C',GH_CONFIG_DIR:authDir,GH_HOST:'github.com',GH_PROMPT_DISABLED:'1',
+// Only the explicit existing-session option uses gh's default configuration.
+// Verify access and run Git's credential helper with the same profile.
+const env=kind=>({HOME:os.homedir(),PATH:'/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',
+ LANG:'en_US.UTF-8',LC_ALL:'C',...(kind==='gh-existing'?{}:{GH_CONFIG_DIR:authDir}),GH_HOST:'github.com',GH_PROMPT_DISABLED:'1',
  GH_NO_UPDATE_NOTIFIER:'1',GH_BROWSER:'/usr/bin/true',GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',
  GIT_SSH_COMMAND:'/usr/bin/ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10',
  ...(process.env.SSH_AUTH_SOCK?{SSH_AUTH_SOCK:process.env.SSH_AUTH_SOCK}:{})})
 export function stop(message){const err=new Error(message);err.forEditor=true;throw err}
 export const oid=input=>{const b=Buffer.from(input);return createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex')}
 export function loginInfo(){return {installed:!!cli(),canInstall:!!brew()}}
-function verify(){
+function verify(kind='gh',binary=cli()){
+ if(!binary)stop('GitHub CLI가 필요합니다. 기존 Mac Git 연결도 사용할 수 있어요.')
  try{
-  const gh=(...args)=>execFileSync(cli(),['api',...args],{env:env(),stdio:['ignore','pipe','pipe'],timeout:16000,encoding:'utf8'}).trim()
-  if(gh('user','--jq','.login').toLowerCase()==='qxxiit'&&gh('repos/qxxiit/qxxiit.github.io','--jq','.permissions.push')==='true')return 'gh'
+  const gh=(...args)=>execFileSync(binary,['api',...args],{env:env(kind),stdio:['ignore','pipe','pipe'],timeout:16000,encoding:'utf8'}).trim()
+  if(gh('user','--jq','.login').toLowerCase()==='qxxiit'&&gh('repos/qxxiit/qxxiit.github.io','--jq','.permissions.push')==='true')return kind
  }catch{}
  stop('qxxiit 계정과 블로그 쓰기 권한을 확인해 주세요. 네트워크가 끊겼다면 다시 연결하세요.')
 }
@@ -39,6 +42,7 @@ function run(binary,args,onText,ms,environment){
 }
 export async function login(kind,notice){
  if(kind==='check')return verify()
+ if(kind==='gh-existing')return verify(kind)
  if(['ssh','mac'].includes(kind)){
   const repo=checkout(kind)
   try{
@@ -69,15 +73,17 @@ function checkout(kind,fixture){
  const url=fixture??(kind==='ssh'?ssh:remote)
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'qxxiit-publish-'))
  const close=()=>fs.rmSync(tmp,{recursive:true,force:true})
- const helper=kind==='gh'?'!'+cli()+' auth git-credential':'osxkeychain'
+ const viaCLI=kind==='gh'||kind==='gh-existing'
+ const binary=viaCLI?cli():null
+ const helper=viaCLI?'!'+binary+' auth git-credential':'osxkeychain'
  const flags=['-c','credential.helper=','-c','credential.helper='+helper,'-c','core.hooksPath=/dev/null','-c','http.followRedirects=false']
  function invoke(args,input){
-  return execFileSync('/usr/bin/git',[...flags,...args],{cwd:tmp,env:env(),input,timeout:75000,maxBuffer:64000000,stdio:['pipe','pipe','pipe']})
+  return execFileSync('/usr/bin/git',[...flags,...args],{cwd:tmp,env:env(kind),input,timeout:75000,maxBuffer:64000000,stdio:['pipe','pipe','pipe']})
  }
  const git=(...args)=>invoke(args).toString().trim()
  try{
-  if(!fixture&&!['mac','ssh','gh'].includes(kind))stop('GitHub에 먼저 연결하세요.')
-  if(kind==='gh'&&!fixture)verify()
+  if(!fixture&&!viaCLI&&!['mac','ssh'].includes(kind))stop('GitHub에 먼저 연결하세요.')
+  if(viaCLI&&!fixture)verify(kind,binary)
   git('init','--quiet','--initial-branch=master')
   git('fetch','--quiet','--no-tags','--depth=1',url,'refs/heads/master')
   const parent=git('rev-parse','FETCH_HEAD')
@@ -167,7 +173,7 @@ function checkPost({title,date,body}){
 // code examples and literal text are difficult to distinguish with a source regex.
 function lockedImages(post){
  const images={}
- const {html}=render(post.body,true)
+ const {html}=render(post.body,true,post.format)
  for(const [,ref] of html.matchAll(/<img\b[^>]*\bdata-private="([^"]*)"/g)){
   if(/^data:image\/(png|jpeg|gif|webp|avif);base64,[a-zA-Z0-9+/]+={0,2}$/.test(ref))continue
   if(!/^\.\/media\/p\d+-\d+\.webp$/.test(ref))stop('잠긴 글에는 외부 사진 링크 대신 이미지 파일을 붙여 넣어 주세요.')
@@ -183,7 +189,7 @@ async function lockedBytes(row,recovered){
  if(post.key!==key||post.secret!==true)stop('잠긴 글만 발행할 수 있어요.')
  checkPost(post)
  const {title,body,date,subject}=post
- const records=[{title,body,date,subject,images:lockedImages(post)}]
+ const records=[{title,body,date,subject,images:lockedImages(post),...(post.format==='text'?{format:'text'}:{})}]
  delete post.images
  if(recovered){
   try{
@@ -242,7 +248,12 @@ export async function publish({key,post,secret,expected,kind,pass,confirm,slug},
  try{
   const recovered=checkVersion(repo,name,expected,pending)
   if(!expected&&!recovered&&repo.entries.has(slug+'.html'))stop('이미 사용 중인 글 주소입니다.')
-  const files=publicFiles(repo,{title,date,tag,subject,summary,body,...(created?{created:date+created.slice(10)}:{}),...(post.originalId?{originalId:post.originalId}:{})},slug)
+  if(post.format==='text'){
+   for(const [,,ref] of body.matchAll(textImageLine)){
+    if(ref.startsWith('attachment:')||(ref.startsWith('./media/')&&!repo.entries.has(ref.slice(2))))stop('사진을 찾을 수 없어요. 이미지를 다시 첨부해 주세요.')
+   }
+  }
+  const files=publicFiles(repo,{title,date,tag,subject,summary,body,...(post.format==='text'?{format:'text'}:{}),...(created?{created:date+created.slice(10)}:{}),...(post.originalId?{originalId:post.originalId}:{})},slug)
   const version=stage(pending,name,expected,files.get(name))
   notice({message:'GitHub에 발행하는 중…'})
   const sha=repo.commit(files,'Publish '+slug)

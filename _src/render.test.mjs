@@ -1,6 +1,53 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {render} from './render.mjs'
+import {esc,plainSearchText,render,textImageLine} from './render.mjs'
+
+test('Plain text preserves spaces and newlines without activating Markdown, HTML, math or demos',()=>{
+ const body='\n  첫 문장\n둘째 문장\n\n\n\t# 제목\n---\n1. 목록\n**굵게** $x$\n[D](https://example.org)\n<script>alert("A & B")</script>\n<DenoiseDemo />   \n'
+ for(const locked of [false,true]){
+  const {html,toc}=render(body,locked,'text')
+  assert.deepEqual(toc,[])
+  assert.match(html,/white-space:pre-wrap;overflow-wrap:anywhere/)
+  assert.equal(html.slice(html.indexOf('>')+1,-6),esc(body))
+  assert.doesNotMatch(html,/<a |<script|<h1|<strong|<ol|class="lab"|class="katex"/)
+ }
+ assert.deepEqual(render(body),render(body,false,'markdown'))
+})
+
+test('Plain image lines render embedded rasters and local media only, and keep the Mac preview offline',()=>{
+ const formats=['png','jpeg','gif','avif','webp']
+ const photos=[...formats.map(type=>'data:image/'+type+';base64,aGk='),'./media/p26-01.webp']
+ const token='attachment:a91b02caeff0'
+ const body=[...photos,token].map(ref=>'!["그림 & 설명"]('+ref+')').join('\r\n')
+ assert.deepEqual([...body.matchAll(textImageLine)].map(m=>m[2]),[...photos,token])
+ const publicView=render(body,false,'text').html
+ assert.equal(publicView.match(/<img /g).length,photos.length)
+ for(const ref of photos)assert.ok(publicView.includes('src="'+ref+'"'))
+ assert.match(publicView,/alt="&quot;그림 &amp; 설명&quot;"/)
+ assert.doesNotMatch(publicView,/src="attachment:|data-private=/)
+ const local=render(body,true,'text').html
+ assert.doesNotMatch(local,/ src=/)
+ for(const ref of [...photos,token])assert.ok(local.includes('data-private="'+ref+'"'))
+})
+
+test('Plain writing never auto-fetches an image URL or turns inline examples into markup',()=>{
+ const body=[
+  '![외부](https://example.org/photo.png)','![상대](//example.org/tracker.gif)',
+  '![파일](./media/../a.webp)','![SVG](data:image/svg+xml;base64,PHN2Zz4=)',
+  '![형식 오류](data:image/gif;base64,?bad)','![첨부](attachment:123)',
+  '인라인 ![그림](./media/p1-01.webp)','![](data:image/png;base64,aGk=) 뒤의 설명'
+ ].join('\n')
+ for(const locked of [true,false]){
+  const {html}=render(body,locked,'text')
+  assert.ok(html.includes(esc(body)))
+  assert.doesNotMatch(html,/<img |<a |<svg/)
+ }
+})
+
+test('Plain search retains punctuation, words, and captions but excludes attachment payloads',()=>{
+ const body='# 기록\n> **내용** [링크](example.org)\n![사진](data:image/jpeg;base64,aGk=)\n![도표](./media/p12-02.webp)\n![그림](attachment:0123456789ab)\nbytes data:image/webp;base64,UklGRg=='
+ assert.equal(plainSearchText(body),'# 기록 > **내용** [링크](example.org) 사진 도표 그림 bytes')
+})
 
 test('Lecture macros work in inline and display math without leaking definitions',()=>{
  const source='$\\R\\N\\Z\\C\\E\\Var\\KL\\softmax\\diag\\tr$\n\n$$\\argmin_x \\argmax_y \\bm{x}^\\T\\norm{x}\\abs{y}$$'
