@@ -65,6 +65,7 @@ main:has(#format option[value=text]:checked) #body{font:17px/1.85 var(--sans)}
 </div>
 <div class="tools">
  <select id="format" aria-label="편집 방식"><option value="rich">서식 편집</option><option value="text">일반 텍스트</option><option value="markdown">Markdown</option></select>
+ <button type="button" id="autoMath" aria-pressed="true">자동 수식</button>
  <div id="markdownTools" hidden><button data-ins="0" aria-label="굵게"><b>B</b></button><button data-ins="1">H2</button><button data-ins="2">링크</button><button data-ins="3">수식</button><button data-ins="4">코드</button><button data-ins="5">정의</button><button data-ins="6">증명</button><button data-ins="7">직관</button><button data-ins="8">주사위</button><button data-ins="9">Denoiser</button><button id="table">표</button></div>
  <label class="openFile" id="sourceImage">사진<input type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" id="image" multiple></label>
  <label class="openFile">파일 열기<input type="file" accept=".qxxiit,.txt,.md,.markdown" id="md"></label>

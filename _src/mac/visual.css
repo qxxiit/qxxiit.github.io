@@ -65,3 +65,9 @@
  .qx-toolbar{padding-block:3px}
 }
 @media(max-width:600px){.qx-paper.prose{padding-inline:16px}.qx-toolbar{padding-inline:4px}}
+
+#autoMath{display:inline-flex;align-items:center;gap:6px;padding:5px 8px;white-space:nowrap;color:var(--muted);font-size:12px}
+#autoMath[hidden]{display:none}
+#autoMath::before{content:"";width:6px;height:6px;border-radius:50%;border:1px solid currentColor}
+#autoMath[aria-pressed=true]{color:var(--red);background:var(--accent-soft,#bc423610)}
+#autoMath[aria-pressed=true]::before{background:currentColor}

@@ -1,3 +1,4 @@
+import {qxMathTail,qxSelectedMath} from './auto-math.js'
 import {render} from '../render.mjs'
 import {richFonts,richText,richWords,richContrast} from '../assets/rich.mjs'
 import {hydrate} from '../assets/labs.js'
@@ -6,7 +7,7 @@ import {checkRichManuscript} from './writing.mjs'
 
 // The editable DOM is a view. Only structured text, constrained formatting
 // and explicit widgets are saved. Never save HTML, a live demo or form state.
-export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=false}){
+export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=false,autoMath=()=>true}){
  const $=s=>bar.querySelector(s), make=(name,cls)=>{const e=document.createElement(name);if(cls)e.className=cls;return e}
  const atom='[data-qx-node]',block='p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,td,th,figcaption,div'
  const fileData=/^data:image\/(?:png|webp|jpeg|gif|avif);base64,[A-Za-z0-9+/]+={0,2}$/i
@@ -154,7 +155,7 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
   if(!paper.firstChild)paper.innerHTML='<p><br></p>'
   if(paper.lastElementChild?.matches('table,hr,[contenteditable=false]'))paper.insertAdjacentHTML('beforeend','<p><br></p>')
   prepare(paper)
-  cached=null;clearItem();range=null
+  cached=null;recentMath=null;clearItem();range=null
   size.value='17';font.value='system-ui';paragraph.value='p'
   syncTools()
  }
@@ -346,6 +347,14 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
  function dialog(kind,existing,replace){
   remember()
   const bookmark=range?.cloneRange()
+  if(kind==='math'&&!existing&&bookmark&&!bookmark.collapsed){
+   const content=bookmark.cloneContents()
+   if(content.querySelector('table,hr,div,p,blockquote,pre,h1,h2,h3,h4,h5,h6,li,img,br,[data-qx-node]')){
+    notify('수식으로 바꿀 한 줄의 텍스트만 선택하세요.');return
+   }
+   existing=qxSelectedMath(bookmark.toString())
+   if(!existing){notify('수식으로 바꿀 텍스트를 2,048자 이내로 선택하세요.');return}
+  }
   if(kind==='link'&&!existing){
    const a=nodeOf(range?.startContainer)?.closest('a')
    if(within(a)){existing={tag:'a',href:a.getAttribute('href'),children:[a.textContent]};replace=a}
@@ -562,6 +571,7 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
  paper.addEventListener('dragstart',e=>e.preventDefault())
  paper.addEventListener('drop',e=>{if(!e.dataTransfer.files.length)e.preventDefault()})
  paper.addEventListener('click',e=>{
+  recentMath=null
   const n=nodeOf(e.target)
   if(n.closest('a'))e.preventDefault()
   if(n.closest('button,input,select,textarea'))return
@@ -577,9 +587,71 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
   const item=target.closest(atom+',img,a')
   if(item&&within(item)){selectItem(item);editItem()}
  })
+ // Only inspect adjacent plain text with the same styling. Never walk into
+ // another paragraph, a code span, a link, or a previously saved widget.
+ let recentMath=null
+ function typeMath(e,td){
+  if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||!autoMath()||
+     ![' ','Tab','Backspace'].includes(e.key)||td&&e.key==='Tab')return
+  const caret=liveRange()
+  if(!caret?.collapsed||nodeOf(caret.startContainer)?.closest('pre,code,a,[contenteditable=false],.qx-atom'))return
+  const anchor=caret.startContainer,isText=anchor.nodeType===3
+  if(isText&&/[A-Za-z0-9_\\]/.test(anchor.data[caret.startOffset]||''))return
+  let n=isText?anchor:anchor.childNodes[caret.startOffset-1]
+  let available=isText?caret.startOffset:n?.length||0
+  let before=''
+  const pieces=[]
+  while(n?.nodeType===3&&before.length<2048){
+   const low=Math.max(0,available-(2048-before.length))
+   pieces.push({n,available,low})
+   before=n.data.slice(low,available)+before
+   if(low>0){n=null;break}
+   n=n.previousSibling;available=n?.length||0
+  }
+  const prev=n&&recentMath?.node===n?recentMath:null
+  const restore=e.key==='Backspace'
+  if(restore&&(!prev||before!==prev.extra))return
+  const match=restore?null:qxMathTail(before,prev&&!prev.punctuation?prev.tex:'')
+  if(!restore&&!match)return
+  const target=caret.cloneRange()
+  if(restore||match.join)target.setStartBefore(prev.node)
+  else{
+   let length=before.length-match.start
+   for(const part of pieces){
+    if(length<=part.available-part.low){target.setStart(part.n,part.available-length);break}
+    length-=part.available-part.low
+   }
+   if(target.collapsed)return
+  }
+  const source=restore?prev.source:match.join?prev.tex+before:before.slice(match.start)
+  const extra=restore?'':match.punctuation+(e.key===' '?' ':'')
+  // Render before touching the document, and keep one undo step per conversion.
+  const widget=restore?null:fragment([{tag:'math',tex:match.tex,block:false}]).firstChild
+  remember();clearItem();e.preventDefault()
+  edit(()=>{
+   target.deleteContents()
+   const text=document.createTextNode(restore?source:extra)
+   if(restore)target.insertNode(text)
+   else{
+    target.insertNode(widget)
+    if(extra)widget.after(text)
+   }
+   const end=document.createRange()
+   if(restore||extra)end.setStart(text,text.length)
+   else end.setStartAfter(widget)
+   end.collapse(true)
+   // Normalize adjacent text so undo/redo offsets survive a serialize/reload.
+   const parent=(widget||text).parentNode
+   if(parent&&parent!==paper)parent.normalize()
+   select(end,true)
+   recentMath=restore?null:{node:widget,tex:match.tex,punctuation:match.punctuation,extra,source}
+  })
+  return true
+ }
  paper.addEventListener('keydown',e=>{
   if(composing||e.isComposing||e.keyCode===229||nodeOf(e.target)?.closest(atom))return
   const td=nodeOf(liveRange()?.startContainer)?.closest('td,th')
+  if(typeMath(e,td))return
   if(td&&e.key==='Tab'){
    e.preventDefault()
    const list=[...td.closest('table').querySelectorAll('th,td')]
@@ -658,7 +730,7 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
   ['chart','그래프','M3 17V9h3v8zM9 17V3h3v14zM15 17V6h3v11z'],
   ['demo','데모','M2 5h6m4 0h6M2 15h9m4 0h3M2 10h2m4 0h10 M8 3h4v4H8zM4 8h4v4H4zM11 13h4v4h-4z'],
   ['code','코드','M6 5l-4 5 4 5M14 5l4 5-4 5M12 3 8 17']]){
-   const btn=button('',()=>dialog(kind),label+' 삽입')
+   const btn=button('',()=>dialog(kind),kind==='math'?'수식 삽입  ⇧⌘M · 선택한 텍스트도 수식으로 변환':label+' 삽입')
    btn.innerHTML=svg(d)+label;btn.dataset.kind=kind;embeds.append(btn)
  }
  embeds.append(button('―',()=>insert([{tag:'hr'}]),'구분선 삽입'))

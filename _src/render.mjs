@@ -4,7 +4,7 @@ import katex from './vendor/katex.mjs'
 export const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
 // Keep the notation used in the original lecture notes. KaTeX may mutate
 // its macros object, so each expression gets its own copy.
-const lectureMacros={
+export const lectureMacros={
  '\\R':'\\mathbb{R}','\\N':'\\mathbb{N}','\\Z':'\\mathbb{Z}','\\C':'\\mathbb{C}','\\E':'\\mathbb{E}',
  '\\Var':'\\operatorname{Var}','\\KL':'\\operatorname{KL}','\\softmax':'\\operatorname{softmax}',
  '\\diag':'\\operatorname{diag}','\\tr':'\\operatorname{tr}','\\T':'{\\mathsf{T}}',

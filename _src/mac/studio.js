@@ -404,7 +404,9 @@ function change(){
  timer=setTimeout(safeAction(flush),750);previewTimer=setTimeout(preview,140)
 }
 function writingUI(){
+ markdownMath.reset()
  selected('language','format',writingFormat)
+ el('autoMath').hidden=isPlain()
  el('editor').classList.toggle('plain',isPlain())
  el('editor').classList.toggle('visual',isVisual())
  el('exportLabel').textContent=isVisual()?'서식 원고 내보내기 (.qxxiit)':isPlain()?'텍스트 내보내기 (.txt)':'Markdown 내보내기 (.md)'
@@ -633,7 +635,12 @@ el('visibility').onchange=()=>{scope();change()}
 for(const b of el('filter').querySelectorAll('button'))b.onclick=()=>{tab=b.dataset.tab;selected('filter','tab',tab);draw()}
 
 const bodyField=el('body')
-const visual=createVisual({paper:el('visualBody'),bar:el('visualBar'),notify:toast,onChange:change,
+const autoMath=qxAutoButton(el('autoMath'),window.initialAutoMath!==false,enabled=>{
+ post('setAutoMath',{enabled})
+ toast(enabled?'자동 수식 켜짐 · LaTeX 뒤에 Space 또는 Tab을 누르세요.':'자동 수식 꺼짐 · 수식은 ⇧⌘M으로 넣을 수 있어요.')
+})
+const markdownMath=qxMarkdownMath(autoMath,replaceSelection)
+const visual=createVisual({autoMath,paper:el('visualBody'),bar:el('visualBar'),notify:toast,onChange:change,
  onFiles:files=>files?addImages([...files]).catch(report):el('pick').click()})
 let focused=false,previousMode='split',importingImages=false
 function hideMenus(){
@@ -925,7 +932,8 @@ async function addImages(files){
 }
 el('plainImage').onclick=el('photo').onclick=()=>el('pick').click()
 el('pick').onchange=safeAction(async()=>{const files=[...el('pick').files];el('pick').value='';await addImages(files)})
-bodyField.onkeydown=e=>{if(!isPlain())handleTyping(e)}
+for(const event of ['blur','pointerdown'])bodyField.addEventListener(event,markdownMath.reset)
+bodyField.onkeydown=e=>{if(!isPlain()&&!markdownMath(e))handleTyping(e)}
 bodyField.onpaste=e=>{
  if(isPlain()&&e.clipboardData.getData('text/plain'))return
  if(e.clipboardData.files.length){e.preventDefault();addImages([...e.clipboardData.files]).catch(report)}

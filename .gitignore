@@ -1,0 +1,11 @@
+# Private working data, application bundles and machine-specific files
+.private/
+private-backups/
+*.app/
+*.qxxiit
+.env
+.env.*
+!.env.example
+*.key
+*.p12
+.DS_Store

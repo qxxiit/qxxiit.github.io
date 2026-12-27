@@ -46,6 +46,8 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         engine = root.appendingPathComponent("engine/mac/engine.mjs").path
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        let autoMath = UserDefaults.standard.object(forKey:"AutoMath") as? Bool ?? true
+        config.userContentController.addUserScript(WKUserScript(source:"window.initialAutoMath=\(autoMath);",injectionTime:.atDocumentStart,forMainFrameOnly:true))
         config.userContentController.add(self,name:"editor")
         page = root.appendingPathComponent("ui/index.html")
         web = WKWebView(frame:NSRect(x:0,y:0,width:1280,height:806),configuration:config)
@@ -146,6 +148,10 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage){
         guard message.frameInfo.isMainFrame, web.url?.standardizedFileURL.path == page.standardizedFileURL.path,
             let cmd = message.body as? [String:Any],let action = cmd["action"] as? String else {return}
+        if action == "setAutoMath" {
+            if let enabled = cmd["enabled"] as? Bool { UserDefaults.standard.set(enabled, forKey:"AutoMath") }
+            return
+        }
         if action == "list" {window.title = "Qxxiit Editor · 목록 확인 중"}
         if action == "close" {
             let ok = cmd["saved"] as? Bool ?? false

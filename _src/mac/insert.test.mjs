@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import katex from '../vendor/katex.mjs'
-import {qxMathSource,qxChartFromGrid,qxGridPaste} from './insert.js'
+import {qxMathSource,qxMathTab,qxChartFromGrid,qxGridPaste} from './insert.js'
 import {chartHTML,chartSpecValid} from '../assets/charts.mjs'
 
 test('Visual equation fields compose without requiring commands from the author',()=>{
@@ -24,6 +24,74 @@ test('Visual equation fields compose without requiring commands from the author'
  assert.throws(()=>qxMathSource([part('unknown','1')]))
  assert.equal(qxMathSource([part('latex','\\sin(x)')]),'\\sin(x)')
 })
+function equationInput(value='',at=value.length){
+ return {
+  value,selectionStart:at,selectionEnd:at,maxLength:2048,changes:0,
+  setSelectionRange(a,b){this.selectionStart=a;this.selectionEnd=b},
+  setRangeText(text,a=this.selectionStart,b=this.selectionEnd){
+   this.value=this.value.slice(0,a)+text+this.value.slice(b)
+   this.setSelectionRange(a+text.length,a+text.length)
+  },
+  dispatchEvent(e){assert.equal(e.type,'input');this.changes++},
+  tab(options={}){
+   let prevented=false
+   qxMathTab({key:'Tab',target:this,preventDefault(){prevented=true},...options})
+   return prevented
+  }
+ }
+}
+test('Equation Tab expands nested templates without storing markers or losing surrounding text',()=>{
+ const field=equationInput('y=\\frac+z',7)
+ assert.ok(field.tab())
+ assert.equal(field.value,'y=\\frac{}{}+z')
+ assert.equal(field.selectionStart,8)
+ field.setRangeText('\\sqrt')
+ assert.ok(field.tab())
+ field.setRangeText('x^2')
+ assert.ok(field.tab())
+ assert.ok(field.tab())
+ field.setRangeText('\\mathbb')
+ assert.ok(field.tab())
+ field.setRangeText('R')
+ assert.ok(field.tab())
+ assert.ok(field.tab())
+ assert.equal(field.value,'y=\\frac{\\sqrt{x^2}}{\\mathbb{R}}+z')
+ assert.equal(field.selectionStart,field.value.indexOf('+z'))
+ assert.equal(field.changes,3)
+ assert.ok(!field.tab())
+})
+test('Equation bounds advance through both limits before handing Tab back to the browser',()=>{
+ for(const command of ['\\int','\\sum','\\prod']){
+  const field=equationInput(command)
+  assert.ok(field.tab())
+  field.setRangeText('0')
+  assert.ok(field.tab())
+  field.setRangeText('n')
+  assert.ok(field.tab())
+  field.setRangeText('x')
+  assert.equal(field.value,command+'_{0}^{n}x')
+  assert.ok(!field.tab())
+  assert.match(katex.renderToString(field.value,{trust:false,throwOnError:true}),/class="katex"/)
+ }
+})
+test('Equation Tab respects composition, limits, manual caret moves and normal field navigation',()=>{
+ for(const options of [{shiftKey:true},{ctrlKey:true},{metaKey:true},{altKey:true},{key:'Enter'},{isComposing:true},{keyCode:229},{defaultPrevented:true}]){
+  const field=equationInput('\\frac')
+  assert.ok(!field.tab(options))
+  assert.equal(field.value,'\\frac')
+ }
+ for(const field of [equationInput('\\unknown'),equationInput('\\\\frac'),equationInput('\\frac{x}',5),
+  equationInput('\\sum_i',4),equationInput('\\fraction',5),equationInput('x'.repeat(2043)+'\\frac'),
+  Object.assign(equationInput('\\frac5',5),{selectionEnd:6})]){
+  assert.ok(!field.tab())
+  assert.equal(field.changes,0)
+ }
+ const field=equationInput('\\frac')
+ field.tab()
+ field.setSelectionRange(1,1)
+ assert.ok(!field.tab())
+})
+
 test('Spreadsheet paste keeps empty cells and checks grid bounds and numeric values',()=>{
  const grid=qxGridPaste('x\tA\tB\r\n1\t1,024\t5\r\n2\t42\t-4\r\n',50,9)
  assert.deepEqual(qxGridPaste('가\t\t다\n\t나\t',2,3),[['가','','다'],['','나','']])
