@@ -21,8 +21,8 @@
   <div class="dropdown"><button id="fileButton" aria-controls="fileMenu" aria-expanded="false">원고 ⌄</button>
    <div id="fileMenu" class="popup" hidden>
     <button id="createDoc">새 글 <kbd>⌘N</kbd></button>
-    <button id="importDoc">Markdown 가져오기 <kbd>⌘O</kbd></button>
-    <button id="exportDoc" disabled>Markdown 내보내기 <kbd>⇧⌘S</kbd></button>
+    <button id="importDoc">텍스트 · Markdown 가져오기 <kbd>⌘O</kbd></button>
+    <button id="exportDoc" disabled><span id="exportLabel">내보내기</span> <kbd>⇧⌘S</kbd></button>
     <hr>
     <button id="saveDoc" disabled>Mac에 저장 <kbd>⌘S</kbd></button>
     <button id="revisions" disabled>이전 버전 보기</button>
@@ -36,20 +36,24 @@
   <div class="switch" id="modes" hidden><button data-mode="edit" title="편집  ⌘1">편집</button><button data-mode="split" class="chosen" title="나란히  ⌘2">나란히</button><button data-mode="preview" title="미리보기  ⌘3">미리보기</button></div>
   <button id="exitFocus" hidden>집중 모드 끝내기 <kbd>esc</kbd></button>
   <span class="grow"></span><button id="copy" hidden>링크 복사</button><button id="view" hidden>글 열기 ↗</button>
-  <button class="accent" id="publish" disabled>발행</button></div>
+  <button class="accent" id="publish" title="발행 전 확인  ⌘↵" disabled>발행</button></div>
   <div id="editor" hidden>
    <div id="paper">
-    <input id="title" aria-label="글 제목" placeholder="제목을 입력하세요" spellcheck="false">
+    <input id="title" aria-label="글 제목" placeholder="제목은 나중에 적어도 돼요" spellcheck="false">
     <div class="metadata">
+     <div id="language" class="switch" role="group" aria-label="본문 형식"><button data-format="text" title="줄바꿈과 기호를 쓴 그대로 보여 줍니다">일반 텍스트</button><button data-format="markdown" title="수식, 표, 소제목과 코드 블록을 사용합니다">Markdown</button></div>
+     <button id="plainImage" title="이미지 붙여넣기 또는 드래그">＋ 이미지</button>
+     <button id="focusQuick" title="집중 모드  ⇧⌘D">집중 모드</button>
+     <span class="grow"></span>
      <select id="visibility" aria-label="공개 범위"><option value="public">공개</option><option value="locked">🔒 비밀번호</option></select>
-     <input id="date" type="date" aria-label="작성일">
-     <input id="tag" placeholder="분류" aria-label="분류">
-     <input id="subject" placeholder="주제" aria-label="주제">
-     <button id="details">세부 정보 ⌄</button>
+     <button id="details" aria-expanded="false" aria-controls="settings">글 설정 ⌄</button>
     </div>
     <div id="settings" hidden>
-     <label>글 주소 <input id="slug" spellcheck="false" placeholder="my-first-note"></label>
-     <label>요약 <input id="summary" placeholder="글 목록에 표시할 한 줄 소개"></label>
+     <label>작성일 <input id="date" type="date" aria-label="작성일"></label>
+     <label>분류 <input id="tag" placeholder="분류" aria-label="분류"></label>
+     <label>주제 <input id="subject" placeholder="주제" aria-label="주제"></label>
+     <label id="addressField">글 주소 <input id="slug" spellcheck="false" placeholder="my-first-note"></label>
+     <label id="summaryField">요약 <input id="summary" placeholder="글 목록에 표시할 한 줄 소개"></label>
     </div>
    </div>
    <div id="format" role="group" aria-label="Markdown 서식">
@@ -69,13 +73,17 @@
    <div id="findBar" hidden>
     <input id="find" type="search" placeholder="본문에서 찾기" aria-label="본문에서 찾기" spellcheck="false">
     <output id="matches"></output><button id="prevMatch" title="이전  ⇧↵" aria-label="이전">↑</button><button id="nextMatch" title="다음  ↵" aria-label="다음">↓</button>
-    <button id="closeFind">닫기 <kbd>esc</kbd></button>
+    <button id="replaceToggle" aria-expanded="false" aria-controls="replacement">바꾸기</button><button id="closeFind">닫기 <kbd>esc</kbd></button>
+   </div>
+   <div id="replacement" hidden>
+    <input id="replaceValue" type="text" aria-label="바꿀 내용" placeholder="바꿀 내용">
+    <button id="replaceOne">하나 바꾸기</button><button id="replaceAll">모두 바꾸기</button>
    </div>
    <div id="panes" data-mode="split">
-    <textarea id="body" placeholder="여기서부터 쓰세요." spellcheck="false" autocorrect="off" autocapitalize="off" aria-label="Markdown 본문"></textarea>
+    <textarea id="body" placeholder="여기서부터 바로 쓰세요." spellcheck="false" autocorrect="off" autocapitalize="off" aria-label="Markdown 본문"></textarea>
     <article class="prose" id="preview" aria-label="미리보기" tabindex="0"></article>
    </div>
-   <div id="bottom"><span id="scope"></span><span class="grow"></span><span id="length"></span><select id="outline" aria-label="목차로 이동" hidden></select></div>
+   <div id="bottom"><span id="scope"></span><button id="textSizeDown" aria-label="본문 글자 축소" title="작게  ⌘−">가−</button><button id="textSizeUp" aria-label="본문 글자 확대" title="크게  ⌘+">가＋</button><span class="grow"></span><span id="length"></span><select id="outline" aria-label="목차로 이동" hidden></select></div>
   </div>
   <div id="startup" role="status">
    <img src="mark.svg" width="36" alt="">
@@ -87,7 +95,7 @@
     <button id="retryLoad">다시 읽기</button>
    </div>
   </div>
-  <div id="welcome" hidden><img src="mark.svg" width="36" alt=""><h1>어떤 글을 쓸까요?</h1><p>원고를 골라 편집하거나 Markdown 파일을 불러오세요.</p><div class="welcomeActions"><button id="fromBackup">잠긴 글 보기</button><button id="importStart">Markdown 가져오기</button><button id="start" class="accent">＋ 새 글</button></div><button id="startConnect">GitHub 연결하기 ↗</button></div>
+  <div id="welcome" hidden><img src="mark.svg" width="36" alt=""><h1>어떤 글을 쓸까요?</h1><p>바로 쓰거나 .txt, .md 파일을 이 창에 끌어 놓으세요.</p><p id="backupHint" hidden role="status">티스토리 백업을 찾지 못했어요. 잠긴 원고가 빠졌다면 private-backups 폴더와 접근 권한을 확인하세요.</p><div class="welcomeActions"><button id="fromBackup">잠긴 글 보기</button><button id="importStart">파일 가져오기</button><button id="start" class="accent">＋ 새 글 <kbd>⌘N</kbd></button></div><button id="resume" hidden>이어서 쓰기</button><button id="startConnect">GitHub 연결하기 ↗</button></div>
  </section>
 </div>
 <!--LAYOUT-->
@@ -102,13 +110,13 @@
  <div class="eyebrow">GITHUB</div><h2 id="loginTitle">블로그 연결</h2>
  <p id="authText"></p><div class="repo">qxxiit / qxxiit.github.io</div>
  <div id="methods"><button class="accent" id="github">GitHub 로그인</button>
- <div id="more"><button id="keychain">기존 Mac Git 연결</button><button id="ssh">SSH 연결</button></div></div>
+ <button id="existingCLI" hidden>이미 로그인한 GitHub CLI 사용</button><div id="more"><button id="keychain">기존 Mac Git 연결</button><button id="ssh">SSH 연결</button></div></div>
  <p id="loginState" role="status"></p><button id="device" hidden></button>
  <div class="end"><button id="disconnect" hidden>연결 해제</button><span class="grow"></span><button id="back">닫기</button></div>
 </dialog>
 <dialog id="confirm">
  <form id="publishForm" autocomplete="off">
- <div class="eyebrow" id="access"></div><h2 id="confirmTitle"></h2><p id="reason"></p>
+ <div class="eyebrow" id="access"></div><h2 id="confirmTitle"></h2><p id="titleNotice" hidden>본문 첫 줄에서 가져온 제목입니다. 본문은 그대로 유지됩니다.</p><p id="reason"></p>
  <div id="setPassword">
   <label>이 글의 비밀번호<input id="first" type="password" autocomplete="new-password" maxlength="256" placeholder="길고 추측하기 어려운 비밀번호"></label>
   <label>비밀번호 확인<input id="second" type="password" autocomplete="new-password" maxlength="256" placeholder="한 번 더 입력하세요"></label>
@@ -117,6 +125,7 @@
  <div class="end"><button type="button" id="cancel">취소</button><button id="send" class="accent" type="submit">발행하기</button></div>
  </form>
 </dialog>
+<div id="dropDocument" hidden>놓아서 새 초안으로 열기</div>
 <div id="toast" role="status" hidden></div>
 <script src="bundle.js"></script>
 </body></html>

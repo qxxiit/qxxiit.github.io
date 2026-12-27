@@ -54,7 +54,25 @@ const safe=(s,image=false)=> /^(https?:\/\/|\.?\/(?!\/)|#)/i.test(s)||(!image&&/
 function paint(s){
  return s.split(/(#[^\n]*|\/\/[^\n]*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\b(?:class|let|return|if|else|def|import|from|function|const|int|for|in|while|True|False|None|async|await|break|continue|auto|void|double)\b|\b\d+\.?\d*\b)/g).map((x,i)=>i%2?'<span class="'+(/^(#|\/\/)/.test(x)?'comment':/^['"]/.test(x)?'str':'kw')+'">'+esc(x)+'</span>':esc(x)).join('')
 }
-export function render(source,locked=false){
+// In plain writing, a self-contained image line is the only special syntax.
+// Shared with the editor so it can hide the bytes without changing literal text.
+export const textImageLine=/^!\[([^\[\]\r\n]*)\]\((attachment:[a-f0-9]{12}|\.\/media\/p\d+-\d+\.webp|data:image\/(?:png|jpeg|gif|avif|webp);base64,[A-Za-z0-9+/]+={0,2})\)$/gm
+export function plainSearchText(source){
+ return source.replace(textImageLine,'$1').replace(/data:image\/[^)\s]+/gi,' ').replace(/\s+/g,' ').normalize('NFC').trim()
+}
+function renderPlainText(source,locked){
+ let html='<div class="plain-text" style="white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;tab-size:4">',start=0
+ for(const match of source.matchAll(textImageLine)){
+  const [,alt,ref]=match
+  if(!locked&&ref.startsWith('attachment:'))continue
+  html+=esc(source.slice(start,match.index))
+  html+='<img loading="lazy" alt="'+esc(alt)+'" '+(locked?'data-private':'src')+'="'+esc(ref)+'">'
+  start=match.index+match[0].length
+ }
+ return {html:html+esc(source.slice(start))+'</div>',toc:[]}
+}
+export function render(source,locked=false,format='markdown'){
+ if(format==='text')return renderPlainText(source,locked)
  const toc=[],references=new Map()
  let equationNumber=0
  const md=new Marked({gfm:true,walkTokens(t){

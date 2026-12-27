@@ -93,6 +93,7 @@ test('Offline editor, save a Korean draft, reopen and check preview',async()=>{
  assert.equal(get('#state').textContent,'새 초안')
  get('#title').value='테스트'
  get('#slug').value='hello'
+ get('#format').value='markdown';get('#format').onchange()
  get('#body').value='안녕 **테스트** $x^2$'
  get('#body').oninput()
  await get('#save').onclick()

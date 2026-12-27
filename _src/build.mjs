@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import {pathToFileURL} from 'node:url'
-import {esc as e,render} from './render.mjs'
+import {esc as e,render,plainSearchText} from './render.mjs'
 import {loadHome,cvPage,activityBlock,rss} from './home.mjs'
 import {research,art,music} from './archive.mjs'
 import {readingTime} from './assets/reading-time.js'
@@ -98,7 +98,7 @@ export function build(local=false){
  }
  // A page view only needs metadata. Request the full text on the first search.
  write('catalog.js','window.catalog='+JSON.stringify([...entries,...research,...art,...music].map(({body,...p})=>body===undefined?p:{...p,minutes:readingTime(body)}))+';')
- write('search.js','window.qxText='+JSON.stringify(Object.fromEntries(entries.map(p=>[p.slug,searchText(p.body)])))+';')
+ write('search.js','window.qxText='+JSON.stringify(Object.fromEntries(entries.map(p=>[p.slug,p.format==='text'?plainSearchText(p.body):searchText(p.body)])))+';')
  write('feed.xml',rss(entries))
  page('cv','CV',cvPage(home),'About')
  page('index','Home',hero(home)+`<div class="columns"><section>${section('Recent posts','notes.html')}${pin?'<div class="pinned"><small>고정 글</small>'+row(pin)+'</div>':''}${entries.filter(p=>p!==pin).slice(0,home.limit).map(row).join('')}</section><section>${section('Selected work','research.html')}${research.map(card).join('')}${section('Studio','studio.html')}<div class="strip">${[art[1],art[2],music[1]].map(p=>link(p.url,img(p.img,p.title))).join('')}</div></section></div>`+(home.activity?activityBlock(entries):''))
@@ -109,7 +109,7 @@ export function build(local=false){
  page('studio','Studio',intro('Studio','@qxxiit1의 그림과 @qxxiit의 피아노 커버.')+gallery()+posts.filter(p=>p.subject==='Studio').map(row).join('')+posts.filter(p=>p.tag==='Life'&&p.subject==='Music').map(row).join(''))
  page('about','About',intro('About','문정현  ·  POSTECH CSE ’25  ·  Pohang, Korea')+`<article class="prose"><div class="cvLink"><a href="cv.html">CV · 학력과 프로젝트 ↗</a></div><h2>${e(home.motto)}</h2><p>컴퓨터과학을 공부하며 수식으로 배운 내용을 직접 구현해 봅니다. 최근에는 생성 모델이 학습 데이터를 어떻게 기억하고, 음악을 어떻게 리듬 게임 채보로 바꿀 수 있는지 탐구하고 있습니다.</p><p>공부 밖에서는 좋아하는 곡을 피아노로 연주하고 인물을 그립니다. ${link('studio.html','Studio')}에서 그림과 연주를 모아 볼 수 있습니다.</p>${socials}<h2>Archive</h2>${posts.filter(p=>p.tag==='Life').map(row).join('')}</article>`)
  for(const p of posts){
- const {html,toc}=render(p.body)
+ const {html,toc}=render(p.body,false,p.format)
  page(p.slug,p.title,`<div class="reading"><article>${more('notes.html','Notes')}<h1>${e(p.title)}</h1><div class="meta">${e(p.tag)} · ${e(p.date)} ${local?link('editor.html?slug='+p.slug,'수정'):''}</div><div class="prose">${html}</div></article><aside><small>CONTENTS</small>${toc.filter(x=>x.depth<=3).map(x=>link('#'+x.id,e(x.text))).join('')}</aside></div>`,nav.includes(p.subject)?p.subject:'Notes',p)
  }
  write('sitemap.xml','<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+urls.map(url=>'<url><loc>'+e(url)+'</loc></url>').join('\n')+'\n</urlset>\n')

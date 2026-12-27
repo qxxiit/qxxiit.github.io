@@ -1,5 +1,5 @@
 import {decrypt} from './decrypt.mjs'
-import {render} from '../render.mjs'
+import {render,plainSearchText} from '../render.mjs'
 import {hydrate} from './labs.js'
 const q=s=>document.querySelector(s)
 const form=q('#unlock'),select=q('#which'),input=q('#password'),message=q('#lockMessage'),panel=q('#personal')
@@ -33,7 +33,7 @@ function showList(){
  read.hidden=true;q('#lockedBody').replaceChildren();q('#listArea').hidden=false
  const term=filter.value.trim().toLowerCase();list.replaceChildren()
  for(const p of records){
- if(![p.title,p.subject,p.body,p.date].join(' ').toLowerCase().includes(term))continue
+ if(term&&![p.title,p.subject,p.format==='text'?plainSearchText(p.body):p.body,p.date].join(' ').toLowerCase().includes(term))continue
  const b=document.createElement('button');b.className='row'
  for(const [cls,t] of [['meta',p.subject],['rowtitle',p.title],['date',p.date]]){
  const x=document.createElement(cls==='date'?'time':'div');x.className=cls;x.textContent=t;b.append(x)
@@ -47,7 +47,7 @@ function show(p){
  q('#lockedTitle').textContent=p.title
  q('#lockedMeta').textContent=[p.subject,p.date,window.qxxiitReadingTime?'약 '+window.qxxiitReadingTime(p.body)+'분':''].filter(Boolean).join(' · ')
  const box=q('#lockedBody')
- box.innerHTML=render(p.body,true).html
+ box.innerHTML=render(p.body,true,p.format).html
  for(const image of box.querySelectorAll('img[data-private]')){
  const source=image.dataset.private
  if(Object.hasOwn(p.images||{},source))image.src='data:image/webp;base64,'+p.images[source]

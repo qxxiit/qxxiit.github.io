@@ -36,8 +36,9 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         let fm = FileManager.default
         let builtIn = Bundle.main.object(forInfoDictionaryKey:"WorkspacePath") as? String ?? ""
         let adjacent = Bundle.main.bundleURL.deletingLastPathComponent().path
-        let folder = [builtIn,adjacent].first { !$0.isEmpty && fm.fileExists(atPath:$0+"/posts/csed232-lecture-8.md") }
-        guard let source = folder else {stop("기존 블로그의 _src 폴더에 앱을 두고 다시 열어 주세요.");return}
+        // The first access to Documents may require consent. Make the
+        // window and its recovery controls available before touching posts.
+        let source = builtIn.isEmpty ? adjacent : builtIn
         let bins = ["/opt/homebrew/bin/node","/usr/local/bin/node"]
         guard let node = bins.first(where:fm.isExecutableFile(atPath:)) else {stop("Node.js 22 이상을 설치한 뒤 다시 실행하세요.");return}
         sourceDir = source
@@ -62,6 +63,13 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         window.makeKeyAndOrderFront(nil)
         app.activate(ignoringOtherApps:true)
         web.loadFileURL(page,allowingReadAccessTo:page.deletingLastPathComponent())
+    }
+    func applicationShouldHandleReopen(_ sender:NSApplication, hasVisibleWindows flag:Bool)->Bool {
+        if let window = window {
+            if window.isMiniaturized {window.deminiaturize(nil)}
+            window.makeKeyAndOrderFront(nil)
+        }
+        return true
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webView.evaluateJavaScript("window.startEditor();void 0") { _,error in
@@ -106,13 +114,16 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         }
         exporting = true
         let panel = NSSavePanel()
-        panel.title = "Markdown 내보내기"
-        panel.nameFieldStringValue = "qxxiit.md"
-        panel.allowedContentTypes = [UTType(filenameExtension:"md") ?? .plainText]
+        let plain = cmd["format"] as? String == "text"
+        let ext = plain ? "txt" : "md"
+        let title = (cmd["title"] as? String ?? "").components(separatedBy:CharacterSet(charactersIn:"/:").union(.controlCharacters)).joined(separator:"-").trimmingCharacters(in:CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn:".")))
+        let secret = cmd["secret"] as? Bool == true
+        panel.title = plain ? "텍스트 내보내기" : "Markdown 내보내기"
+        panel.nameFieldStringValue = (secret || title.isEmpty ? "qxxiit" : String(title.prefix(64))) + "." + ext
+        panel.allowedContentTypes = [UTType(filenameExtension:ext) ?? .plainText]
         panel.canCreateDirectories = true
-        panel.message = (cmd["secret"] as? Bool == true)
-            ? "잠긴 원고의 제목, 본문, 이미지를 비밀번호 없이 저장합니다. 나만 볼 수 있는 폴더를 선택하세요."
-            : "제목과 본문을 Markdown 파일로 저장합니다. 첨부한 이미지가 포함됩니다."
+        let detail = plain ? "본문을 UTF-8 텍스트로 저장합니다. 이미지는 텍스트 데이터로 포함됩니다." : "제목과 본문을 Markdown 파일로 저장합니다. 첨부한 이미지가 포함됩니다."
+        panel.message = secret ? "잠긴 원고를 비밀번호 없이 저장합니다. 나만 볼 수 있는 폴더를 선택하세요. " + detail : detail
         panel.beginSheetModal(for:window) { result in
             self.exporting = false
             guard result == .OK, let url = panel.url else {
@@ -161,7 +172,7 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         let request = data
         let worker = Process()
         let input = Pipe(),output = Pipe()
-        worker.currentDirectoryURL = URL(fileURLWithPath:sourceDir,isDirectory:true)
+        let project = sourceDir
         worker.executableURL = URL(fileURLWithPath:nodePath)
         worker.arguments = [engine]
         worker.standardInput = input
@@ -171,7 +182,11 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         env["SSH_AUTH_SOCK"] = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"]
         worker.environment = env
         if action == "list" {window.title = "Qxxiit Editor · 원고 읽는 중"}
-        writer.async {
+        // Only initial, read-only discovery may be retried while a system
+        // prompt is pending. Mutations always run on the serial queue.
+        let initial = action == "list" && (cmd["startup"] as? Bool == true)
+        let queue = initial ? DispatchQueue.global(qos:.userInitiated) : writer
+        queue.async {
             func fail(_ msg:String) {
                 DispatchQueue.main.async {self.deliver(["id":id,"ok":false,"error":msg])}
             }
@@ -181,15 +196,20 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                     // Make file access visible as a request by the foreground
                     // application before handing the project to the child.
                     do {
-                        _ = try FileManager.default.contentsOfDirectory(atPath:self.sourceDir + "/posts")
+                        let names = try FileManager.default.contentsOfDirectory(atPath:project + "/posts")
+                        guard names.contains("csed232-lecture-8.md") else {
+                            fail("원고가 있는 기존 qxxiit-pages의 _src 폴더를 확인하세요.");return
+                        }
                     } catch {
                         fail("원고 폴더를 열지 못했어요. 폴더 위치와 접근 권한을 확인하세요.")
                         return
                     }
                 }
+                if action == "list" {DispatchQueue.main.async {self.window.title = "Qxxiit Editor · Node.js 실행 중"}}
+                worker.currentDirectoryURL = URL(fileURLWithPath:project,isDirectory:true)
                 try worker.run()
                 DispatchQueue.main.async {
-                    self.active = worker
+                    if !initial {self.active = worker}
                     if action == "list" {self.window.title = "Qxxiit Editor · 원고 읽기 준비 중"}
                 }
                 try input.fileHandleForWriting.write(contentsOf:request)

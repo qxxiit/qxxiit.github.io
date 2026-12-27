@@ -3,6 +3,7 @@ import {exportSite} from './publish.mjs'
 import fs from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {readPost,published,build,slugOk} from './build.mjs'
+import {titleIdea} from './mac/writing.mjs'
 const dir='.private/'
 const file=s=>dir+s+'.json'
 function atomic(path,str){
@@ -21,21 +22,32 @@ export function list(){
  const slug=f.slice(0,-5)
  map.set(slug,{...content(slug),draft:true})
  }
- return [...map.values()].map(({slug,title,tag,draft,published})=>({slug,title,tag,draft,published}))
+ return [...map.values()].map(({slug,title,tag,draft,published,body,format='markdown'})=>({
+  slug,title,tag,draft,published,format,suggestedTitle:!title?.trim()&&format==='text'?titleIdea(body,format):''
+ }))
 }
 export function save(p,publish=false){
  const {slug,title,tag,date,subject,summary,body}=p
  requireSlug(slug)
  if(publish&&['.private/protected/','../sealed/'].some(folder=>fs.existsSync(folder+draftId(slug)+'.bin')))throw Error('비밀번호가 설정된 초안은 공개로 발행할 수 없습니다.')
  if(![title,tag,date,subject,summary,body].every(v=>typeof v==='string'))throw Error('입력값 확인 필요')
- if(!p.published&&fs.existsSync('posts/'+slug+'.md'))throw Error('이미 발행된 주소입니다.')
+ const target='posts/'+slug+'.md'
+ const published=fs.existsSync(target)
+ if(!p.published&&published)throw Error('이미 발행된 주소입니다.')
+ // A legacy client may omit format. Keep an existing plain draft plain.
+ const format=p.format??((published||fs.existsSync(file(slug)))?content(slug).format:undefined)??'markdown'
+ if(!['text','markdown'].includes(format))throw Error('글 형식을 확인하세요.')
  fs.mkdirSync(dir,{recursive:true,mode:0o700})
- const meta={title,date,tag,subject,summary}
+ const meta={title,date,tag,subject,summary,...(format==='text'?{format}:{})}
+ if(published){
+  const existing=readPost(slug)
+  if(existing.originalId)meta.originalId=existing.originalId
+  if(existing.created)meta.created=date+existing.created.slice(10)
+ }
  atomic(file(slug),JSON.stringify({...meta,slug,body}))
  if(!publish)return {draft:true}
  if(!title.trim()||!body.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('제목, 본문, 날짜를 입력하세요.')
- const target='posts/'+slug+'.md'
- const previous=fs.existsSync(target)?fs.readFileSync(target):null
+ const previous=published?fs.readFileSync(target):null
  atomic(target,'---\n'+JSON.stringify(meta)+'\n---\n'+body)
  try{build(true)}catch(err){
  if(previous)atomic(target,previous);else fs.unlinkSync(target)
