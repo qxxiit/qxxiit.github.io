@@ -48,7 +48,7 @@ window.receive=reply=>{
    el('device').hidden=false;el('device').textContent=ev.device
    el('loginState').textContent='브라우저에서 이 코드를 입력하고 qxxiit 계정으로 승인하세요. 코드를 누르면 로그인 페이지를 다시 엽니다.'
    post('device')
-  }else el(el('migrate')?.open?'batchMessage':loginBusy?'loginState':'result').textContent=ev.message
+  }else el(el('trashConfirm').open?'trashResult':el('migrate')?.open?'batchMessage':loginBusy?'loginState':'result').textContent=ev.message
   return
  }
  const request=pending.get(reply.id);if(!request)return
@@ -121,16 +121,21 @@ function connection(){
  el('startConnect').hidden=!!auth.connected
  el('authLabel').textContent=auth.connected?'qxxiit.github.io':'GitHub 연결'
 }
-async function refresh(startup=false){
- const {items,...info}=await api('list',{startup:startup===true})
- el('backupHint').hidden=info.backupAvailable!==false
- entries=items;auth=info;connection();draw()
+let trashRows=[]
+function drawLibrary(){
+ el('trashCount').textContent=trashRows.length+'편'
+ draw()
  const recent=entries.find(p=>p.draft&&(p.title?.trim()||p.suggestedTitle))
  el('resume').hidden=!recent
  if(recent){
   el('resume').textContent='이어서 쓰기  ·  '+(recent.title?.trim()||recent.suggestedTitle)
   el('resume').onclick=()=>switchTo(recent.key)
- }
+ }else el('resume').onclick=null
+}
+async function refresh(startup=false){
+ const {items,trash=[],...info}=await api('list',{startup:startup===true})
+ el('backupHint').hidden=info.backupAvailable!==false
+ entries=items;trashRows=trash;auth=info;connection();drawLibrary()
 }
 function scope(){
  const next=el('visibility').value,locked=next!=='public',was=liveScopeOf(current)
@@ -510,6 +515,18 @@ function enterVisual(format,body,doc){
  visual.load(format==='rich'&&!body?'{"v":1,"children":[]}':body,migrated?'markdown':format,doc.images||{})
  writingFormat='rich'
 }
+function closeManuscript(message){
+ cancelAutosave();clearTimeout(previewTimer);closeSearch()
+ current=original=painted=null;dirty=false;images.clear()
+ for(const f of fields)el(f).value=''
+ el('preview').replaceChildren();el('visualBody').replaceChildren()
+ el('editor').hidden=el('modes').hidden=el('settings').hidden=true
+ el('copy').hidden=el('view').hidden=true
+ el('welcome').hidden=false
+ for(const id of ['saveDoc','exportDoc','showFind','revisions','focus','trashDoc','publish'])el(id).disabled=true
+ el('publish').textContent='발행'
+ el('saveState').removeAttribute('title');el('saveState').textContent=message
+}
 function show(p){
  cancelAutosave();el('saveState').removeAttribute('title')
  clearTimeout(previewTimer);current=p;dirty=false
@@ -522,10 +539,7 @@ function show(p){
   // Never bind a failed document to the preceding manuscript's controls.
   el('visualBody').replaceChildren();original=null
   if(p.format==='rich'){
-   current=null;el('editor').hidden=el('modes').hidden=true
-   el('welcome').hidden=false;el('publish').disabled=true
-   for(const id of ['saveDoc','exportDoc','showFind','revisions','focus'])el(id).disabled=true
-   el('saveState').textContent='원고 확인 필요'
+   closeManuscript('원고 확인 필요')
    throw error
   }
   writingFormat=p.format==='text'?'text':'markdown'
@@ -534,7 +548,7 @@ function show(p){
  writingUI()
  mode('edit',false)
  el('editor').hidden=el('modes').hidden=false;el('welcome').hidden=true
- for(const id of ['saveDoc','exportDoc','showFind','revisions','focus'])el(id).disabled=false
+ for(const id of ['saveDoc','exportDoc','showFind','revisions','focus','trashDoc'])el(id).disabled=false
  for(const f of fields)el(f).value=f==='body'?(isVisual()?'':compact(p.body||'')):p[f]||''
  el('body').setSelectionRange(0,0)
  openedScope=liveScopeOf(p)||(/^[ps]\d\d$/.test(p.key)?p.key.startsWith('s')?'private':'protected':scopeOf(p))
@@ -554,7 +568,7 @@ function show(p){
  }
 }
 const switchTo=safeAction(async (key,imported=null)=>{
- if(working||publishing||loginBusy||key===current?.key&&key)return
+ if(working||publishing||loginBusy||document.querySelector('dialog[open]')||key===current?.key&&key)return
  if(!key&&!imported&&current?.draft&&!current.fixed&&(isVisual()?visual.empty:!el('body').value)&&!el('title').value&&!dirty&&!current.rev){
   mode('edit');focusBody();return
  }
@@ -602,6 +616,7 @@ async function connect(kind){
   auth.connected=res.connected
   connection();el('login').close();toast('GitHub에 연결했습니다.')
   if(afterLogin==='layout')layoutStatus('GitHub 연결을 마쳤어요. 변경 사항 발행을 선택하세요.')
+  else if(afterLogin==='trash')trashPanel.confirmMove()
   else if(afterLogin)confirmPublication()
  }catch(error){
   el('loginState').textContent=error.message;el('methods').hidden=false
@@ -1201,6 +1216,182 @@ el('restore').onclick=safeAction(async()=>{
  show(doc);change();await flush()
  toast('이전 버전을 초안으로 저장했어요.')
 })
+const trashPanel=(()=>{
+ const dialog=el('trashDialog'),search=el('trashSearch'),list=el('trashList'),status=el('trashStatus')
+ const ask=el('trashConfirm'),approval=el('trashApproval'),apply=el('trashApply'),result=el('trashResult')
+ let active=null,choice=null
+ const title=p=>manuscriptTitle(p)||'제목 없음'
+ const label=p=>p.liveVisibility?'이전 '+scopeNames[p.liveVisibility]+' 글':scopeNames[scopeOf(p)]+' · 미발행'
+ const clean=s=>s.normalize().trim().toLowerCase()
+ function reportTo(output,message,error=false){
+  output.classList.toggle('error',error)
+  output.textContent=message
+ }
+ function enable(){
+  apply.disabled=working||!el('trashGuard').hidden&&!approval.checked
+ }
+ // Serialize the flush, native operation, refresh and any resulting open.
+ // Keep the active promise available to the native quit handler throughout.
+ function run(action){
+  if(working||loginBusy||publishing||importingImages||layoutBusy||active)return
+  if(composingFields.has(document.activeElement))return
+  working=true
+  el('shell').inert=list.inert=search.disabled=el('trashClose').disabled=true
+  approval.disabled=apply.disabled=el('trashCancel').disabled=true
+  active=action().catch(error=>{
+   if(ask.open)reportTo(result,error.message,true)
+   else if(dialog.open)reportTo(status,error.message,true)
+   else report(error)
+   return false
+  }).finally(()=>{
+   working=false;active=null
+   el('shell').inert=list.inert=search.disabled=el('trashClose').disabled=false
+   approval.disabled=el('trashCancel').disabled=false;enable()
+   if(ask.open)el('trashCancel').focus()
+   else if(dialog.open)search.focus()
+   else if(!document.querySelector('dialog[open]'))returnToPaper()
+  })
+  return active
+ }
+ function paint(){
+  const words=clean(search.value).split(/\s+/)
+  const rows=trashRows.filter(p=>{
+   const text=clean([title(p),p.slug,p.link,p.subject,p.tag,p.series,p.date,label(p),...(p.keywords||[])].join(' '))
+   return words.every(word=>text.includes(word))
+  })
+  list.replaceChildren()
+  for(const p of rows){
+   const row=document.createElement('li'),info=document.createElement('div')
+   const name=document.createElement('strong'),meta=document.createElement('small')
+   name.textContent=name.title=title(p)
+   meta.textContent=label(p)+' · '+libraryTime.format(p.deletedAt)+' 이동'
+   info.append(name,meta)
+   const restore=document.createElement('button'),purge=document.createElement('button')
+   restore.textContent='초안으로 복원';purge.textContent='영구 삭제…';purge.className='purge'
+   restore.setAttribute('aria-label',title(p)+' 초안으로 복원')
+   purge.setAttribute('aria-label',title(p)+' 영구 삭제')
+   purge.setAttribute('aria-haspopup','dialog')
+   restore.onclick=()=>run(()=>mutate('restoreTrash',p))
+   purge.onclick=()=>confirm('purgeTrash',p)
+   row.append(info,restore,purge);list.append(row)
+  }
+  el('trashEmpty').hidden=!!rows.length
+  el('trashEmpty').textContent=trashRows.length?'검색에 맞는 원고가 없어요.':'휴지통이 비어 있어요.'
+  reportTo(status,clean(search.value)?'전체 '+trashRows.length+'편 중 '+rows.length+'편':'총 '+rows.length+'편')
+ }
+ function confirm(action,p){
+  const purge=action==='purgeTrash',live=!purge&&liveScopeOf(p)
+  choice={action,p}
+  el('trashScope').textContent=purge?'휴지통 · '+label(p):live?'현재 블로그 · '+scopeNames[live]:scopeNames[scopeOf(p)]+' · 미발행'
+  el('trashQuestion').textContent=purge?'이 Mac에서 영구 삭제할까요?':live?'블로그에서 내리고 휴지통으로 옮길까요?':'휴지통으로 옮길까요?'
+  el('trashTitle').textContent=title(p)
+  el('trashUrl').hidden=!live||!p.link
+  el('trashUrl').textContent=live?p.link||'':''
+  el('trashImpact').textContent=purge?'이 Mac의 작업 원고와 이전 버전, 첨부 파일을 삭제합니다. 휴지통에서도 복원할 수 없어요.':
+   live?'GitHub에 삭제를 반영합니다. 배포가 끝나면 이 주소에서 글이 사라지고, 페이지 목록과 고정 글에서도 빠집니다.':
+   '이 Mac의 원고와 이전 버전을 휴지통으로 옮깁니다. 블로그에는 변화가 없어요.'
+  el('trashNote').textContent=purge?'티스토리 원본 백업과 Git 기록은 그대로 남습니다.':
+   live?'기존 Git 기록은 남습니다. 휴지통에서 복원해도 이 Mac에 초안으로만 돌아와요. 블로그에 다시 올리려면 별도로 발행하세요.':
+   '사이드바의 휴지통에서 언제든 초안으로 복원할 수 있어요.'
+  el('trashGuard').hidden=!purge&&!live
+  el('trashApprovalText').textContent=purge?'이 Mac에서 삭제한 원고를 복구할 수 없음을 확인했어요.':'현재 발행된 글을 블로그에서도 내릴게요.'
+  approval.checked=false;enable()
+  apply.textContent=purge?'영구 삭제':live?'블로그에서 내리고 이동':'휴지통으로 이동'
+  reportTo(result,'');ask.showModal()
+ }
+ function confirmMove(){
+  if(!current)return
+  const row=entries.find(p=>p.key===current.key)
+  confirm('trash',{key:current.key,rev:current.rev??0,version:current.version,title:current.title,
+   suggestedTitle:row?.suggestedTitle,link:current.link,live:current.live,liveVisibility:liveScopeOf(current),visibility:scopeOf(current)})
+ }
+ function prepare(move){
+  if(document.querySelector('dialog[open]')||move&&!current)return
+  if(importingImages){toast('이미지를 불러온 뒤 다시 시도하세요.');return}
+  return run(async()=>{
+   hideMenus()
+   if(current)properties.commitKeywords()
+   await flush()
+   if(move){
+    if(current.live&&!auth.connected){
+     openLogin('trash')
+     el('authText').textContent='발행한 글을 블로그에서 내리려면 GitHub 연결이 필요해요. 연결 후 이동 여부를 다시 확인합니다. '+el('authText').textContent
+    }else confirmMove()
+   }else{
+    search.value='';list.replaceChildren();el('trashEmpty').hidden=true
+    reportTo(status,'휴지통을 불러오는 중…');dialog.showModal()
+    await refresh();paint()
+   }
+  })
+ }
+ async function mutate(action,p){
+  const move=action==='trash',restore=action==='restoreTrash'
+  const output=restore?status:result
+  const request={key:p.key,rev:p.rev??0}
+  if(!restore)request.confirm=true
+  if(move&&p.live)request.expectedVersion=p.version
+  reportTo(output,move?(p.live?'블로그에서 글을 내리는 중…':'휴지통으로 옮기는 중…'):restore?'초안을 복원하는 중…':'이 Mac에서 삭제하는 중…')
+  const res=await api(action,request)
+  // The command has committed. A failed list refresh must never enable a
+  // second deletion or leave the editor bound to a removed manuscript.
+  if(move){
+   cursors.delete(p.key)
+   closeManuscript('휴지통으로 이동함')
+   visual.load('{"v":1,"children":[]}','rich')
+  }
+  let warning=''
+  try{await refresh()}catch{
+   entries=entries.filter(item=>item.key!==p.key)
+   if(restore)entries.unshift({...p,key:res.key,live:false,liveVisibility:null,draft:true})
+   trashRows=trashRows.filter(item=>item.key!==p.key)
+   if(move)trashRows.unshift({...p,deletedAt:Date.now()})
+   drawLibrary()
+   warning=' 목록을 다시 불러오지 못했어요. 휴지통을 다시 열어 주세요.'
+  }
+  if(ask.open)ask.close()
+  if(move){
+   toast((p.live?'GitHub에 삭제를 반영했어요. 블로그 갱신까지 잠시 걸립니다.':'휴지통으로 옮겼어요. 초안으로 복원할 수 있어요.')+warning)
+  }else if(restore){
+   dialog.close()
+   tab='all';selected('filter','tab',tab);el('search').value='';draw()
+   try{
+    const draft=await api('open',{key:res.key})
+    if(current)cursors.set(current.key,{scroll:activePane().scrollTop})
+    show(draft)
+    toast('이 Mac에 초안으로 복원했어요. 블로그에 올리려면 발행하세요.'+warning)
+   }catch(error){toast('초안으로 복원했지만 열지 못했어요. '+error.message)}
+  }else{
+   paint();reportTo(status,'이 Mac에서 원고를 영구 삭제했어요.'+warning,!!warning)
+  }
+ }
+ el('openTrash').onclick=()=>prepare(false)
+ el('trashDoc').onclick=()=>prepare(true)
+ search.oninput=()=>{list.scrollTop=0;paint()}
+ search.onkeydown=e=>{
+  if(e.key==='ArrowDown'&&!e.isComposing&&e.keyCode!==229&&list.firstElementChild){
+   e.preventDefault();list.querySelector('button').focus()
+  }
+ }
+ approval.onchange=enable
+ apply.onclick=()=>{
+  if(!choice||apply.disabled||!ask.open)return
+  const {action,p}=choice
+  return run(()=>mutate(action,p))
+ }
+ ask.oncancel=dialog.oncancel=e=>{if(active)e.preventDefault()}
+ ask.onkeydown=dialog.onkeydown=e=>{
+  if(['Enter',' '].includes(e.key)&&(e.repeat||e.metaKey)&&e.target.closest('button'))e.preventDefault()
+ }
+ el('trashCancel').onclick=()=>ask.close()
+ el('trashClose').onclick=()=>dialog.close()
+ ask.onclose=()=>{
+  if(ask.open)return
+  choice=null
+  if(!dialog.open&&!working&&current)el('fileButton').focus()
+ }
+ dialog.onclose=()=>{if(!dialog.open&&!working)el('openTrash').focus()}
+ return {confirmMove,get active(){return active}}
+})()
 function runCommand(action){
  if(!el('startup').hidden||working||document.querySelector('dialog[open]'))return
  if(action==='library'){
@@ -1267,6 +1458,10 @@ document.onkeydown=e=>{
  if(kind){e.preventDefault();formatText(kind)}
 }
 window.finishEditing=()=>{
+ if(trashPanel.active){
+  trashPanel.active.then(ok=>ok===false?post('close',{saved:false}):window.finishEditing())
+  return
+ }
  if(publishing||loginBusy||layoutBusy||working||importingImages){post('close',{saved:false});return}
  flush().then(()=>saveLayout()).then(saved=>post('close',{saved})).catch(()=>post('close',{saved:false}))
 }

@@ -9,10 +9,12 @@ import {storeFor} from '../access-store.mjs'
 import {normalizeHome} from '../home.mjs'
 import {titleIdea,migratedSource,normalizePostOptions} from './writing.mjs'
 import {validateRich} from '../assets/rich.mjs'
-import {loginInfo,login,oid,publish,publishHome,publishLocked,stop,checkPlacements,dropPlacement} from './publisher.mjs'
+import {loginInfo,login,oid,publish,publishHome,publishLocked,withdrawPost,stop,checkPlacements,dropPlacement} from './publisher.mjs'
 
 const base='.private/studio/'
 const docs=base+'drafts/'
+const trashDir=base+'trash/'
+const trashFile=key=>trashDir+key+'.json'
 const profile=base+'profile.json'
 const templateFile=base+'demo-templates.json'
 const write=(path,object)=>{
@@ -155,6 +157,7 @@ function snapshot(before,path){
 export function desk(send=()=>{},fixture,progress=()=>{}){
  progress('초안 폴더 확인 중')
  fs.mkdirSync(docs,{mode:0o700,recursive:true})
+ fs.mkdirSync(trashDir,{mode:0o700,recursive:true})
  const store=storeFor()
  progress('공개 원고 확인 중')
  const basePosts=new Map(published().map(p=>['a-'+p.slug,p]))
@@ -170,8 +173,29 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
  const file=k=>docs+k+'.json'
  const url=p=>p.liveVisibility==='public'?'https://qxxiit.github.io/'+p.slug+'.html':'https://qxxiit.github.io/locked.html#'+p.liveId
  const photos=key=>base+'photos-'+key+'.json'
- function data(key,withImages=false,revision){
+ function unpinLocal(slug,unpin){
+  const home=homeState()
+  // Keep unrelated layout edits. Acknowledge a changed home version
+  // only when the editor and the publisher started with the same one.
+  const changed=dropPlacement(home.config,slug)
+  const sync=unpin&&home.version===unpin.before
+  if(sync||changed)write(layoutFile,{...home,version:sync?unpin.after:home.version,rev:home.rev+1})
+ }
+ // Small, private markers hide the working file, the archive original
+ // and any second copy that arrives later through a Git fast-forward.
+ function trashRecords(){
+  return fs.readdirSync(trashDir).filter(f=>f.endsWith('.json')&&idOK(f.slice(0,-5))).map(f=>{
+   const record=read(trashDir+f)
+   if(record.key!==f.slice(0,-5)||!Number.isSafeInteger(record.rev))stop('휴지통 기록을 확인하세요.')
+   return record
+  })
+ }
+ function data(key,withImages=false,revision,filtered=false){
   if(!idOK(key))stop('잘못된 글 번호입니다.')
+  if(!filtered&&(fs.existsSync(trashFile(key))||
+    (key.startsWith('a-')&&basePosts.has(key)&&!list().some(row=>row.key===key)))){
+   stop('휴지통으로 이동했거나 다른 원고와 중복된 글입니다. 목록을 다시 열어 주세요.')
+  }
   if(revision!==undefined&&(!Number.isSafeInteger(revision)||revision<0))stop('저장 기록을 찾을 수 없어요.')
   const path=revision===undefined?file(key):historyDir(key)+revision+'.json'
   const fromDisk=fs.existsSync(path)
@@ -201,9 +225,10 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   p.lockId=lockedTarget(p)
   if(withImages){
    for(const f of fields)if(p[f]==null)p[f]=''
+   if(fs.existsSync(photos(key)))p.images=read(photos(key))
    if(hidden.has(key)&&!p.images)p.images=store.readDraft(key).images
    if(!hidden.has(key)){
-    p.images=fs.existsSync(photos(key))?read(photos(key)):{}
+    p.images??={}
     const source=basePosts.get(key)
     if(source)for(const [ref]of source.body.matchAll(/\.\/media\/p\d+-\d+\.webp/g)){
      if(!p.images[ref]&&fs.existsSync('../'+ref))p.images[ref]=fs.readFileSync('../'+ref).toString('base64')
@@ -213,10 +238,14 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   }
   return {...p,...normalizePostOptions(p),link:p.live?url(p):null,prepared:!!hidden.get(key)?.ready}
  }
- function list(withPublication=false){
+ function list(withPublication=false,trash=trashRecords()){
   const keys=new Set([...basePosts.keys(),...hidden.keys(),...fs.readdirSync(docs).filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5)).filter(idOK)])
+  for(const row of trash){
+   keys.delete(row.key)
+   if(row.alias)keys.delete(row.alias)
+  }
   const rows=[...keys].map(k=>{
-   const p=data(k),{key,title,live,draft,body,format,prepared}=p
+   const p=data(k,false,undefined,true),{key,title,live,draft,body,format,prepared}=p
    const suggestedTitle=title?.trim()?'':titleIdea(body,format||'markdown')
    return {...status(p),...description(p),key,title,live,draft,rev:p.rev||0,suggestedTitle,prepared,
     ...(withPublication?{publishedCard:p.publishedCard,version:p.version}:{})}
@@ -238,6 +267,70 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
    if(base&&oid(readSource(p.slug))===p.version)return publicCard(base)
    return publicCard({slug:p.slug,title:p.slug})
   }).sort((a,b)=>b.date.localeCompare(a.date))
+ }
+ async function trashCommand({action,key,rev,confirm,expectedVersion}){
+  if(!Number.isSafeInteger(rev)||rev<0)stop('글의 버전을 확인하세요.')
+  if(action!=='restoreTrash'&&confirm!==true)stop('삭제할 글을 확인하세요.')
+  const marker=trashFile(key),pending=receipt(key)
+  if(action==='trash'){
+   const p=data(key,true)
+   if((p.rev||0)!==rev||(expectedVersion!=null&&expectedVersion!==p.version))stop('글이 바뀌었습니다. 먼저 다시 열어 주세요.')
+   if(pending.previous?.action!=='withdraw'&&pending.previous)stop('이전 발행 결과를 먼저 확인해 주세요. 해당 글의 발행을 완료한 뒤 휴지통으로 이동할 수 있어요.')
+   if(p.live&&!fixture&&!profileInfo().kind)stop('발행한 글을 내리려면 먼저 GitHub에 연결하세요.')
+   const remove=()=>{
+    // Materialize an archive-only document and keep its photos before
+    // making any remote change. A failed push leaves it active and editable.
+    if(p.liveVisibility==='public')homeState()
+    const {images,prepared,...doc}=p
+    if(images&&Object.keys(images).length)write(photos(key),images)
+    if(!fs.existsSync(file(key)))write(file(key),doc)
+    if(p.live){
+     const result=withdrawPost(p,profileInfo().kind,send,fixture,pending)
+     if(p.liveVisibility==='public')unpinLocal(p.slug,result.unpin)
+    }
+    const alias=p.slugFixed&&slugOk(p.slug)?'a-'+p.slug:undefined
+    const suggestedTitle=p.title?.trim()?'':titleIdea(p.body,p.format||'markdown')
+    write(marker,{...status(p),...description(p),key,alias,title:p.title,suggestedTitle,
+     live:!!p.live,draft:!!p.draft,deletedAt:Date.now(),rev:rev+1})
+    pending.clear()
+    return {key,rev:rev+1,withdrawn:!!p.live}
+   }
+   return p.liveVisibility==='public'?withLock('home',remove):remove()
+  }
+  if(!fs.existsSync(marker))stop('휴지통에서 글을 찾을 수 없어요.')
+  const row=read(marker)
+  if(row.key!==key||row.rev!==rev||row.purged)stop('휴지통이 바뀌었습니다. 다시 열어 주세요.')
+  if(action==='restoreTrash'){
+   if(!fs.existsSync(file(key))||row.purging)stop('복원할 원고를 찾을 수 없어요.')
+   const p=data(key,true,undefined,true)
+   if((p.rev||0)!==rev-1&&p.rev!==rev+1)stop('원고가 바뀌었습니다. 기존 원고를 확인하세요.')
+   // Restoring a draft must never republish a locked or unpublished edit.
+   // The next explicit publication rechecks both address and exposure.
+   const exposure=p.requiresExposureConsent||(!p.secret&&p.liveVisibility&&p.liveVisibility!=='public')
+   delete p.prepared;delete p.images;delete p.publishedCard
+   Object.assign(p,{rev:rev+1,updated:Date.now(),draft:true,live:false,link:null,version:null,
+    liveId:null,liveVisibility:null,requiresExposureConsent:!!exposure})
+   write(file(key),p)
+   pending.clear()
+   fs.unlinkSync(marker)
+   return {key,rev:p.rev}
+  }
+  if(action!=='purgeTrash')stop('알 수 없는 휴지통 요청입니다.')
+  // A durable marker keeps the underlying Git or backup entry from
+  // reappearing if local cleanup is interrupted. Never delete those originals.
+  if(!row.purging){
+   const doc=read(file(key))
+   if(doc.key!==key||(doc.rev||0)!==rev-1)stop('원고가 바뀌었습니다. 기존 원고를 확인하세요.')
+   write(marker,{...row,purging:true})
+  }
+  fs.rmSync(historyDir(key),{recursive:true,force:true})
+  fs.rmSync(photos(key),{force:true})
+  pending.clear()
+  fs.rmSync(file(key),{force:true})
+  if(basePosts.has(row.alias)||hidden.has(key)||basePosts.has(key)||/^[ps]\d\d$/.test(key)){
+   write(marker,{key,alias:row.alias,rev,purged:true})
+  }else fs.unlinkSync(marker)
+  return {key}
  }
  function save(input){
   const before=data(input.key,hidden.has(input.key)&&!fs.existsSync(file(input.key)))
@@ -285,7 +378,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
    liveVisibility:p.visibility,liveId:p.secret?result.key:null,slugFixed:!!p.slugFixed||!p.secret,requiresExposureConsent:false})
   write(file(p.key),p)
   pending.clear()
-  return {key:p.key,...status(p),liveId:p.liveId}
+  return {key:p.key,...status(p),liveId:p.liveId,version:p.version}
  }
  async function publishBatch(input){
   if(!Array.isArray(input)||!input.length||input.length>hidden.size||
@@ -317,7 +410,11 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
  }
  async function handle({action,key,input,kind,pass,confirm,rev,format,confirmExposure,confirmRelock}){
   if(action==='demoTemplates')return demoTemplates()
-  if(action==='list')return {items:list(),backupAvailable:fs.existsSync('../../private-backups/visibility.json'),...loginInfo(),connected:profileInfo().kind||null}
+  if(action==='list'){
+   const records=trashRecords()
+   const trash=records.filter(p=>!p.purged).sort((a,b)=>b.deletedAt-a.deletedAt)
+   return {items:list(false,records),trash,backupAvailable:fs.existsSync('../../private-backups/visibility.json'),...loginInfo(),connected:profileInfo().kind||null}
+  }
   if(action==='home'){
    const state=homeState()
    return {...state,covers:state.config.studio.art.map(a=>a.title),pins:publicCards()}
@@ -388,12 +485,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
    const commit=async()=>{
     const result=await publish({key,post:p,secret:p.secret,expected:p.version,slug:p.slug,kind:connection,pass,confirm},send,fixture,pending)
     if(withdrawing){
-     const home=homeState()
-     // Also clean references added only to a local layout draft. Retain
-     // unrelated changes, and do not acknowledge another writer's update.
-     const changed=dropPlacement(home.config,p.slug)
-     const sync=result.unpin&&home.version===result.unpin.before
-     if(sync||changed)write(layoutFile,{...home,version:sync?result.unpin.after:home.version,rev:home.rev+1})
+     unpinLocal(p.slug,result.unpin)
     }
     return {...acknowledge(p,result,pending),unchanged:result.unchanged}
    }
@@ -402,6 +494,10 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   stop('알 수 없는 요청입니다.')
  }
  return cmd=>{
+  if(['trash','restoreTrash','purgeTrash'].includes(cmd.action)){
+   if(!idOK(cmd.key))return Promise.reject(Error('잘못된 글 번호입니다.'))
+   return withLock(cmd.key,()=>trashCommand(cmd))
+  }
   if(cmd.action==='saveDemoTemplate'||cmd.action==='removeDemoTemplate')return withLock('demo-templates',()=>editDemoTemplate(cmd))
   if(cmd.action==='saveHome'||cmd.action==='publishHome')return withLock('home',()=>handle(cmd))
   if(cmd.action==='save'||cmd.action==='publish')return withLock(cmd.action==='save'?cmd.input?.key:cmd.key,()=>handle(cmd))

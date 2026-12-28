@@ -167,13 +167,13 @@ function lockIndex(repo){
 function indexBytes(ids){return Buffer.from(JSON.stringify([...ids].sort()))}
 // A failed push and a lost success acknowledgement are different. Only
 // accept a retry if the same old entry is gone and our target version matches.
-function checkOrigin(repo,from,recovered,ids){
+function checkOrigin(repo,from,recovered,ids,conflict='기존 글이 GitHub에서 변경되었습니다. 공개 범위를 바꾸지 않았어요.'){
  if(!from)return
  const {name,version,id}=from
  if(!version||!name||!((!id&&slugOk(from.slug)&&name==='_src/posts/'+from.slug+'.md')||
      (id&&id!=='owner'&&idPattern.test(id)&&name==='sealed/'+id+'.bin')))stop('기존 발행 위치를 확인하세요.')
  const valid=recovered?!repo.entries.has(name):repo.entries.get(name)===version
- if(!valid||(id&&ids.has(id)===recovered))stop('기존 글이 GitHub에서 변경되었습니다. 공개 범위를 바꾸지 않았어요.')
+ if(!valid||(id&&ids.has(id)===recovered))stop(conflict)
 }
 function origin(post,expected){
  if(!post.liveVisibility||post.visibility===post.liveVisibility)return null
@@ -337,6 +337,48 @@ export function publishHome(config,expected,kind,fixture,pending){
   const files=publicFiles(repo,null,null,config)
   const version=stage(pending,'_src/home.json',expected,files.get('_src/home.json'))
   return {version,...repo.commit(files,'Update blog pages and CV')}
+ }finally{repo.close()}
+}
+const blobVersion=value=>typeof value==='string'&&/^[0-9a-f]{40}$/.test(value)
+// Withdrawal targets the acknowledged publication, even when an unpublished
+// draft changes scope. Never send the draft, its title or its images to Git.
+export function withdrawPost(post,kind,notice=()=>{},fixture,pending){
+ const {liveVisibility:scope,liveId:id,slug,version}=post??{}
+ const isPublic=scope==='public'
+ const validTarget=isPublic?slugOk(slug)&&id==null:
+  typeof id==='string'&&id!=='owner'&&idPattern.test(id)&&scope===(id.startsWith('s')?'private':'protected')
+ if(!validTarget||post.key==='owner'||!blobVersion(version))stop('기존 발행 위치와 버전을 확인하세요.')
+ const name=isPublic?postsDir+slug+'.md':'sealed/'+id+'.bin'
+ const prior=pending?.previous
+ if(prior!=null&&(prior.action!=='withdraw'||prior.name!==name||prior.expected!==version)){
+  stop('이전 발행 결과를 확인할 수 없어요. 먼저 해당 글의 발행을 완료하세요.')
+ }
+ notice({message:'GitHub에서 발행된 글의 버전을 확인하는 중…'})
+ const repo=checkout(kind,fixture,isPublic)
+ try{
+  const ids=isPublic?null:lockIndex(repo)
+  const recovered=!!prior&&!repo.entries.has(name)
+  const conflict='GitHub에 다른 버전이 있거나 발행 상태가 변경되었습니다. 글을 삭제하지 않았어요.'
+  checkOrigin(repo,isPublic?{name,version,slug}:{name,version,id},recovered,ids,conflict)
+  let files,unpin
+  if(recovered){
+   // The prior push may have succeeded before the app received its reply.
+   // A surviving URL or index entry means the withdrawal is incomplete.
+   if(isPublic&&(repo.entries.has(slug+'.html')||(slug==='csed232-lecture-8'&&repo.entries.has(oldLecture))))stop(conflict)
+   if(isPublic&&blobVersion(prior.unpin?.before)&&blobVersion(prior.unpin.after)&&
+      repo.entries.get('_src/home.json')===prior.unpin.after)unpin={before:prior.unpin.before,after:prior.unpin.after}
+   return {unchanged:true,sha:repo.git('rev-parse','HEAD'),unpin}
+  }
+  if(isPublic){
+   files=publicFiles(repo,null,slug)
+   if(files.has('_src/home.json'))unpin={before:repo.entries.get('_src/home.json'),after:oid(files.get('_src/home.json'))}
+  }else{
+   ids.delete(id)
+   files=new Map([[name,null],['protected-index.json',indexBytes(ids)]])
+  }
+  pending?.stage({action:'withdraw',name,expected:version,unpin})
+  notice({message:'블로그에서 발행한 글을 내리는 중…'})
+  return {...repo.commit(files,'Withdraw published article'),unpin}
  }finally{repo.close()}
 }
 function checkPost({title,date,body}){

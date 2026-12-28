@@ -43,7 +43,7 @@ try{
  fs.writeFileSync(path.join(ui,'bundle.js'),script)
  run(process.execPath,'--check',path.join(ui,'bundle.js'))
  const esc=v=>v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
- const info={CFBundleExecutable:'QxxiitEditor',CFBundleName:'Qxxiit Editor',CFBundleDisplayName:'Qxxiit Editor',CFBundleIdentifier:'io.github.qxxiit.editor',CFBundleVersion:'17',CFBundleShortVersionString:'2.7.0',NSDocumentsFolderUsageDescription:'블로그 원고와 티스토리 백업을 읽고 편집한 초안을 이 Mac에 저장합니다.',CFBundlePackageType:'APPL',CFBundleIconFile:'Qxxiit.icns',LSMinimumSystemVersion:'14.0',NSPrincipalClass:'NSApplication',WorkspacePath:process.cwd()}
+ const info={CFBundleExecutable:'QxxiitEditor',CFBundleName:'Qxxiit Editor',CFBundleDisplayName:'Qxxiit Editor',CFBundleIdentifier:'io.github.qxxiit.editor',CFBundleVersion:'18',CFBundleShortVersionString:'2.8.0',NSDocumentsFolderUsageDescription:'블로그 원고와 티스토리 백업을 읽고 편집한 초안을 이 Mac에 저장합니다.',CFBundlePackageType:'APPL',CFBundleIconFile:'Qxxiit.icns',LSMinimumSystemVersion:'14.0',NSPrincipalClass:'NSApplication',WorkspacePath:process.cwd()}
  info.EditorFaces=richFonts.map(f=>['system-ui','monospace','serif','sans-serif'].includes(f)?'':f).join('|')
  fs.writeFileSync(path.join(root,'Info.plist'),'<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>'+Object.entries(info).map(([k,v])=>'<key>'+k+'</key><string>'+esc(v)+'</string>').join('')+'<key>NSHighResolutionCapable</key><true/></dict></plist>')
  run('/usr/bin/codesign','--force','--sign','-','--timestamp=none',path.dirname(root))

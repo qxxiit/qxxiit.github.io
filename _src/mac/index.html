@@ -22,6 +22,10 @@
    </select>
   </div>
   <div id="items" role="group" aria-label="원고 목록"></div>
+  <button id="openTrash" aria-haspopup="dialog" aria-controls="trashDialog">
+   <svg aria-hidden="true" width="15" height="16" viewBox="0 0 16 17" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 4h13M5.5 4V2h5v2M3 4l.8 10c.05.6.5 1 1.1 1h6.2c.6 0 1.05-.4 1.1-1L13 4M6.5 7v5m3-5v5"/></svg>
+   휴지통 <span id="trashCount">0편</span>
+  </button>
   <button id="layoutButton">페이지 편집 <span class="chevron">›</span></button>
   <button id="studioButton">작품 관리 <span class="chevron">›</span></button>
   <button id="account"><i></i><span id="authLabel">GitHub 연결</span><span class="chevron">›</span></button>
@@ -37,6 +41,7 @@
     <hr>
     <button id="saveDoc" disabled>Mac에 저장 <kbd>⌘S</kbd></button>
     <button id="revisions" disabled>이전 버전 보기</button>
+    <button id="trashDoc" disabled aria-haspopup="dialog">휴지통으로 이동…</button>
     <hr>
     <button id="showFind" disabled>본문에서 찾기 <kbd>⌘F</kbd></button>
     <button id="focus" disabled>집중 모드 <kbd>⇧⌘D</kbd></button>
@@ -176,6 +181,23 @@
  </section>
 </div>
 <!--LAYOUT-->
+<dialog id="trashDialog" aria-labelledby="trashHeading" aria-describedby="trashHelp">
+ <header><h2 id="trashHeading">휴지통</h2><button id="trashClose">닫기</button></header>
+ <p id="trashHelp">복원한 글은 이 Mac에 초안으로 열려요. 블로그에 다시 올리려면 별도로 발행하세요.</p>
+ <input id="trashSearch" type="search" autofocus autocomplete="off" aria-label="휴지통 검색" aria-controls="trashList" placeholder="제목, 주소, 주제, 키워드 검색">
+ <ul id="trashList" aria-label="휴지통에 있는 원고"></ul>
+ <p id="trashEmpty" hidden></p>
+ <output id="trashStatus" role="status"></output>
+</dialog>
+<dialog id="trashConfirm" aria-labelledby="trashQuestion" aria-describedby="trashTitle trashImpact trashNote">
+ <div id="trashScope" class="eyebrow"></div>
+ <h2 id="trashQuestion"></h2>
+ <section><strong id="trashTitle"></strong><code id="trashUrl" hidden></code></section>
+ <p id="trashImpact"></p><p id="trashNote"></p>
+ <label id="trashGuard"><input type="checkbox" id="trashApproval"><span id="trashApprovalText"></span></label>
+ <output id="trashResult" role="status"></output>
+ <div class="end"><button id="trashCancel" autofocus>취소</button><button id="trashApply" class="accent" disabled></button></div>
+</dialog>
 <dialog id="keySheet" aria-labelledby="keyHeading">
  <header><h2 id="keyHeading">키보드 단축키</h2><button id="closeKeys" autofocus>닫기 <kbd>esc</kbd></button></header>
  <div class="keyGroups">

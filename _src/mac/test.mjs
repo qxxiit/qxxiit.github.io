@@ -766,6 +766,153 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    absent(file)
    assert.equal(get('keep.txt').toString(),'other')
   })
+  const restart=()=>desk(()=>{},remote)
+  const trash=(key,rev)=>send({action:'trash',key,rev,confirm:true})
+  const inTrash=async(request,key,scope)=>{
+   const list=await request({action:'list'})
+   assert.ok(!list.items.some(row=>row.key===key))
+   const rows=list.trash.filter(row=>row.key===key)
+   assert.equal(rows.length,1)
+   const [row]=rows
+   assert.equal(row.liveVisibility,scope)
+   assert.ok(Number.isSafeInteger(row.deletedAt)&&row.deletedAt>1e12)
+   assert.ok(Number.isSafeInteger(row.rev))
+   await assert.rejects(request({action:'open',key}))
+   return row
+  }
+  const assertPurged=async key=>{
+   const request=restart(),{items,trash}=await request({action:'list'})
+   assert.ok(![...items,...trash].some(row=>row.key===key))
+   await assert.rejects(request({action:'open',key}))
+  }
+  await t.test('Offline draft trash requires confirmation and current revisions, including after reopening',async()=>{
+   const before=head(),offline=()=>desk(()=>{},join(base,'missing.git')),request=offline()
+   const draft=await request({action:'new'}),{key}=draft
+   const input={...draft,title:'초안 보존',body:'마지막 저장 내용'}
+   const {rev}=await request({action:'save',input})
+   await assert.rejects(request({action:'trash',key,rev}))
+   await assert.rejects(request({action:'trash',key,rev:rev-1,confirm:true}))
+   assert.equal((await open(key)).body,input.body)
+   assert.equal((await request({action:'trash',key,rev,confirm:true})).key,key)
+   const again=offline(),deleted=await inTrash(again,key,null)
+   await assert.rejects(save({...input,rev}))
+   await assert.rejects(again({action:'restoreTrash',key,rev:deleted.rev+1}))
+   assert.equal((await again({action:'restoreTrash',key,rev:deleted.rev})).key,key)
+   const restored=await open(key)
+   assert.equal(restored.body,input.body)
+   assert.ok(restored.draft&&!restored.live)
+   await again({action:'trash',key,rev:restored.rev,confirm:true})
+   const next=await inTrash(again,key,null)
+   await assert.rejects(again({action:'purgeTrash',key,rev:next.rev}))
+   await assert.rejects(again({action:'purgeTrash',key,rev:next.rev-1,confirm:true}))
+   assert.equal((await again({action:'purgeTrash',key,rev:next.rev,confirm:true})).key,key)
+   await assertPurged(key)
+   await assert.rejects(again({action:'restoreTrash',key,rev:next.rev}))
+   assert.equal(head(),before)
+  })
+  await t.test('Trash refuses to withdraw a newer remote version and leaves the manuscript intact',async()=>{
+   // p01 has the deliberately outdated local version installed above.
+   const key='p01',doc=await open(key),before=head(),sealed=blob('sealed/p01.bin')
+   await assert.rejects(trash(key,doc.rev),/다른 버전|변경/)
+   assert.equal(head(),before)
+   assert.deepEqual(blob('sealed/p01.bin'),sealed)
+   assert.equal((await open(key)).body,doc.body)
+   assert.ok(!(await send({action:'list'})).trash.some(row=>row.key===key))
+  })
+  await t.test('Public trash recovers a lost reply, keeps pending edits and can republish at the same address',async t=>{
+   const draft=await send({action:'new'}),{key,slug}=draft,name='_src/posts/'+slug+'.md'
+   const title='삭제 확인 '+slug,body='새로 수정한 본문'
+   const saved=await save({...draft,title,body:'처음 공개한 본문'})
+   await publish(key,undefined,saved.rev)
+   const other=blob(lectureFile),locked=blob('protected-index.json')
+   const home=await send({action:'home'})
+   await send({action:'publishHome',input:{...home.config,pin:slug},rev:home.rev})
+   const pending=await changeScope(key,'private',{body})
+   const before=head()
+   await assert.rejects(send({action:'trash',key,rev:pending.rev}))
+   await assert.rejects(trash(key,saved.rev))
+   await assert.rejects(send({action:'trash',key,rev:pending.rev,confirm:true,expectedVersion:'0'.repeat(40)}))
+   assert.equal(head(),before)
+   assert.ok(get(slug+'.html').includes(title))
+   // A normal git pull may already have copied this post into the local
+   // checkout. That stale copy must not reappear as a second a-<slug> row.
+   const local='posts/'+slug+'.md.enc'
+   fs.writeFileSync(local,blob(name+'.enc'))
+   try{
+    const request=restart(),cmd={action:'trash',key,rev:pending.rev,confirm:true}
+    // Fail only the local acknowledgement after the isolated push. A new
+    // engine should recover via the receipt without creating a second commit.
+    const rename=fs.renameSync,receipt='.private/studio/'+key+'.pending.json'
+    const failure=t.mock.method(fs,'renameSync',(source,target)=>{
+     if(target==='.private/studio/trash/'+key+'.json')throw Error('fixture: interrupted after withdrawal')
+     return rename(source,target)
+    })
+    try{await assert.rejects(request(cmd),/interrupted after withdrawal/)}
+    finally{failure.mock.restore()}
+    const withdrawn=head()
+    assert.notEqual(withdrawn,before)
+    assert.equal(JSON.parse(fs.readFileSync(receipt)).action,'withdraw')
+    assert.equal((await restart()(cmd)).key,key)
+    assert.equal(head(),withdrawn)
+    assert.equal(fs.existsSync(receipt),false)
+    absent(name);absent(slug+'.html')
+    for(const f of ['search.js','index.html','notes.html','feed.xml','catalog.js','sitemap.xml','research.html','playground.html','studio.html','about.html']){
+     const bytes=get(f)
+     assert.ok(!bytes.includes(slug)&&!bytes.includes(body),f)
+    }
+    assert.deepEqual(blob(lectureFile),other)
+    assert.deepEqual(blob('protected-index.json'),locked)
+    assert.equal(JSON.parse(get('_src/home.json')).pin,'')
+    const after=head(),again=restart(),deleted=await inTrash(again,key,'public')
+    const state=await again({action:'home'})
+    assert.equal(state.config.pin,'')
+    assert.ok(!state.pins.some(p=>p.slug===slug))
+    assert.ok(!(await again({action:'list'})).items.some(row=>row.slug===slug))
+    await assert.rejects(again({action:'open',key:'a-'+slug}))
+    await again({action:'restoreTrash',key,rev:deleted.rev})
+    const doc=await again({action:'open',key})
+    assert.ok(doc.draft&&!doc.live&&!doc.link)
+    assert.equal(doc.liveVisibility,null)
+    assert.equal(doc.visibility,'private')
+    assert.equal(doc.body,body)
+    assert.equal(doc.slug,slug)
+    assert.equal(head(),after)
+    const ready=await changeScope(key,'public')
+    await commitScope(key,ready.rev,undefined,{confirmExposure:true})
+    assert.ok(get(name).includes(body))
+    assert.ok(get(slug+'.html').includes(body))
+    assert.ok(get('sitemap.xml').includes(slug+'.html'))
+    assert.equal((await restart()({action:'list'})).items.filter(row=>row.slug===slug).length,1)
+   }finally{fs.rmSync(local,{force:true})}
+  })
+  for(const [key,scope] of [['p02','protected'],['s02','private']]){
+   await t.test('Trash removes only the live '+scope+' record and purge suppresses its original backup',async()=>{
+    const doc=await open(key),id=doc.liveId,name='sealed/'+id+'.bin'
+    assert.equal(doc.liveVisibility,scope)
+    if(scope==='private')assert.notEqual(id,key)
+    const before=head(),ids=JSON.parse(get('protected-index.json'))
+    assert.ok(ids.includes(id))
+    const pending=await changeScope(key,'public',{title:'수정한 제목 '+key})
+    await trash(key,pending.rev)
+    absent(name)
+    assert.deepEqual(JSON.parse(get('protected-index.json')),ids.filter(entry=>entry!==id))
+    assert.deepEqual(git('--git-dir',remote,'diff','--name-only',before,'master').toString().trim().split('\n'),
+     ['protected-index.json',name])
+    const after=head(),again=restart(),deleted=await inTrash(again,key,scope)
+    await again({action:'restoreTrash',key,rev:deleted.rev})
+    const restored=await open(key)
+    assert.ok(restored.draft&&!restored.live&&!restored.link)
+    assert.equal(restored.title,'수정한 제목 '+key)
+    assert.equal(restored.body,doc.body)
+    assert.deepEqual(restored.images,doc.images)
+    assert.equal(restored.liveVisibility,null)
+    await trash(key,restored.rev)
+    const row=await inTrash(again,key,null)
+    await send({action:'purgeTrash',key,rev:row.rev,confirm:true})
+    await assertPurged(key)
+    assert.equal(head(),after)
+   })
+  }
   for(const file of fs.readdirSync('.private/studio/drafts')){
    const data=fs.readFileSync('.private/studio/drafts/'+file)
    assert.ok(!data.includes(next)&&!data.includes(pass))
