@@ -51,6 +51,30 @@ test('Mac demo templates stay local, validated and reusable across editor sessio
  }finally{process.chdir(cwd);fs.rmSync(base,{recursive:true,force:true})}
 })
 
+test('Opening old drafts keeps their scope and bytes when creating a new private draft',async()=>{
+ const cwd=process.cwd(),base=fs.mkdtempSync(join(tmpdir(),'qx-draft-default-'))
+ try{
+  const src=join(base,'repo','_src')
+  fs.mkdirSync(join(src,'posts'),{recursive:true})
+  process.chdir(src)
+  const send=desk()
+  const old=[false,true].map((secret,index)=>{
+   const key='n'+String(index).repeat(24)
+   const path='.private/studio/drafts/'+key+'.json'
+   const bytes=JSON.stringify({key,secret,draft:true,body:'기존 원고',title:'저장된 초안'})
+   fs.writeFileSync(path,bytes)
+   return {key,path,bytes,visibility:secret?'protected':'public'}
+  })
+  const fresh=await send({action:'new',format:'rich'})
+  const reopened=desk(),{items}=await reopened({action:'list'})
+  assert.equal(items.find(p=>p.key===fresh.key).visibility,'private')
+  for(const {key,path,bytes,visibility} of old){
+   assert.equal((await reopened({action:'open',key})).visibility,visibility)
+   assert.equal(fs.readFileSync(path,'utf8'),bytes)
+  }
+ }finally{process.chdir(cwd);fs.rmSync(base,{recursive:true,force:true})}
+})
+
 test('Full publishing cycle against isolated Git with no network or account',async t=>{
  const cwd=process.cwd(),base=fs.mkdtempSync(join(tmpdir(),'qx-fixture-'))
  const site=join(base,'repo'),remote=join(base,'remote.git'),src=join(site,'_src')
@@ -157,6 +181,8 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   const original=await send({action:'open',key:'p01'})
   const pass=crypto.randomUUID(),next=crypto.randomUUID()
   const publish=(key,pass,rev)=>send({action:'publish',key,pass,confirm:pass,rev})
+  const publicScope={visibility:'public',secret:false}
+  const publishPublic=(key,rev)=>send({action:'publish',key,rev,confirmExposure:true})
   const save=input=>send({action:'save',input})
   const richBody=(...children)=>JSON.stringify({v:1,children})
   await t.test('Bulk migration requires explicit unpublished originals and matches saved revisions',async()=>{
@@ -247,10 +273,11 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   assert.equal((await decrypt('p01',get('sealed/p01.bin'),next))[0].title,original.title)
   await publish('s01',pass)
   const a=await send({action:'new'})
-  const edited={...a,title:'테스트 수식',body:'$2+2=4$',slug:'first-public-post'}
+  const edited={...a,...publicScope,title:'테스트 수식',body:'$2+2=4$',slug:'first-public-post'}
   const draft=await save(edited)
   await assert.rejects(save(edited),/다른 창/)
-  const firstPublic=await publish(a.key,undefined,draft.rev)
+  await assert.rejects(publish(a.key,undefined,draft.rev),/동의/)
+  const firstPublic=await publishPublic(a.key,draft.rev)
   assert.equal(firstPublic.unchanged,false)
   const firstSource='_src/posts/'+edited.slug+'.md',firstBytes=blob(firstSource+'.enc')
   assert.ok(!firstBytes.includes(edited.title)&&!firstBytes.includes(edited.body))
@@ -351,7 +378,8 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    assert.equal(plain.format,'text')
    const firstLine='아침 메모',body=firstLine+'\n# 목차\n**그대로** $x+1$'
    const slug='plain-text-note',before=head()
-   await save({...plain,format:'text',body,slug})
+   assert.equal(plain.visibility,'private')
+   await save({...plain,...publicScope,format:'text',body,slug})
    const open=()=>send({action:'open',key:plain.key})
    const saved=await open()
    assert.equal(saved.format,'text')
@@ -359,10 +387,10 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    assert.equal(saved.title,'')
    const row=(await send({action:'list'})).items.find(p=>p.key===plain.key)
    assert.equal(row.suggestedTitle,firstLine)
-   await assert.rejects(publish(plain.key,undefined,saved.rev),/제목/)
+   await assert.rejects(publishPublic(plain.key,saved.rev),/제목/)
    assert.equal(head(),before)
    const titled=await save({...saved,title:'확정한 제목',format:'text'})
-   await publish(plain.key,undefined,titled.rev)
+   await publishPublic(plain.key,titled.rev)
    const raw=get('_src/posts/'+slug+'.md').toString()
    assert.equal(JSON.parse(raw.split('\n')[1]).format,'text')
    assert.equal(raw.slice(raw.indexOf('\n---\n')+5),body)
@@ -396,13 +424,14 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    assert.deepEqual(JSON.parse(draft.body),{v:1,children:[]})
    const before=head(),slug='rich-manuscript',title='서식과 실험'
    const open=()=>send({action:'open',key:draft.key})
-   const blank=await save({...draft,title,slug})
-   await assert.rejects(publish(draft.key,undefined,blank.rev),/본문/)
+   assert.equal(draft.visibility,'private')
+   const blank=await save({...draft,...publicScope,title,slug})
+   await assert.rejects(publishPublic(draft.key,blank.rev),/본문/)
    await assert.rejects(save({...await open(),body:richBody({tag:'script'})}),/서식/)
    assert.equal((await open()).rev,blank.rev)
    for(const src of ['https://example.invalid/a.png','attachment:012345abcdef','./media/p999-01.webp']){
     const saved=await save({...await open(),body:richBody({tag:'img',src})})
-    await assert.rejects(publish(draft.key,undefined,saved.rev),/사진/)
+    await assert.rejects(publishPublic(draft.key,saved.rev),/사진/)
    }
    assert.equal(head(),before)
    const photo={tag:'img',src:'data:image/webp;base64,'+original.images['./media/p12-01.webp'],alt:'실험',width:60}
@@ -421,7 +450,7 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    const revision=await send({action:'revision',key:draft.key,rev:untitled.rev})
    assert.equal(revision.body,body)
    assert.equal(revision.format,'rich')
-   await publish(draft.key,undefined,titled.rev)
+   await publishPublic(draft.key,titled.rev)
    const raw=get('_src/posts/'+slug+'.md').toString()
    assert.equal(JSON.parse(raw.split('\n')[1]).format,'rich')
    assert.equal(raw.slice(raw.indexOf('\n---\n')+5),body)
@@ -469,7 +498,7 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    }
    const defaults={keywords:[],series:'',part:null,showToc:true,showHits:true}
    check(draft,defaults)
-   const first={...draft,title:'속성 테스트',body:'본문',...base,summary:'요약 '+uid,tag:'분류 '+uid,subject:'주제 '+uid}
+   const first={...draft,...publicScope,title:'속성 테스트',body:'본문',...base,summary:'요약 '+uid,tag:'분류 '+uid,subject:'주제 '+uid}
    const firstSave=await save(first)
    check(firstSave);check(await open(key))
    const row=(await send({action:'list'})).items.find(p=>p.key===key)
@@ -485,7 +514,7 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    check(second)
    check((await send({action:'history',key})).items[0])
    check(await send({action:'revision',key,rev:firstSave.rev}))
-   const published=await publish(key,undefined,second.rev)
+   const published=await publishPublic(key,second.rev)
    const source='_src/posts/'+slug+'.md'
    const header=()=>JSON.parse(get(source).toString().split('\n')[1])
    check(header())
@@ -575,11 +604,17 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    assert.equal(restored.link,locked.link)
    assert.equal((await open(key)).lockId,locked.liveId)
   })
-  await t.test('A new private draft stays protected when published, with a distinct personal ID',async()=>{
+  await t.test('New drafts default to private and keep that scope on reopen and publication',async()=>{
    const item=await send({action:'new'})
-   assert.equal(item.visibility,'public')
-   const change=await changeScope(item.key,'private',{title:'잠긴 기록',body:'안녕하세요'})
+   assert.equal(item.visibility,'private')
+   assert.equal(item.secret,true)
+   assert.equal(item.group,'비공개')
+   assert.equal((await desk(()=>{},remote)({action:'open',key:item.key})).visibility,'private')
+   const change=await save({...item,title:'잠긴 기록',body:'안녕하세요'})
    assert.equal(change.liveVisibility,null)
+   const beforePublish=head()
+   await assert.rejects(commitScope(item.key,change.rev),/비밀번호/)
+   assert.equal(head(),beforePublish)
    const result=await commitScope(item.key,change.rev,pass)
    assert.equal(result.liveVisibility,'private')
    assert.match(result.liveId,/^s[a-f0-9]{24}$/)
@@ -756,8 +791,8 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    await apply(withCV)
    assert.deepEqual(get(file),bytes)
    const post=await send({action:'new'})
-   const saved=await save({...post,title:'사진 링크',body:'[작품](https://qxxiit.github.io/'+file+')'})
-   await publish(post.key,undefined,saved.rev)
+   const saved=await save({...post,...publicScope,title:'사진 링크',body:'[작품](https://qxxiit.github.io/'+file+')'})
+   await publishPublic(post.key,saved.rev)
    await apply(initial.config)
    assert.deepEqual(get(file),bytes)
    const removed=await save({...await open(post.key),body:'링크 제거'})
@@ -822,8 +857,8 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   await t.test('Public trash recovers a lost reply, keeps pending edits and can republish at the same address',async t=>{
    const draft=await send({action:'new'}),{key,slug}=draft,name='_src/posts/'+slug+'.md'
    const title='삭제 확인 '+slug,body='새로 수정한 본문'
-   const saved=await save({...draft,title,body:'처음 공개한 본문'})
-   await publish(key,undefined,saved.rev)
+   const saved=await save({...draft,...publicScope,title,body:'처음 공개한 본문'})
+   await publishPublic(key,saved.rev)
    const other=blob(lectureFile),locked=blob('protected-index.json')
    const home=await send({action:'home'})
    await send({action:'publishHome',input:{...home.config,pin:slug},rev:home.rev})

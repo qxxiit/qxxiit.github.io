@@ -569,7 +569,7 @@ function show(p){
 }
 const switchTo=safeAction(async (key,imported=null)=>{
  if(working||publishing||loginBusy||document.querySelector('dialog[open]')||key===current?.key&&key)return
- if(!key&&!imported&&current?.draft&&!current.fixed&&(isVisual()?visual.empty:!el('body').value)&&!el('title').value&&!dirty&&!current.rev){
+ if(!key&&!imported&&current?.draft&&scopeOf(current)==='private'&&!current.fixed&&(isVisual()?visual.empty:!el('body').value)&&!el('title').value&&!dirty&&!current.rev){
   mode('edit');focusBody();return
  }
  if(current)cursors.set(current.key,{scroll:activePane().scrollTop})
@@ -581,7 +581,8 @@ const switchTo=safeAction(async (key,imported=null)=>{
   const p=key?await api('open',{key}):await api('new',{format:imported?.format||'rich'})
   if(!key)p.format=imported?.format||'rich'
   if(!key&&imported){
-   Object.assign(p,imported,{visibility:imported.secret?'protected':'public'})
+   // Imported files also start as separate drafts with the new document's scope.
+   Object.assign(p,imported,{visibility:p.visibility,secret:p.secret})
    Object.assign(p,await api('save',{input:p}))
   }
   if(!key){
@@ -797,13 +798,14 @@ const markdownMath=qxMarkdownMath(autoMath,replaceSelection)
 const visual=createVisual({autoMath,paper:el('visualBody'),bar:el('visualBar'),notify:toast,onChange:change,
  onFiles:files=>files?addImages([...files]).catch(report):el('pick').click()})
 let focused=false,previousMode='split',importingImages=false
+const menuTrigger='.dropdown > [aria-controls]'
 function hideMenus(){
- for(const trigger of document.querySelectorAll('.dropdown [aria-controls]')){
+ for(const trigger of document.querySelectorAll(menuTrigger)){
   el(trigger.getAttribute('aria-controls')).hidden=true
   trigger.setAttribute('aria-expanded','false')
  }
 }
-for(const trigger of document.querySelectorAll('.dropdown [aria-controls]')){
+for(const trigger of document.querySelectorAll(menuTrigger)){
  const menu=el(trigger.getAttribute('aria-controls'))
  trigger.onclick=()=>{
   const open=menu.hidden
@@ -812,7 +814,7 @@ for(const trigger of document.querySelectorAll('.dropdown [aria-controls]')){
  }
  trigger.parentNode.onfocusout=e=>{if(e.relatedTarget&&!trigger.parentNode.contains(e.relatedTarget))hideMenus()}
 }
-document.addEventListener('click',e=>{if(!e.target.closest('.dropdown [aria-controls]'))hideMenus()})
+document.addEventListener('click',e=>{if(!e.target.closest(menuTrigger))hideMenus()})
 function mode(value,paint=true){
  selected('modes','mode',value)
  if(value==='preview')closeSearch()
@@ -1291,7 +1293,8 @@ const trashPanel=(()=>{
    live?'GitHub에 삭제를 반영합니다. 배포가 끝나면 이 주소에서 글이 사라지고, 페이지 목록과 고정 글에서도 빠집니다.':
    '이 Mac의 원고와 이전 버전을 휴지통으로 옮깁니다. 블로그에는 변화가 없어요.'
   el('trashNote').textContent=purge?'티스토리 원본 백업과 Git 기록은 그대로 남습니다.':
-   live?'기존 Git 기록은 남습니다. 휴지통에서 복원해도 이 Mac에 초안으로만 돌아와요. 블로그에 다시 올리려면 별도로 발행하세요.':
+   live?(live==='public'?'공개했던 제목과 본문은 Git 기록에 남습니다. ':'암호화된 발행본은 Git 기록에 남습니다. ')+
+    '휴지통에서 복원하면 이 Mac에 초안으로만 돌아와요. 블로그에 다시 올리려면 별도로 발행하세요.':
    '사이드바의 휴지통에서 언제든 초안으로 복원할 수 있어요.'
   el('trashGuard').hidden=!purge&&!live
   el('trashApprovalText').textContent=purge?'이 Mac에서 삭제한 원고를 복구할 수 없음을 확인했어요.':'현재 발행된 글을 블로그에서도 내릴게요.'
@@ -1389,7 +1392,7 @@ const trashPanel=(()=>{
   choice=null
   if(!dialog.open&&!working&&current)el('fileButton').focus()
  }
- dialog.onclose=()=>{if(!dialog.open&&!working)el('openTrash').focus()}
+ dialog.onclose=()=>{if(!dialog.open&&!working)el('libraryButton').focus()}
  return {confirmMove,get active(){return active}}
 })()
 function runCommand(action){

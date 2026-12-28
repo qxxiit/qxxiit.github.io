@@ -447,7 +447,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   }
   if(action==='new'){
    const key='n'+randomBytes(12).toString('hex')
-   const post={key,date:date(),format:knownFormat(format),title:'',subject:'Notes',summary:'',tag:'Notes',slug:'post-'+key.slice(1,11),secret:false,body:format==='rich'?blankRich:'',updated:Date.now(),draft:true}
+   const post={key,date:date(),format:knownFormat(format),title:'',subject:'Notes',summary:'',tag:'Notes',slug:'post-'+key.slice(1,11),secret:true,visibility:'private',body:format==='rich'?blankRich:'',updated:Date.now(),draft:true}
    write(file(key),post);return data(key,true)
   }
   if(action==='open')return data(key,true)

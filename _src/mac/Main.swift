@@ -13,7 +13,8 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     }
     private var engine = "", sourceDir = "", nodePath = ""
     private let writer = DispatchQueue(label: "editor.requests",qos:.userInitiated)
-    private var closing = false
+    private enum CloseRequest {case window, application}
+    private var closing: CloseRequest?
     private var mayQuit = false
     private var exporting = false
     private var page: URL!
@@ -31,12 +32,18 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         let menu = NSMenu()
         let file = NSMenu()
         menu.addItem(withTitle:"Qxxiit",action:nil,keyEquivalent:"").submenu = file
+        file.addItem(withTitle:"Qxxiit Editor 가리기",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
+        file.addItem(.separator())
         file.addItem(withTitle:"Qxxiit Editor 종료",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         let edit = NSMenu(title:"편집")
         menu.addItem(withTitle:"편집",action:nil,keyEquivalent:"").submenu = edit
         for (title,selector,key) in [("실행 취소","undo:","z"),("다시 실행","redo:","Z"),("잘라내기","cut:","x"),("복사","copy:","c"),("붙여넣기","paste:","v"),("전체 선택","selectAll:","a")] {
             edit.addItem(withTitle:title,action:NSSelectorFromString(selector),keyEquivalent:key)
         }
+        let windows = NSMenu(title:"창")
+        menu.addItem(withTitle:"창",action:nil,keyEquivalent:"").submenu = windows
+        windows.addItem(withTitle:"창 닫기",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
+        windows.addItem(withTitle:"최소화",action:#selector(NSWindow.performMiniaturize(_:)),keyEquivalent:"m")
         app.mainMenu = menu
         let root = Bundle.main.resourceURL!
         let fm = FileManager.default
@@ -177,19 +184,8 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         }
         if action == "list" {window.title = "Qxxiit Editor · 목록 확인 중"}
         if action == "close" {
-            let ok = cmd["saved"] as? Bool ?? false
-            if !ok {
-                let alert = NSAlert()
-                alert.messageText = "아직 완료되지 않은 작업이 있어요."
-                alert.informativeText = "발행 또는 저장이 끝날 때까지 기다리거나 저장되지 않은 변경을 포기합니다."
-                alert.addButton(withTitle:"계속 편집")
-                alert.addButton(withTitle:"저장하지 않고 종료")
-                if alert.runModal() == .alertFirstButtonReturn {
-                    closing = false; NSApp.reply(toApplicationShouldTerminate:false);return
-                }
-            }
-            stopDiscovery()
-            mayQuit = true; NSApp.reply(toApplicationShouldTerminate:true);return
+            finishClose(saved:cmd["saved"] as? Bool ?? false)
+            return
         }
         if action == "device" {NSWorkspace.shared.open(URL(string:"https://github.com/login/device")!);return}
         if action == "chooseProject", let id = cmd["id"] as? Int {
@@ -307,25 +303,47 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         panel.canChooseDirectories = false
         panel.beginSheetModal(for:window) { response in completionHandler(response == .OK ? panel.urls:nil) }
     }
-    func windowShouldClose(_ sender:NSWindow)->Bool {NSApp.terminate(nil);return false}
+    // Both close and quit flush the editor once. Only quit needs a reply to AppKit.
+    private func requestClose(_ request:CloseRequest) {
+        if closing == nil {
+            closing = request
+            web.evaluateJavaScript("window.finishEditing()") { _,error in
+                if error != nil { self.finishClose(saved:false) }
+            }
+        } else if request == .application {
+            closing = .application
+        }
+    }
+    private func finishClose(saved:Bool) {
+        guard let request = closing else {return}
+        var proceed = saved
+        if !saved {
+            let alert = NSAlert()
+            alert.messageText = "원고 저장을 확인하지 못했어요."
+            alert.informativeText = "발행이나 저장이 진행 중이면 완료된 뒤 다시 시도하세요."
+            alert.addButton(withTitle:"계속 편집")
+            if request == .application {
+                alert.informativeText += " 저장하지 않고 종료하면 마지막 변경이 사라질 수 있어요."
+                alert.addButton(withTitle:"저장하지 않고 종료")
+            }
+            proceed = alert.runModal() == .alertSecondButtonReturn
+        }
+        closing = nil
+        if request == .window {
+            if proceed {window.close()}
+            return
+        }
+        if proceed {stopDiscovery();mayQuit = true}
+        NSApp.reply(toApplicationShouldTerminate:proceed)
+    }
+    func windowShouldClose(_ sender:NSWindow)->Bool {
+        if !exporting {requestClose(.window)}
+        return false
+    }
     func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {
         if exporting {return .terminateCancel}
         if mayQuit || web == nil {return .terminateNow}
-        if !closing {
-            closing = true
-            web.evaluateJavaScript("window.finishEditing()") { _,error in
-                if error != nil {
-                    let alert = NSAlert()
-                    alert.messageText = "원고 저장을 확인하지 못했어요."
-                    alert.informativeText = "저장하지 않고 종료하면 마지막 변경이 사라질 수 있어요."
-                    alert.addButton(withTitle:"계속 편집")
-                    alert.addButton(withTitle:"저장하지 않고 종료")
-                    self.mayQuit = alert.runModal() == .alertSecondButtonReturn
-                    self.closing = false
-                    sender.reply(toApplicationShouldTerminate:self.mayQuit)
-                }
-            }
-        }
+        requestClose(.application)
         return .terminateLater
     }
     func applicationWillTerminate(_ notification:Notification){mayQuit=true;if let worker=active,worker.isRunning {worker.terminate()}}

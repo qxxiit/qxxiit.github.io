@@ -22,13 +22,22 @@
    </select>
   </div>
   <div id="items" role="group" aria-label="원고 목록"></div>
-  <button id="openTrash" aria-haspopup="dialog" aria-controls="trashDialog">
-   <svg aria-hidden="true" width="15" height="16" viewBox="0 0 16 17" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 4h13M5.5 4V2h5v2M3 4l.8 10c.05.6.5 1 1.1 1h6.2c.6 0 1.05-.4 1.1-1L13 4M6.5 7v5m3-5v5"/></svg>
-   휴지통 <span id="trashCount">0편</span>
-  </button>
-  <button id="layoutButton">페이지 편집 <span class="chevron">›</span></button>
-  <button id="studioButton">작품 관리 <span class="chevron">›</span></button>
-  <button id="account"><i></i><span id="authLabel">GitHub 연결</span><span class="chevron">›</span></button>
+  <div class="dropdown" id="libraryTools">
+   <button id="libraryButton" aria-controls="libraryMenu" aria-expanded="false" title="휴지통, 잠긴 글 이전, 페이지 편집, 작품 관리, GitHub 연결">
+    블로그 관리
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l4-4 4 4"/></svg>
+   </button>
+   <div id="libraryMenu" class="popup" hidden>
+    <button id="openTrash" aria-haspopup="dialog" aria-controls="trashDialog">
+     <svg aria-hidden="true" width="15" height="16" viewBox="0 0 16 17" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 4h13M5.5 4V2h5v2M3 4l.8 10c.05.6.5 1 1.1 1h6.2c.6 0 1.05-.4 1.1-1L13 4M6.5 7v5m3-5v5"/></svg>
+     휴지통 <span id="trashCount">0편</span>
+    </button>
+    <button id="layoutButton">페이지 편집 <span class="chevron">›</span></button>
+    <button id="studioButton">작품 관리 <span class="chevron">›</span></button>
+    <hr>
+    <button id="account"><i></i><span id="authLabel">GitHub 연결</span><span class="chevron">›</span></button>
+   </div>
+  </div>
  </section>
  <section id="desk">
   <div id="top"><button id="toggle" aria-label="사이드바" aria-controls="rail" aria-expanded="true" title="사이드바 접기  ⌘\">
@@ -64,11 +73,11 @@
      <button id="plainImage" title="이미지 붙여넣기 또는 드래그">＋ 이미지</button>
      <button id="focusQuick" title="집중 모드  ⇧⌘D">집중 모드</button>
      <span class="grow"></span>
-     <input type="hidden" id="visibility" value="public">
+     <input type="hidden" id="visibility" value="private">
      <div class="switch" role="group" id="accessModes" aria-label="공개 범위">
-      <button type="button" data-scope="public" title="발행하면 누구나 읽을 수 있어요">공개</button>
-      <button type="button" data-scope="protected" title="글마다 비밀번호를 정해 공유해요">보호</button>
-      <button type="button" data-scope="private" title="내 전용 비밀번호로 잠가 모아 볼 수 있어요">비공개</button>
+      <button type="button" data-scope="public" aria-pressed="false" title="발행하면 누구나 읽을 수 있어요">공개</button>
+      <button type="button" data-scope="protected" aria-pressed="false" title="글마다 비밀번호를 정해 공유해요">보호</button>
+      <button type="button" data-scope="private" aria-pressed="true" class="chosen" title="내 전용 비밀번호로 잠가 모아 볼 수 있어요">비공개</button>
      </div>
      <button type="button" id="editDate" aria-controls="settings" aria-expanded="false" title="발행일 변경">발행일 <span id="dateValue"></span></button>
      <button id="details" aria-expanded="false" aria-controls="settings" title="글 속성 열기 또는 닫기  ⇧⌘I" aria-keyshortcuts="Meta+Shift+I">
@@ -228,6 +237,7 @@
    <dt>사이드바 접기 · 펼치기</dt><dd><kbd>⌘\</kbd></dd>
    <dt>집중 모드</dt><dd><kbd>⇧⌘D</kbd></dd>
    <dt>확대 · 축소 · 원래 크기</dt><dd><kbd>⌘+</kbd> <kbd>⌘−</kbd> <kbd>⌘0</kbd></dd>
+   <dt>창 닫기 · 최소화 · 가리기</dt><dd><kbd>⌘W</kbd> <kbd>⌘M</kbd> <kbd>⌘H</kbd></dd>
    <dt>키보드 단축키</dt><dd><kbd>⌘/</kbd></dd>
   </dl></section>
  </div>
