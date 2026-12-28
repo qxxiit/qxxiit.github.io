@@ -11,6 +11,46 @@ import {publishHome} from './publisher.mjs'
 import {decrypt} from '../assets/decrypt.mjs'
 import {openSource,sealSource} from '../post-source.mjs'
 
+test('Mac demo templates stay local, validated and reusable across editor sessions',async()=>{
+ const cwd=process.cwd(),base=fs.mkdtempSync(join(tmpdir(),'qx-templates-'))
+ try{
+  const src=join(base,'repo','_src'),file='.private/studio/demo-templates.json'
+  fs.mkdirSync(join(src,'posts'),{recursive:true})
+  process.chdir(src)
+  const send=desk(),list=()=>send({action:'demoTemplates'})
+  const quiz={tag:'demo',kind:'QuizDemo',question:'1+1?',choices:['1','2'],answer:1}
+  const plot={tag:'demo',kind:'PlotDemo',expression:'sin(x)',xmin:-5,xmax:5,params:[]}
+  const save=(name,node=quiz)=>send({action:'saveDemoTemplate',name,node})
+  const remove=name=>send({action:'removeDemoTemplate',name})
+  assert.deepEqual(await list(),[])
+  for(const name of [null,'  ','두\n줄','가'.repeat(51)])await assert.rejects(save(name),/이름/)
+  for(const node of [null,{tag:'p'},{tag:'demo',kind:'CustomDemo'},{...quiz,answer:2},{...plot,expression:'x+'},
+    {tag:'demo',kind:'FunctionDemo',amplitude:6},{tag:'demo',kind:'DenoiseDemo',children:[quiz]}]){
+   await assert.rejects(save('입력 오류',node),/데모/)
+  }
+  assert.ok(!fs.existsSync(file))
+  const one={name:'연습',node:quiz},two={name:'그래프',node:plot}
+  assert.deepEqual(await save('  연습  '),[one])
+  assert.equal(fs.statSync(file).mode&0o777,0o600)
+  await assert.rejects(save('연습'.normalize('NFD'),plot),/이미/)
+  assert.deepEqual(await save(two.name,plot),[two,one])
+  assert.deepEqual(await desk()({action:'demoTemplates'}),[two,one])
+  assert.deepEqual(await remove(one.name),[two])
+  await assert.rejects(remove(one.name),/찾을 수 없어요/)
+  const limit='🌙'.repeat(50)
+  await save(limit,{tag:'demo',kind:'ValueIterationDemo',gamma:.7})
+  for(let i=0;i<28;i++)await save('반복 '+i)
+  await assert.rejects(save('초과'),/30개/)
+  assert.equal((await remove(limit)).length,29)
+  assert.equal((await save('빈자리')).length,30)
+  assert.deepEqual((await send({action:'list'})).items,[])
+  assert.deepEqual(fs.readdirSync('posts'),[])
+  fs.writeFileSync(file,'[')
+  await assert.rejects(save('보존 확인'),/읽을 수 없어요/)
+  assert.equal(fs.readFileSync(file,'utf8'),'[')
+ }finally{process.chdir(cwd);fs.rmSync(base,{recursive:true,force:true})}
+})
+
 test('Full publishing cycle against isolated Git with no network or account',async t=>{
  const cwd=process.cwd(),base=fs.mkdtempSync(join(tmpdir(),'qx-fixture-'))
  const site=join(base,'repo'),remote=join(base,'remote.git'),src=join(site,'_src')
@@ -46,7 +86,7 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   fs.mkdirSync(join(src,'assets'))
   for(const f of fs.readdirSync('assets').filter(f=>f.endsWith('.mjs')||f==='reading-time.js'))fs.copyFileSync('assets/'+f,join(src,'assets',f))
   fs.mkdirSync(join(site,'assets'))
-  for(const f of ['assets/decrypt.mjs','assets/rich.mjs','assets/charts.mjs','assets/locked.js','assets/labs.js','render.mjs'])fs.copyFileSync(f,join(site,f))
+  for(const f of ['assets/decrypt.mjs','assets/rich.mjs','assets/charts.mjs','assets/demo.mjs','assets/locked.js','assets/labs.js','render.mjs'])fs.copyFileSync(f,join(site,f))
   fs.writeFileSync(join(site,'protected-index.json'),'[]')
   fs.writeFileSync(join(site,'keep.txt'),'other')
   git('init','-b','master');git('add','.');git('commit','-m','Test site')
@@ -132,6 +172,8 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    await assert.rejects(batch([a,{...b,key:'a-csed232-lecture-8'}]),/미발행/)
    await assert.rejects(batch([a,{...b,confirm:pass}]),/비밀번호/)
    const saved=await save(entry)
+   assert.ok(Number.isSafeInteger(saved.updated))
+   assert.equal(saved.updated,(await send({action:'open',key:a.key})).updated)
    await assert.rejects(batch([a,b]),/바뀌었습니다/)
    const revisions=await send({action:'history',key:a.key})
    assert.deepEqual(revisions.items.map(r=>r.rev),[0])
@@ -364,7 +406,12 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    }
    assert.equal(head(),before)
    const photo={tag:'img',src:'data:image/webp;base64,'+original.images['./media/p12-01.webp'],alt:'실험',width:60}
-   const body=richBody({tag:'h2',children:['연구 노트']},{tag:'p',children:[{tag:'strong',children:['한글 문단']}]},
+   const examples=[
+    {tag:'demo',kind:'PlotDemo',expression:'a*sin(x)',xmin:-3,xmax:3,params:[{name:'a',min:-5,max:5,step:.1,value:1.1}]},
+    {tag:'demo',kind:'QuizDemo',question:'1 + 1?',choices:['1','2'],answer:1,explanation:'하나 더하기 하나'},
+    {tag:'demo',kind:'StepsDemo',steps:[{title:'시작',body:'첫 단계'},{title:'계속',body:'다음 단계'}]}
+   ]
+   const body=richBody({tag:'h2',children:['연구 노트']},{tag:'p',children:[{tag:'strong',children:['한글 문단']}]},...examples,
     {tag:'table',children:[{tag:'tr',children:[{tag:'td',children:['결과']}]}]},
     {tag:'math',tex:'x^2',block:true},photo,{tag:'demo',kind:'DenoiseDemo'},
     {tag:'chart',kind:'bar',title:'데이터',labels:['A','B'],series:[{name:'y',values:[4,9]}]})
@@ -379,6 +426,7 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    assert.equal(JSON.parse(raw.split('\n')[1]).format,'rich')
    assert.equal(raw.slice(raw.indexOf('\n---\n')+5),body)
    const html=get(slug+'.html').toString()
+   for(const demo of examples)assert.ok(html.includes('data-kind="'+demo.kind+'"'))
    for(const fragment of ['<strong>한글 문단</strong>','<table','katex','data-kind="DenoiseDemo"','데이터',photo.src])assert.ok(html.includes(fragment),fragment)
    assert.ok(get('search.js').includes('한글 문단'))
    assert.ok(!get('search.js').includes(photo.src))
@@ -387,7 +435,7 @@ test('Full publishing cycle against isolated Git with no network or account',asy
 
    const privateDraft=await send({action:'new',format:'rich'})
    const marker=crypto.randomUUID(),privateTitle=crypto.randomUUID()
-   const lockedBody=richBody({tag:'p',children:[marker]},photo)
+   const lockedBody=richBody({tag:'p',children:[marker]},photo,...examples)
    const bad=await save({...privateDraft,secret:true,visibility:'protected',title:privateTitle,body:richBody({tag:'img',src:'./media/p14-01.webp'})})
    await assert.rejects(publish(privateDraft.key,pass,bad.rev),/사진/)
    const locked=await save({...privateDraft,rev:bad.rev,secret:true,visibility:'protected',title:privateTitle,body:lockedBody})

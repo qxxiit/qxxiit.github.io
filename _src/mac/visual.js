@@ -156,7 +156,7 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
   if(paper.lastElementChild?.matches('table,hr,[contenteditable=false]'))paper.insertAdjacentHTML('beforeend','<p><br></p>')
   prepare(paper)
   cached=null;recentMath=null;clearItem();range=null
-  size.value='17';font.value='system-ui';paragraph.value='p'
+  size.value='17';showFont('system-ui');paragraph.value='p'
   syncTools()
  }
  function load(text,format='markdown',media={}){
@@ -662,6 +662,11 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
   if(e.key==='Escape'&&!context.hidden){clearItem();return}
   if(!e.metaKey||e.ctrlKey||e.altKey)return
   const key=e.code?.replace(/^Key/,'').toLowerCase()
+  if(!e.shiftKey&&key==='t'&&window.webkit?.messageHandlers?.editor){
+   e.preventDefault();e.stopPropagation()
+   if(!e.repeat)openFonts()
+   return
+  }
   const op=e.shiftKey?{z:'redo',m:'math',c:'code',x:'strikeThrough'}[key]:{b:'bold',i:'italic',u:'underline',z:'undo',y:'redo',k:'link'}[key]
   if(!op)return
   e.preventDefault();e.stopPropagation()
@@ -696,8 +701,107 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
  }
  const type=group(first)
  const paragraph=menu('문단 스타일',[['p','본문'],['h2','제목 1'],['h3','제목 2'],['h4','제목 3'],['h5','제목 4'],['blockquote','인용문'],['pre','코드']],v=>format('formatBlock',v),'qx-para')
- const font=menu('글꼴',[['system-ui','기본 글꼴'],...richFonts.filter(v=>v!=='system-ui').map(v=>[v,fontLabel[v]||v])],v=>format('fontFamily',v),'qx-face')
- for(const option of font.options)option.style.fontFamily=option.value
+ // Native macOS option menus ignore per-row font styles. A top-layer
+ // picker also avoids clipping inside the scrolling formatting toolbar.
+ const font=button('',openFonts,'글꼴')
+ font.classList.add('qx-face')
+ font.setAttribute('aria-haspopup','dialog');font.setAttribute('aria-expanded','false')
+ if(window.webkit?.messageHandlers?.editor)font.setAttribute('aria-keyshortcuts','Meta+T')
+ function showFont(family){
+  if(font.value===family)return
+  font.value=family; font.textContent=fontLabel[family]||family
+  font.style.fontFamily=family
+  font.title='글꼴 · '+font.textContent+(font.hasAttribute('aria-keyshortcuts')?'  ⌘T':'')
+  font.setAttribute('aria-description',font.textContent)
+ }
+ showFont('system-ui')
+ function openFonts(){
+  if(composing||paper.hidden||document.querySelector('dialog[open]'))return
+  remember()
+  const saved=range?.cloneRange(),returnToButton=document.activeElement===font
+  const sample=saved?.toString().slice(0,72).replaceAll('\u200b','').replace(/\s+/g,' ').trim()||'가나다 Aa 123'
+  const panel=make('dialog','qx-font-picker'),search=make('input'),list=make('div','qx-font-list')
+  const empty=make('div','qx-font-empty'),hint=make('div','qx-font-hint')
+  panel.setAttribute('aria-label','글꼴 선택')
+  search.type='search';search.placeholder='글꼴 이름 검색';search.autocomplete='off';search.spellcheck=false
+  list.id=(bar.id||'qxToolbar')+'-fonts';list.setAttribute('role','listbox');list.setAttribute('aria-label','글꼴')
+  search.setAttribute('role','combobox');search.setAttribute('aria-label','글꼴 이름 검색')
+  search.setAttribute('aria-controls',list.id);search.setAttribute('aria-expanded','true')
+  search.setAttribute('aria-autocomplete','list')
+  empty.textContent='일치하는 글꼴이 없어요.';empty.setAttribute('role','status')
+  hint.textContent='↑↓ 이동　↵ 적용　esc 닫기'
+  panel.append(search,list,empty,hint)
+  const normalize=s=>s.normalize().toLowerCase().replace(/[\s-]+/g,'')
+  const missing=new Set((window.missingFaces||[]).map(i=>richFonts[i]))
+  const faces=['system-ui',...richFonts.filter(f=>f!=='system-ui')]
+  faces.sort((a,b)=>Number(missing.has(a))-Number(missing.has(b)))
+  const options=faces.map((family,i)=>{
+   const row=make('div','qx-font-row'),name=make('span'),example=make('span')
+   name.textContent=fontLabel[family]||family
+   example.textContent=sample;example.setAttribute('aria-hidden','true')
+   row.id=list.id+'-'+i;row.title=family;row.setAttribute('role','option')
+   row.setAttribute('aria-selected',String(family===font.value))
+   row.style.fontFamily=family;row.append(name,example)
+   if(missing.has(family)){
+    row.title=family+' · 이 Mac에 없어 대체 글꼴로 표시합니다.'
+    row.setAttribute('aria-description','미설치 · 대체 글꼴로 미리보기')
+    const badge=make('small','qx-missing-face')
+    badge.textContent='미설치';badge.setAttribute('aria-hidden','true');name.append(badge)
+   }
+   row.onmousedown=e=>e.preventDefault()
+   row.onclick=()=>finish(family)
+   list.append(row)
+   return {family,row,key:normalize(name.textContent+' '+family)}
+  })
+  let visible,active
+  function highlight(item){
+   active?.row.classList.remove('qx-active')
+   active=item
+   if(!active){search.removeAttribute('aria-activedescendant');return}
+   active.row.classList.add('qx-active')
+   search.setAttribute('aria-activedescendant',active.row.id)
+   active.row.scrollIntoView({block:'nearest'})
+  }
+  function filter(){
+   const query=normalize(search.value)
+   visible=options.filter(({row,key})=>{row.hidden=!key.includes(query);return !row.hidden})
+   empty.hidden=!!visible.length
+   highlight((!query&&visible.find(f=>f.family===font.value))||visible[0])
+  }
+  function position(){
+   const r=font.getBoundingClientRect(),width=panel.offsetWidth,height=panel.offsetHeight
+   panel.style.left=Math.max(8,Math.min(r.left,window.innerWidth-width-8))+'px'
+   panel.style.top=Math.max(8,Math.min(r.bottom+5,window.innerHeight-height-8))+'px'
+  }
+  function finish(family){
+   if(!panel.open)return
+   panel.close();panel.remove();window.removeEventListener('resize',position)
+   font.setAttribute('aria-expanded','false')
+   if(saved&&!within(saved.commonAncestorContainer))return
+   range=saved
+   if(family)format('fontFamily',family)
+   else if(returnToButton)font.focus({preventScroll:true})
+   else focus()
+  }
+  panel.oncancel=e=>{e.preventDefault();finish()}
+  panel.onclick=e=>{
+   if(e.target!==panel)return
+   const r=panel.getBoundingClientRect()
+   if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)finish()
+  }
+  search.oninput=filter
+  search.onkeydown=e=>{
+   if(e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.metaKey)return
+   if(!['ArrowDown','ArrowUp','Enter','Escape'].includes(e.key))return
+   e.preventDefault();e.stopPropagation()
+   if(e.key==='Escape')finish()
+   else if(e.key==='Enter'){if(active&&!e.repeat)finish(active.family)}
+   else if(visible.length)highlight(visible[(visible.indexOf(active)+(e.key==='ArrowDown'?1:-1)+visible.length)%visible.length])
+  }
+  font.setAttribute('aria-expanded','true');document.body.append(panel)
+  panel.showModal();position();filter();search.focus({preventScroll:true})
+  window.addEventListener('resize',position)
+ }
  const size=menu('글자 크기 (px)',[8,9,10,11,12,13,14,15,16,17,18,19,20,22,24,26,28,30,32,36,40,42,48,54,60,64,72,80,96].map(n=>[n,n+'']),v=>format('fontSize',v+'px'),'qx-size')
  type.append(paragraph,font,size)
  const bits=group(first)
@@ -746,7 +850,7 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
   }
   const css=getComputedStyle(el)
   if(!bar.contains(document.activeElement)){
-   font.value=families.get(css.fontFamily.split(',')[0].trim().replace(/['"]/g,'').toLowerCase())||'system-ui'
+   showFont(families.get(css.fontFamily.split(',')[0].trim().replace(/['"]/g,'').toLowerCase())||'system-ui')
    const px=Math.round(parseFloat(css.fontSize))||17
    if(!Array.from(size.options).some(o=>+o.value===px)&&px>=8&&px<=96)size.add(new Option(String(px),String(px)))
    size.value=px

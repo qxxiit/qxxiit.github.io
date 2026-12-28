@@ -376,7 +376,7 @@ async function lockedBytes(row,recovered,repo){
  checkPost(post)
  if(post.format==='rich'){
   // An old reader would display the serialized document as Markdown.
-  for(const file of ['render.mjs','assets/rich.mjs','assets/charts.mjs','assets/locked.js','assets/labs.js']){
+  for(const file of ['render.mjs','assets/demo.mjs','assets/rich.mjs','assets/charts.mjs','assets/locked.js','assets/labs.js']){
    if(repo.entries.get(file)!==oid(fs.readFileSync(path.join(source,file))))stop('블로그와 앱의 서식 버전이 달라요. 최신 버전을 확인하세요.')
   }
  }

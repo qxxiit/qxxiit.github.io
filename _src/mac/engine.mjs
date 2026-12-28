@@ -14,6 +14,7 @@ import {loginInfo,login,oid,publish,publishHome,publishLocked,stop,checkPlacemen
 const base='.private/studio/'
 const docs=base+'drafts/'
 const profile=base+'profile.json'
+const templateFile=base+'demo-templates.json'
 const write=(path,object)=>{
  const temp=path+'.'+randomUUID()+'.tmp'
  try{
@@ -42,7 +43,7 @@ function lockedTarget(p){
 }
 function status(p){
  const {visibility,liveVisibility,secret,slug,slugFixed,rev,link,group,requiresExposureConsent}=p
- return {visibility,liveVisibility,secret,slug,slugFixed,rev,link,group,requiresExposureConsent,...normalizePostOptions(p)}
+ return {visibility,liveVisibility,secret,slug,slugFixed,rev,link,group,requiresExposureConsent,updated:p.updated,...normalizePostOptions(p)}
 }
 function description(p){
  const {tag='',subject='',summary='',date=''}=p
@@ -52,7 +53,7 @@ const publicCard=({title,slug,subject='',tag='',date='',summary=''})=>({title,sl
 // Each native request runs in its own Node process. Keep the version check,
 // remote write and local acknowledgement inside a single document lock.
 async function withLock(key,work){
- if(key!=='home'&&!idOK(key))stop('잘못된 글 번호입니다.')
+ if(key!=='home'&&key!=='demo-templates'&&!idOK(key))stop('잘못된 글 번호입니다.')
  const path=base+key+'.lock'
  try{
   if(process.platform==='darwin'&&fs.existsSync('/usr/bin/shlock')){
@@ -61,6 +62,42 @@ async function withLock(key,work){
   }else fs.writeFileSync(path,String(process.pid),{flag:'wx',mode:0o600})
  }catch{stop('다른 창에서 저장 또는 발행 중이에요. 잠시 후 다시 시도하세요.')}
  try{return await work()}finally{fs.rmSync(path,{force:true})}
+}
+function templateName(value){
+ const name=typeof value==='string'?value.trim().normalize():''
+ if(!name||[...name].length>50||/[\x00-\x1F\x7F]/.test(name))stop('데모 이름은 한 줄에 1~50자로 입력하세요.')
+ return name
+}
+function checkDemo(node){
+ if(node?.tag!=='demo'||node.children!==undefined)stop('저장할 데모 한 개를 선택하세요.')
+ // Use the same demo validation as a published rich-text manuscript.
+ try{validateRich({v:1,children:[node]})}catch(error){stop('데모 설정을 확인하세요. '+error.message)}
+}
+function demoTemplates(){
+ if(!fs.existsSync(templateFile))return []
+ try{
+  const items=read(templateFile)
+  if(Array.isArray(items)&&items.length<=30&&new Set(items.map(item=>item.name)).size===items.length){
+   for(const item of items)checkDemo(item.node)
+   if(items.every(item=>templateName(item.name)===item.name))return items
+  }
+ }catch{}
+ stop('저장한 데모 목록을 읽을 수 없어요. 기존 파일은 그대로 두었습니다.')
+}
+function editDemoTemplate({action,name,node}){
+ name=templateName(name)
+ const items=demoTemplates(),index=items.findIndex(item=>item.name===name)
+ if(action==='saveDemoTemplate'){
+  if(index>=0)stop('이미 저장한 데모 이름이에요. 다른 이름을 입력하세요.')
+  if(items.length>=30)stop('데모는 30개까지 저장할 수 있어요. 쓰지 않는 데모를 먼저 삭제하세요.')
+  checkDemo(node)
+  items.unshift({name,node})
+ }else{
+  if(index<0)stop('저장한 데모를 찾을 수 없어요. 목록을 다시 열어 주세요.')
+  items.splice(index,1)
+ }
+ try{write(templateFile,items)}catch{stop('데모 목록을 저장하지 못했어요. 저장 공간과 쓰기 권한을 확인하세요.')}
+ return items
 }
 // A successful push can lose its reply. Keep only blob IDs so a retry can
 // recognize our own write without accepting unrelated remote changes.
@@ -179,9 +216,9 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
  function list(withPublication=false){
   const keys=new Set([...basePosts.keys(),...hidden.keys(),...fs.readdirSync(docs).filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5)).filter(idOK)])
   const rows=[...keys].map(k=>{
-   const p=data(k),{key,title,live,draft,updated,body,format,prepared}=p
+   const p=data(k),{key,title,live,draft,body,format,prepared}=p
    const suggestedTitle=title?.trim()?'':titleIdea(body,format||'markdown')
-   return {...status(p),...description(p),key,title,live,draft,updated,rev:p.rev||0,suggestedTitle,prepared,
+   return {...status(p),...description(p),key,title,live,draft,rev:p.rev||0,suggestedTitle,prepared,
     ...(withPublication?{publishedCard:p.publishedCard,version:p.version}:{})}
   })
   // When a checkout catches up to a post first published by this Mac,
@@ -279,6 +316,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   return run(0)
  }
  async function handle({action,key,input,kind,pass,confirm,rev,format,confirmExposure,confirmRelock}){
+  if(action==='demoTemplates')return demoTemplates()
   if(action==='list')return {items:list(),backupAvailable:fs.existsSync('../../private-backups/visibility.json'),...loginInfo(),connected:profileInfo().kind||null}
   if(action==='home'){
    const state=homeState()
@@ -364,6 +402,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   stop('알 수 없는 요청입니다.')
  }
  return cmd=>{
+  if(cmd.action==='saveDemoTemplate'||cmd.action==='removeDemoTemplate')return withLock('demo-templates',()=>editDemoTemplate(cmd))
   if(cmd.action==='saveHome'||cmd.action==='publishHome')return withLock('home',()=>handle(cmd))
   if(cmd.action==='save'||cmd.action==='publish')return withLock(cmd.action==='save'?cmd.input?.key:cmd.key,()=>handle(cmd))
   return handle(cmd)

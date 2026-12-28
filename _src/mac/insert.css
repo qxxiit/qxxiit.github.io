@@ -79,3 +79,33 @@ dialog.qxInsert.ix-link,dialog.qxInsert.ix-image{width:min(520px,94vw)}
  .qxInsert .ix-operands:is(.ix-integral,.ix-limit,.ix-sum){grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:row}
 }
 
+dialog.qxInsert.ix-demo{width:min(970px,96vw)}
+.ix-demo .ix-demo-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);gap:24px;align-items:start}
+.ix-demo .ix-demo-preview{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;position:sticky;top:0;max-height:calc(92vh - 174px);overflow:auto;overscroll-behavior:contain}
+.ix-demo .ix-demo-preview>.ix-hint:empty{display:none}
+.ix-demo .ix-demo-preview>.ix-hint:nth-child(3){text-align:center;color:var(--ink)}
+.ix-demo .ix-demo-empty{display:grid;place-items:center;min-height:190px;border:1px dashed var(--line);border-radius:14px;color:var(--muted);padding:15px}
+.ix-demo .ix-choice-list,.ix-demo .ix-step{display:grid;gap:7px}
+.ix-demo .ix-choice{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:9px;align-items:center}
+.ix-demo .ix-choice input[type=radio]{width:18px;height:18px;accent-color:var(--red);cursor:pointer}
+.ix-demo .ix-step{grid-template-columns:minmax(0,1fr);padding:10px 12px;border:1px solid var(--line);border-radius:10px}
+.ix-demo .ix-step b{margin-right:auto}
+.ix-demo .ix-step button{padding:5px 9px}
+.ix-demo .ix-domain,.ix-demo .ix-variable{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ix-demo .ix-variable{grid-template-columns:16px repeat(4,minmax(0,1fr));align-items:end}
+.ix-demo .ix-variable b{font:italic 18px/36px Georgia,serif}
+.ix-demo .ix-variable input{padding:7px 5px;font-variant-numeric:tabular-nums}
+.ix-demo .ix-library{border-bottom:1px solid var(--line);padding:2px 0 12px}
+.ix-demo summary{font-size:13px;cursor:pointer;color:var(--muted)}
+.ix-demo .ix-library summary{font-weight:650;color:var(--ink)}
+.ix-demo .ix-library>*+*{margin-top:9px}
+.ix-demo .ix-library .ix-row{flex-wrap:nowrap;gap:6px}
+.ix-demo .ix-library .ix-row :is(select,input){width:0;flex:1}
+.ix-demo .ix-library button{flex:none}
+.ix-demo .ix-interact .lab .demoChoices button{white-space:normal;display:flex;text-align:left}
+.ix-demo .ix-interact .lab input[type=range]{padding:0}
+.ix-demo .ix-data textarea{resize:vertical;min-height:60px}
+@media(max-width:760px){
+ .ix-demo .ix-demo-layout{grid-template-columns:minmax(0,1fr);gap:16px}
+ .ix-demo .ix-demo-preview{position:static;max-height:none}
+}

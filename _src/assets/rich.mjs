@@ -1,4 +1,5 @@
 import {chartHTML,chartSpecValid} from './charts.mjs'
+import {demoIssue,qxDemoKinds} from './demo.mjs'
 
 // A document is data, never an HTML fragment. This module is shared by the
 // Mac editor, the Pages compiler, and the offline password-protected reader.
@@ -48,6 +49,11 @@ export function validateRich(body){
     if(node.width!=null&&(!Number.isFinite(node.width)||node.width<1||node.width>100))richError()
     break
    case 'demo':
+    if(qxDemoKinds.includes(node.kind)){
+     const issue=demoIssue(node)
+     if(issue)throw Error(issue)
+     break
+    }
     if(!['DenoiseDemo','ValueIterationDemo','FunctionDemo'].includes(node.kind))richError()
     if(node.kind==='FunctionDemo'){
      if(!['sine','quadratic','linear','gaussian'].includes(node.fn??'sine'))richError()
@@ -84,7 +90,12 @@ export function richWords(node){
  switch(node.tag){
   case 'math':body=node.tex;break
   case 'img':body=node.alt||'';break
-  case 'demo':body=node.caption||(node.kind==='DenoiseDemo'?'Denoiser':node.kind==='FunctionDemo'?'함수 그래프':'Value Iteration');break
+  case 'demo':
+   if(node.kind==='QuizDemo')body=[node.caption,node.question,...node.choices].join(' ')
+   else if(node.kind==='StepsDemo')body=[node.caption,...node.steps.flatMap(s=>[s.title,s.body])].join(' ')
+   else if(node.kind==='PlotDemo')body=[node.caption,'y =',node.expression].join(' ')
+   else body=node.caption||(node.kind==='DenoiseDemo'?'Denoiser':node.kind==='FunctionDemo'?'함수 그래프':'Value Iteration')
+   break
   case 'chart':body=[node.title,...node.labels,...node.series.map(s=>s.name)].join(' ');break
   default:body=(node.children||[]).map(richWords).join('')
  }
@@ -166,7 +177,8 @@ export function renderRich(body,locked,editing,esc,math){
   if(tag==='chart')return richAtom(node,chartHTML(node),esc,editing)
   if(tag==='demo'){
    const config=node.kind==='FunctionDemo'?' data-fn="'+(node.fn??'sine')+'" data-amplitude="'+(node.amplitude??1)+'" data-offset="'+(node.offset??0)+'" data-shift="'+(node.shift??0)+'"':''
-   let html='<div class="lab" data-kind="'+node.kind+'" data-gamma="'+(node.gamma??1)+'"'+config+'></div>'
+   const attrs=qxDemoKinds.includes(node.kind)?' data-spec="'+esc(JSON.stringify(node))+'"':' data-gamma="'+(node.gamma??1)+'"'+config
+   let html='<div class="lab" data-kind="'+node.kind+'"'+attrs+'></div>'
    if(node.caption)html='<figure>'+html+'<figcaption>'+esc(node.caption)+'</figcaption></figure>'
    return richAtom(node,html,esc,editing)
   }

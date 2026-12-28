@@ -11,7 +11,17 @@
   <div class="brand"><img src="mark.svg" width="25" height="25" alt="">qxxiit <span>Editor</span><button id="new" title="새 글  ⌘N" aria-label="새 글">＋</button></div>
   <input id="search" type="search" placeholder="제목 · 키워드 · 주제 · 시리즈 검색" aria-label="제목 · 키워드 · 주제 · 시리즈 검색" title="보관함 검색  ⇧⌘F" aria-keyshortcuts="Meta+Shift+F" aria-controls="items" aria-describedby="libraryHint">
   <div class="switch" id="filter"><button data-tab="all" class="chosen">전체</button><button data-tab="public">공개</button><button data-tab="protected">보호</button><button data-tab="private">비공개</button><button data-tab="draft">초안</button></div>
-  <div id="libraryCount"><span id="counts" role="status"></span><span id="libraryHint">↑↓ 이동 · ↵ 열기</span></div><div id="items" role="group" aria-label="원고 목록"></div>
+  <div id="libraryCount">
+   <span id="counts" role="status"></span>
+   <span id="libraryPending"></span><span id="libraryHint">↑↓ 이동 · ↵ 열기</span>
+   <select id="librarySort" aria-label="글 목록 정렬" aria-controls="items" title="글 목록 정렬 · 초안도 입력한 발행일로 정렬해요">
+    <option value="recent">최근 수정순</option>
+    <option value="newest">발행일 최신순</option>
+    <option value="oldest">발행일 오래된순</option>
+    <option value="title">제목 가나다순</option>
+   </select>
+  </div>
+  <div id="items" role="group" aria-label="원고 목록"></div>
   <button id="layoutButton">페이지 편집 <span class="chevron">›</span></button>
   <button id="studioButton">작품 관리 <span class="chevron">›</span></button>
   <button id="account"><i></i><span id="authLabel">GitHub 연결</span><span class="chevron">›</span></button>
@@ -186,6 +196,7 @@
   <section><h3>서식 편집 · Markdown</h3><dl>
    <dt>굵게 · 기울임</dt><dd><kbd>⌘B</kbd> <kbd>⌘I</kbd></dd>
    <dt>링크</dt><dd><kbd>⌘K</kbd></dd>
+   <dt>글꼴 찾기</dt><dd><kbd>⌘T</kbd></dd>
    <dt>수식 · 코드</dt><dd><kbd>⇧⌘M</kbd> <kbd>⇧⌘C</kbd></dd>
    <dt>LaTeX 자동 변환</dt><dd><kbd>space</kbd> 또는 <kbd>tab</kbd></dd>
    <dt>실행 취소 · 다시 실행</dt><dd><kbd>⌘Z</kbd> <kbd>⇧⌘Z</kbd></dd>

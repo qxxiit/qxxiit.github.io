@@ -1,3 +1,4 @@
+import {demoIssue,qxDemoKinds} from '../assets/demo.mjs'
 import katex from '../vendor/katex.mjs'
 import {lectureMacros} from '../render.mjs'
 import {chartHTML,chartSpecValid} from '../assets/charts.mjs'
@@ -380,37 +381,248 @@ function qxChartForm(body,old,report,submit){
 }
 
 
-function qxDemoForm(body,old,report){
- const kind=qxChoices([['FunctionDemo','함수와 그래프'],['DenoiseDemo','확산 모델의 예측'],['ValueIterationDemo','가치 반복과 주사위']],old.kind||'FunctionDemo',show)
- const fn=qxChoices([['sine','사인 함수'],['quadratic','이차함수'],['linear','일차함수'],['gaussian','가우스 함수']],old.fn||'sine',show)
- const config=qxLabel('함수',fn),caption=qxInput(old.caption||'',{maxLength:500,placeholder:'실험 아래에 표시할 설명 (선택)'})
- const holder=qxEl('div','ix-interact'),note=qxHint('')
- let current={amplitude:1,shift:0,offset:0,gamma:1}
- for(const key of Object.keys(current))if(Number.isFinite(Number(old[key])))current[key]=Number(old[key])
- function remember(){
-  const lab=holder.firstChild
-  if(!lab)return
-  if(lab.dataset.kind==='FunctionDemo')for(const key of ['amplitude','shift','offset'])current[key]=Number(lab.dataset[key])
-  if(lab.dataset.kind==='ValueIterationDemo')current.gamma=Number(lab.querySelector('input').value)
+// Each type keeps its fields while switching. A template is copied into the
+// dialog, never linked to the article or to another copy of the template.
+function qxDemoForm(body,old,report,submit){
+ const types=[['PlotDemo','함수식과 슬라이더'],['QuizDemo','객관식 퀴즈'],['StepsDemo','단계별 설명'],
+  ['FunctionDemo','기본 함수 변형'],['DenoiseDemo','확산 모델의 예측'],['ValueIterationDemo','가치 반복과 주사위']]
+ const kind=qxChoices(types,old.kind||'PlotDemo',key=>select(key))
+ const caption=qxInput(old.caption||'',{maxLength:500,placeholder:'데모 아래에 표시할 설명 (선택)'})
+ const controls=qxEl('div','ix-data'),holder=qxEl('div','ix-interact'),hint=qxHint(''),subtitle=qxHint('')
+ const previews=qxEl('div','ix-demo-preview',qxEl('b','','독자 화면'),holder,subtitle,hint)
+ const options=qxEl('div','ix-data',qxLabel('데모 종류',kind),controls,qxLabel('설명',caption))
+ const cache=new Map()
+ let active
+ const area=(value,rows,maxLength,placeholder)=>Object.assign(qxEl('textarea'),{value,rows,maxLength,placeholder})
+ function build(key,seed={}){
+  const box=qxEl('div','ix-data')
+  let read,adjust=()=>{},tip=''
+  if(key==='QuizDemo'){
+   const question=area(seed.question??'동전을 두 번 던질 때 앞면이 정확히 한 번 나올 확률은?',2,2000,'질문')
+   const explanation=area(seed.explanation??'앞뒤, 뒤앞이 해당하므로 네 경우 중 두 경우예요.',3,4000,'정답을 고르면 나타나는 해설')
+   const choices=(seed.choices||['1/4','1/2','3/4']).map(choice=>qxInput(choice,{maxLength:500}))
+   let answer=choices[seed.choices?seed.answer:1]
+   const list=qxEl('div','ix-choice-list')
+   const add=qxAction('＋ 보기 추가',()=>{
+    const field=qxInput('',{maxLength:500})
+    choices.push(field);draw();field.focus();preview()
+   })
+   function draw(){
+    list.replaceChildren(...choices.map((field,i)=>{
+     const n=String(i+1)
+     field.placeholder='보기 '+n
+     field.setAttribute('aria-label','보기 '+n)
+     const radio=qxInput(n,{type:'radio',name:'qx-quiz-answer',checked:field===answer})
+     radio.setAttribute('aria-label',n+'번을 정답으로 선택')
+     radio.oninput=()=>{answer=field}
+     const remove=qxAction('−',()=>{
+      choices.splice(i,1);if(answer===field)answer=null
+      draw();preview()
+     })
+     remove.disabled=choices.length===2
+     remove.setAttribute('aria-label','보기 '+n+' 삭제')
+     return qxEl('div','ix-choice',radio,field,remove)
+    }))
+    add.disabled=choices.length>=8
+   }
+   draw()
+   box.append(qxLabel('질문',question),qxHint('정답 왼쪽에 표시해 주세요. 보기는 최대 8개예요.'),list,add,qxLabel('해설 (선택)',explanation))
+   tip='보기를 눌러 오답 안내와 정답 해설을 확인해 보세요.'
+   read=()=>({question:question.value,choices:choices.map(f=>f.value),answer:choices.indexOf(answer),explanation:explanation.value})
+  }else if(key==='StepsDemo'){
+   const row=({title='',body=''}={})=>({title:qxInput(title,{maxLength:200,placeholder:'단계 제목'}),body:area(body,3,4000,'이 단계에서 보여 줄 설명')})
+   const rows=(seed.steps||[{title:'문제',body:'1부터 100까지 더하면 얼마일까요?'},{title:'짝 만들기',body:'1과 100, 2와 99처럼 양쪽 끝을 짝지으면 각 쌍의 합은 101입니다.'},{title:'결론',body:'101이 되는 쌍이 50개이므로 합은 5,050입니다.'}]).map(row)
+   const list=qxEl('div','ix-data'),add=qxAction('＋ 단계 추가',()=>{
+    const item=row()
+    rows.push(item);draw();item.title.focus();preview()
+   })
+   function draw(){
+    list.replaceChildren(...rows.map((item,i)=>{
+     const n=i+1+'단계'
+     function move(text,label,delta,disabled){
+      const button=qxAction(text,()=>{
+       rows.splice(i,1)
+       if(delta)rows.splice(i+delta,0,item)
+       draw();preview()
+       if(delta)item.title.focus()
+      })
+      button.disabled=disabled
+      button.setAttribute('aria-label',n+' '+label)
+      return button
+     }
+     item.title.setAttribute('aria-label',n+' 제목')
+     item.body.setAttribute('aria-label',n+' 설명')
+     return qxEl('div','ix-step',qxRow(qxEl('b','',n),move('↑','위로',-1,i===0),move('↓','아래로',1,i===rows.length-1),move('삭제','삭제',0,rows.length===1)),item.title,item.body)
+    }))
+    add.disabled=rows.length>=20
+   }
+   draw();box.append(list,add)
+   tip='독자가 한 단계씩 넘기며 읽을 수 있어요. 최대 20단계까지 추가할 수 있어요.'
+   read=()=>({steps:rows.map(s=>({title:s.title.value,body:s.body.value}))})
+  }else if(key==='PlotDemo'){
+   const examples=[['시그모이드','1/(1+exp(-a*(x-b)))'],['파동','a*sin(b*x+c)'],['가우스','exp(-((x-a)^2)/(2*b^2))']]
+   const expr=qxInput(seed.expression??examples[0][1],{maxLength:256,placeholder:'예) a*x^2+b*x+c'})
+   const num=n=>qxInput(String(n),{type:'number',step:'any'})
+   const lower=num(seed.xmin??-6),upper=num(seed.xmax??6)
+   const labels={min:'최소',max:'최대',step:'간격',value:'시작값'}
+   const variables=new Map()
+   for(const name of ['a','b','c']){
+    const p=seed.params?.find(v=>v.name===name)??{min:-5,max:5,step:0.1,value:name==='a'?1:0}
+    const fields={}
+    const line=qxEl('div','ix-variable',qxEl('b','',name))
+    for(const [id,text] of Object.entries(labels)){
+     const entry=fields[id]=num(p[id])
+     entry.setAttribute('aria-label',name+' '+text)
+     line.append(qxLabel(text,entry))
+    }
+    variables.set(name,{line,fields})
+   }
+   const examplesBar=qxEl('div','ix-templates',...examples.map(([label,source],index)=>qxAction(label,()=>{
+    expr.value=source
+    for(const [name,{fields}] of variables){
+     const value=name==='a'?Number(index!==2):name==='b'?Number(index!==0):0
+     fields.min.value=index===2&&name==='b'?0.1:-5
+     fields.max.value=5;fields.step.value=0.1;fields.value.value=value
+    }
+    lower.value=-6;upper.value=6;preview()
+   })))
+   box.append(qxLabel('함수식  y =',expr),examplesBar,qxHint('x와 a, b, c를 조합하면 슬라이더가 생겨요. 곱셈은 2*x, 제곱은 x^2로 써 주세요.'),
+    qxEl('div','ix-domain',qxLabel('x 최솟값',lower),qxLabel('x 최댓값',upper)),...Array.from(variables.values(),v=>v.line))
+   const help=qxEl('details','',qxEl('summary','','쓸 수 있는 함수와 상수'),qxHint('sin, cos, tan, asin, acos, atan, sqrt, abs, exp, ln, log, log10, floor, ceil, round, min, max, pow, pi, e'))
+   box.append(help)
+   read=()=>{
+    const params=[]
+    for(const [name,{line,fields}] of variables){
+     line.hidden=!expr.value.match(/\b[abc]\b/g)?.includes(name)
+     if(!line.hidden)params.push({name,...Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.valueAsNumber]))})
+    }
+    return {expression:expr.value,xmin:lower.valueAsNumber,xmax:upper.valueAsNumber,params}
+   }
+   adjust=lab=>{
+    for(const p of JSON.parse(lab.dataset.spec).params)variables.get(p.name).fields.value.value=p.value
+   }
+   tip='a, b, c 슬라이더로 시작값을 정하세요. x를 움직이면 그 지점의 함수값이 보여요.'
+  }else if(key==='FunctionDemo'){
+   const fn=qxChoices([['sine','사인 함수'],['quadratic','이차함수'],['linear','일차함수'],['gaussian','가우스 함수']],seed.fn||'sine',()=>{})
+   let {amplitude=1,shift=0,offset=0}=seed
+   box.append(qxLabel('함수',fn))
+   read=()=>({fn:fn.value,amplitude,shift,offset})
+   adjust=lab=>{amplitude=+lab.dataset.amplitude;shift=+lab.dataset.shift;offset=+lab.dataset.offset}
+   tip='슬라이더로 그래프의 시작 모양을 정하세요.'
+  }else if(key==='ValueIterationDemo'){
+   let gamma=seed.gamma??1
+   read=()=>({gamma})
+   adjust=lab=>{gamma=Number(lab.querySelector('input').value)}
+   tip='할인율 γ를 바꾸고 단계별 결과를 확인하세요. 지금 보이는 할인율로 시작해요.'
+  }else{
+   read=()=>({})
+   tip='예측을 선택하면 두 점의 확률과 모델의 예측값을 볼 수 있어요.'
+  }
+  return {box,read,adjust,tip,key}
  }
- function show(){
-  remember()
+ function snapshot(){
+  return {tag:'demo',kind:active.key,caption:caption.value,...active.read()}
+ }
+ function preview(){
+  const node=snapshot()
+  const issue=qxDemoKinds.includes(node.kind)?demoIssue(node):''
+  submit.disabled=!!issue
+  report(issue)
+  hint.textContent=active.tip
+  subtitle.textContent=node.caption
+  if(issue){
+   holder.replaceChildren(qxEl('div','ix-demo-empty','내용을 채우면 여기서 시험해 볼 수 있어요.'))
+   return
+  }
   const lab=qxEl('div','lab')
-  Object.assign(lab.dataset,current,{kind:kind.value,fn:fn.value,editing:'true'})
-  config.hidden=kind.value!=='FunctionDemo'
-  note.textContent=kind.value==='DenoiseDemo'?'버튼을 눌러 독자가 보게 될 문제와 풀이를 확인하세요.':'슬라이더를 조절하면 지금 보이는 값이 실험의 시작값이 됩니다.'
+  Object.assign(lab.dataset,{kind:node.kind,editing:'true'})
+  if(qxDemoKinds.includes(node.kind))lab.dataset.spec=JSON.stringify(node)
+  else if(node.kind==='FunctionDemo')Object.assign(lab.dataset,active.read())
+  else if(node.kind==='ValueIterationDemo')lab.dataset.gamma=node.gamma
   holder.replaceChildren(lab)
   hydrate(holder)
+  for(const button of lab.querySelectorAll('button'))button.type='button'
+  // Only the authoring preview updates initial slider values.
+  const sync=()=>active.adjust(lab)
+  lab.addEventListener('input',sync)
+  lab.addEventListener('click',e=>{if(e.target.closest('button'))sync()})
  }
- body.append(qxRow(qxLabel('실험 선택',kind),config),holder,note,qxLabel('설명',caption))
- show()
- return ()=>{
-  remember()
-  const demo={tag:'demo',kind:kind.value,caption:caption.value}
-  if(kind.value==='FunctionDemo')Object.assign(demo,{fn:fn.value,amplitude:current.amplitude,shift:current.shift,offset:current.offset})
-  if(kind.value==='ValueIterationDemo')demo.gamma=current.gamma
-  return demo
+ function select(key,seed){
+  if(seed||!cache.has(key))cache.set(key,build(key,seed))
+  active=cache.get(key)
+  kind.value=key
+  controls.replaceChildren(active.box)
+  preview()
  }
+ function get(){
+  const node=snapshot()
+  const error=qxDemoKinds.includes(node.kind)&&demoIssue(node)
+  if(error)qxError(error)
+  return node
+ }
+ controls.oninput=preview
+ caption.oninput=()=>{subtitle.textContent=caption.value}
+ if(window.qxTemplates){
+  const storage=window.qxTemplates
+  const library=qxEl('details','ix-library'),message=qxHint('이 Mac에만 저장해요. 불러온 뒤 수정해도 원본은 유지돼요.')
+  message.setAttribute('role','status')
+  const list=qxChoices([['','저장한 데모 선택']],'',()=>{reset();message.textContent='선택한 데모를 불러오거나 삭제할 수 있어요.'})
+  list.setAttribute('aria-label','저장한 데모')
+  const name=qxInput('',{placeholder:'새 이름 (최대 50자)',maxLength:50})
+  name.setAttribute('aria-label','내 데모 이름')
+  let items=[],removeName='',previous
+  function reset(){
+   removeName='';remove.textContent='삭제'
+   load.disabled=remove.disabled=!list.value
+  }
+  const load=qxAction('불러오기',()=>{
+   const item=items.find(i=>i.name===list.value)
+   if(!item)return
+   previous={cache:new Map(cache),key:active.key,caption:caption.value}
+   caption.value=item.node.caption||''
+   select(item.node.kind,item.node)
+   undo.hidden=false;reset();message.textContent='불러왔어요. 현재 글에는 삽입 또는 적용을 눌러야 반영돼요.'
+  })
+  const undo=qxAction('불러오기 취소',()=>{
+   cache.clear()
+   for(const [key,val] of previous.cache)cache.set(key,val)
+   caption.value=previous.caption
+   select(previous.key)
+   undo.hidden=true;reset();message.textContent='불러오기 전으로 돌아왔어요.'
+  })
+  undo.hidden=true
+  const remove=qxAction('삭제',()=>{
+   if(!list.value)return
+   if(removeName!==list.value){
+    removeName=list.value;remove.textContent='삭제 확인'
+    message.textContent='‘'+list.value+'’을 이 Mac의 데모 목록에서 지울까요? 이미 글에 넣은 데모는 유지돼요.'
+    return
+   }
+   update(()=>storage.remove(list.value),'목록에서 삭제했어요.')
+  })
+  const save=qxAction('새로 저장',()=>{
+   const title=name.value.trim().normalize('NFC')
+   if(!title){message.textContent='데모 이름을 입력하세요.';name.focus();return}
+   update(()=>storage.save(title,get()),'이 Mac에 저장했어요.',title)
+  })
+  async function update(task,done,selected=''){
+   for(const field of [save,remove,load,list,name])field.disabled=true
+   try{
+    items=await task()
+    list.replaceChildren(new Option(items.length?'저장한 데모 선택':'저장한 데모 없음',''),...items.map(i=>new Option(i.name,i.name)))
+    list.value=selected
+    if(selected)name.value=''
+    if(done)message.textContent=done
+   }catch(error){message.textContent=error.message}
+   finally{save.disabled=list.disabled=name.disabled=false;reset()}
+  }
+  library.append(qxEl('summary','','내 데모 · 불러오기 및 저장'),qxRow(list,load,remove),qxRow(name,save),undo,message)
+  options.insertBefore(library,controls)
+  library.addEventListener('toggle',()=>{if(library.open)update(()=>storage.list())})
+ }
+ body.append(qxEl('div','ix-demo-layout',options,previews))
+ select(kind.value,old)
+ return get
 }
 function qxCodeForm(body,old){
  const code=qxEl('textarea')

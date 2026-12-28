@@ -1,4 +1,5 @@
 let layoutState=null,layoutBusy=false,layoutDirty=false,confirmLayout=false,revertLayout=false
+let layoutCheckpoint=null,layoutWriting=null,layoutTimer,layoutGeneration=0,layoutComposing=false
 const profileFields={github:'homeGitHub',youtube:'homeYouTube',instagram:'homeInstagram',art:'homeArt'}
 const homeTitles={headline:'homeHeadline',recentTitle:'recentTitle',workTitle:'workTitle',studioTitle:'studioTitleHome',activityTitle:'activityTitle'}
 const homeFields={...homeTitles,...profileFields}
@@ -26,15 +27,51 @@ function paintLayout(){
  }catch{box.textContent='CV의 Markdown 형식을 확인하세요.'}
 }
 function layoutStatus(text=''){
- el('layoutStatus').textContent=text
+ const output=el('layoutStatus')
+ if(output.textContent!==text)output.textContent=text
  for(const name of ['layoutSave','layoutPublish','layoutClose','layoutRevert','layoutInputs','layoutStudio','layoutPages'])el(name).disabled=layoutBusy
  for(const button of layoutTabs)button.disabled=layoutBusy
  el('layoutPublish').textContent=confirmLayout?'공개 발행':'변경 사항 발행'
- el('layoutRevert').hidden=!layoutDirty
+ el('layoutRevert').hidden=!layoutDirty&&layoutState===layoutCheckpoint
  el('layoutRevert').textContent=revertLayout?'변경 취소 확인':'변경 취소'
 }
-function layoutChanged(message='편집 중'){
+function layoutChanged(message='편집 중 · 자동 저장 대기'){
+ layoutGeneration++
  layoutDirty=true;confirmLayout=false;revertLayout=false;layoutStatus(message)
+ queueLayoutSave()
+}
+function queueLayoutSave(){
+ clearTimeout(layoutTimer)
+ if(layoutDirty&&!layoutComposing&&!revertLayout)layoutTimer=setTimeout(autosaveLayout,1000)
+}
+el('layout').addEventListener('compositionstart',()=>{
+ layoutComposing=true;clearTimeout(layoutTimer)
+})
+el('layout').addEventListener('compositionend',()=>{
+ layoutComposing=false;queueLayoutSave()
+})
+async function writeLayout(publish=false){
+ const generation=layoutGeneration
+ const next=await api(publish?'publishHome':'saveHome',{rev:layoutState.rev,input:layoutValues()})
+ // Always advance the on-disk revision, even if the user has kept typing.
+ layoutState={...layoutState,...next}
+ if(layoutGeneration===generation)layoutDirty=false
+ return next
+}
+function autosaveLayout(){
+ if(!layoutDirty||layoutComposing||revertLayout)return
+ if(layoutBusy||layoutWriting){queueLayoutSave();return}
+ const generation=layoutGeneration
+ const report=message=>{
+  if(generation===layoutGeneration&&!layoutBusy&&!revertLayout)layoutStatus(message)
+ }
+ // The engine validates the whole draft. Interactive validation switches
+ // pages and focuses the invalid field, so reserve it for manual saves.
+ layoutStatus('이 Mac에 자동 저장 중…')
+ layoutWriting=writeLayout().then(
+  ()=>report('이 Mac에 자동 저장했어요. 공개 사이트는 그대로입니다.'),
+  error=>report('자동 저장 보류 · '+error.message)
+ ).finally(()=>{layoutWriting=null})
 }
 function layoutTab(target){
  const key=target===false?'home':target===true?'works':target
@@ -50,6 +87,8 @@ function layoutTab(target){
  }
 }
 function loadLayout(state){
+ clearTimeout(layoutTimer)
+ layoutCheckpoint=state;layoutComposing=false
  layoutState=state;layoutDirty=false;confirmLayout=false;revertLayout=false
  for(const field of ['motto','bio','limit','cv'])el(field).value=state.config[field]
  el('activity').checked=state.config.activity
@@ -84,19 +123,35 @@ el('layoutInputs').oninput=ev=>{
  if(ev.target===el('cover'))return
  layoutChanged();paintLayout()
 }
-el('layoutRevert').onclick=()=>{
- if(layoutBusy||!layoutDirty)return
+el('layoutRevert').onclick=async()=>{
+ if(layoutBusy||layoutComposing||(!layoutDirty&&layoutState===layoutCheckpoint))return
+ clearTimeout(layoutTimer)
  if(!revertLayout){
   confirmLayout=false;revertLayout=true
-  layoutStatus('마지막 저장 이후 바꾼 모든 페이지와 작품을 되돌립니다. 계속하려면 한 번 더 누르세요.')
+  layoutStatus('창을 열거나 직접 저장한 이후의 변경을 자동 저장분까지 되돌립니다. 한 번 더 누르세요.')
   return
  }
- loadLayout(layoutState);layoutStatus('마지막으로 저장한 설정을 불러왔어요.')
+ layoutBusy=true;layoutStatus('변경 사항을 되돌리는 중…')
+ try{
+  if(layoutWriting)await layoutWriting
+  if(layoutState!==layoutCheckpoint){
+   const restored=await api('saveHome',{rev:layoutState.rev,input:layoutCheckpoint.config})
+   layoutState={...layoutState,...restored}
+  }
+  loadLayout(layoutState);layoutStatus('페이지와 작품을 되돌렸어요.')
+ }catch(error){revertLayout=false;layoutStatus(error.message)}
+ finally{layoutBusy=false;layoutStatus(el('layoutStatus').textContent)}
 }
 async function saveLayout(publish=false){
- if(layoutBusy)return false
- if(!layoutDirty&&!publish)return true
+ if(layoutBusy||layoutComposing)return false
+ clearTimeout(layoutTimer)
  revertLayout=false
+ if(!layoutDirty&&!publish){
+  if(layoutCheckpoint!==layoutState){
+   layoutCheckpoint=layoutState;layoutStatus('이 Mac에 저장했어요. 공개 사이트는 그대로입니다.')
+  }
+  return true
+ }
  if(!pagePanel.valid()||!studioPanel.valid())return false
  const fail=(id,message)=>{
   layoutTab('home');layoutStatus(message)
@@ -117,9 +172,11 @@ async function saveLayout(publish=false){
  layoutBusy=true
  layoutStatus(publish?'최신 글과 설정을 확인하고 발행하는 중…':'Mac에 저장하는 중…')
  try{
-  const next=await api(publish?'publishHome':'saveHome',{rev:layoutState.rev,input:layoutValues()})
-  layoutState={...layoutState,...next};layoutDirty=false;confirmLayout=false
-  layoutStatus(publish?publicationMessage(next,'GitHub에 반영했어요. 사이트 갱신까지 잠시 걸립니다.'):'Mac에 저장했어요. 공개 사이트는 그대로입니다.')
+  if(layoutWriting)await layoutWriting
+  if(layoutDirty||publish)await writeLayout(publish)
+  if(layoutDirty)return false
+  layoutCheckpoint=layoutState;confirmLayout=false
+  layoutStatus(publish?publicationMessage(layoutState,'GitHub에 반영했어요. 사이트 갱신까지 잠시 걸립니다.'):'Mac에 저장했어요. 공개 사이트는 그대로입니다.')
   return true
  }catch(error){layoutStatus(error.message);confirmLayout=false;return false}
  finally{layoutBusy=false;layoutStatus(el('layoutStatus').textContent)}

@@ -8,7 +8,7 @@ const focusBody=(end=false)=>isVisual()?visual.focus(end):el('body').focus({prev
 const isPlain=()=>writingFormat==='text'
 const cursors=new Map()
 let counter=0,current=null,entries=[],auth={},tab='all',working=false,loginBusy=false,publishing=false,afterLogin=false
-let dirty=false,timer,previewTimer,noticeTimer,version=0,saving=null
+let dirty=false,timer,checkpoint,previewTimer,noticeTimer,version=0,saving=null
 let startupRequest=0,readingBackup=false
 function post(action,extra={}){window.webkit.messageHandlers.editor.postMessage(JSON.parse(JSON.stringify({action,...extra})))}
 function api(action,extra={}){
@@ -27,6 +27,11 @@ function api(action,extra={}){
   try{post(action,{...extra,id})}
   catch(error){pending.delete(id);clearTimeout(request.timeout);reject(error)}
  })
+}
+window.qxTemplates={
+ list:()=>api('demoTemplates'),
+ save:(name,node)=>api('saveDemoTemplate',{name,node}),
+ remove:name=>api('removeDemoTemplate',{name})
 }
 window.receive=reply=>{
  if(reply.startup){
@@ -67,6 +72,14 @@ const scopeOf=p=>Object.hasOwn(scopeNames,p.visibility)?p.visibility:
 const liveScopeOf=p=>p.live?(p.liveVisibility||scopeOf(p)):null
 const mayExpose=p=>scopeOf(p)==='public'&&(p.requiresExposureConsent||['protected','private'].includes(liveScopeOf(p)))
 let openedScope='public'
+const librarySort=el('librarySort')
+const libraryTime=new Intl.DateTimeFormat('ko-KR',{dateStyle:'short',timeStyle:'short'})
+if([...librarySort.options].some(option=>option.value===window.initialSort))librarySort.value=window.initialSort
+librarySort.onchange=()=>{
+ el('items').scrollTop=0
+ draw()
+ post('setSort',{sort:librarySort.value})
+}
 function draw(){
  const search=el('search').value.normalize().trim().toLowerCase().split(/\s+/)
  const shown=entries.filter(x=>{
@@ -74,26 +87,33 @@ function draw(){
   return (tab==='all'||tab===scopeOf(x)||tab==='draft'&&x.draft||tab==='secret'&&x.secret)&&search.every(word=>query.includes(word))
  })
  const left=shown.filter(p=>p.secret&&!p.live).length
- el('counts').textContent=shown.length+'편'+(left?'  ·  잠긴 글 '+left+'편 미발행':'')
+ el('counts').textContent=shown.length+'편'
+ el('libraryPending').textContent=left?'잠긴 글 '+left+'편 미발행':''
  const list=el('items'),scroll=list.scrollTop
  const keyboardRow=list.contains(document.activeElement)?document.activeElement.dataset.entry:null
  list.replaceChildren()
- for(const p of shown){
+ for(const p of sortManuscripts(shown,librarySort.value)){
   const b=document.createElement('button'),title=document.createElement('strong'),meta=document.createElement('small'),tag=document.createElement('span')
   b.className='entry'+(current?.key===p.key?' selected':'')
   if(current?.key===p.key)b.setAttribute('aria-current','true')
   b.dataset.entry=p.key
   b.onclick=()=>switchTo(p.key)
-  title.textContent=p.title?.trim()||p.suggestedTitle||'제목 없음'
+  title.textContent=manuscriptTitle(p)||'제목 없음'
   tag.textContent=p.draft?'초안':p.live?'발행됨':'미발행'
   const now=liveScopeOf(p),next=scopeOf(p)
   const label=now&&now!==next?scopeNames[now]+' → '+scopeNames[next]:scopeNames[next]
   if(p.prepared&&!p.live&&!p.draft&&p.secret)tag.textContent='암호 설정됨'
-  meta.append(label+' · '+p.date.replaceAll('-','.'),tag)
+  const day=p.date?.replaceAll('-','.')||'날짜 미정'
+  meta.append(label+' · '+day,tag)
+  if(Number.isFinite(p.updated))b.title='최근 수정 '+libraryTime.format(p.updated)+' · 발행일 '+day
   b.append(title,meta);list.append(b)
  }
  list.scrollTop=scroll
- if(keyboardRow)([...list.children].find(b=>b.dataset.entry===keyboardRow)||el('search')).focus({preventScroll:true})
+ if(keyboardRow){
+  const target=[...list.children].find(b=>b.dataset.entry===keyboardRow)
+  ;(target||el('search')).focus({preventScroll:true})
+  target?.scrollIntoView({block:'nearest'})
+ }
  if(!shown.length)list.textContent='조건에 맞는 글이 없습니다.'
 }
 function connection(){
@@ -413,8 +433,21 @@ function record(){
  const content=isVisual()?(original&&!visual.changed?original:{format:'rich',body:visual.expanded()}):{format:writingFormat,body:expand(el('body').value)}
  return {...data,...content,...properties.values(),key:current.key,rev:current.rev,visibility:el('visibility').value,secret:el('visibility').value!=='public'}
 }
-async function flush(){
- clearTimeout(timer)
+function cancelAutosave(){
+ clearTimeout(timer);clearTimeout(checkpoint);checkpoint=null
+}
+function autosave(){
+ if(!dirty||saving)return
+ if(composingFields.has(document.activeElement)){
+  clearTimeout(timer);timer=setTimeout(autosave,500)
+  return
+ }
+ flush(true).catch(report)
+}
+window.addEventListener('blur',autosave)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)autosave()})
+async function flush(automatic=false){
+ cancelAutosave()
  // A navigation or manual save can overlap autosave. Wait for every newer
  // write before taking another snapshot of the current revision.
  while(current&&dirty){
@@ -429,23 +462,34 @@ async function flush(){
     el('slug').value=current.slug||''
     scope()
    }
-   if(before===version){dirty=false;el('saveState').textContent='Mac에 저장됨'}
+   if(before===version){
+    dirty=false;cancelAutosave()
+    el('saveState').textContent=automatic?'자동 저장됨':'Mac에 저장됨'
+    el('saveState').title='이 Mac에 저장 · '+new Date().toLocaleTimeString('ko-KR')
+   }
    const row=entries.find(x=>x.key===doc.key)
-   if(row)Object.assign(row,{tag:doc.tag,subject:doc.subject,series:doc.series,part:doc.part,keywords:doc.keywords,title:doc.title,suggestedTitle:doc.title.trim()?'':titleIdea(doc.body,doc.format),date:doc.date,draft:true,secret:doc.secret,rev:res.rev,visibility:scopeOf(current),liveVisibility:liveScopeOf(current),slug:current.slug||''})
+   if(row)Object.assign(row,{updated:res.updated??Date.now(),tag:doc.tag,subject:doc.subject,series:doc.series,part:doc.part,keywords:doc.keywords,title:doc.title,suggestedTitle:doc.title.trim()?'':titleIdea(doc.body,doc.format),date:doc.date,draft:true,secret:doc.secret,rev:res.rev,visibility:scopeOf(current),liveVisibility:liveScopeOf(current),slug:current.slug||''})
    draw()
   }
   saving=task()
   try{await saving}
   catch(error){el('saveState').textContent='저장 실패';throw error}
   finally{saving=null}
+  // A slow disk must not turn continuous typing into consecutive writes.
+  if(automatic&&dirty){
+   clearTimeout(timer);timer=setTimeout(autosave,750)
+   break
+  }
  }
 }
 function change(){
  if(!current)return
  dirty=true;version++
  el('saveState').textContent='편집 중'
+ el('saveState').removeAttribute('title')
  clearTimeout(timer);clearTimeout(previewTimer)
- timer=setTimeout(safeAction(flush),750);previewTimer=setTimeout(preview,140)
+ if(checkpoint==null)checkpoint=setTimeout(autosave,6000)
+ timer=setTimeout(autosave,750);previewTimer=setTimeout(preview,140)
 }
 function writingUI(){
  markdownMath.reset()
@@ -467,6 +511,7 @@ function enterVisual(format,body,doc){
  writingFormat='rich'
 }
 function show(p){
+ cancelAutosave();el('saveState').removeAttribute('title')
  clearTimeout(previewTimer);current=p;dirty=false
  painted=null;hideMenus();closeSearch()
  images.clear();el('preview').replaceChildren()
@@ -726,7 +771,7 @@ function chooseScope(next){
 for(const b of el('accessModes').querySelectorAll('button'))b.onclick=()=>chooseScope(b.dataset.scope)
 el('resetScope').onclick=()=>chooseScope(liveScopeOf(current)||openedScope)
 el('visibility').onchange=()=>{scope();change()}
-for(const b of el('filter').querySelectorAll('button'))b.onclick=()=>{tab=b.dataset.tab;selected('filter','tab',tab);draw()}
+for(const b of el('filter').querySelectorAll('button'))b.onclick=()=>{tab=b.dataset.tab;selected('filter','tab',tab);el('items').scrollTop=0;draw()}
 
 const bodyField=el('body')
 const autoMath=qxAutoButton(el('autoMath'),window.initialAutoMath!==false,enabled=>{
@@ -1107,7 +1152,7 @@ el('exportDoc').onclick=safeAction(async()=>{
  const saved=await api('exportMarkdown',{md,secret:doc.secret,format:doc.format,title:doc.title})
  if(saved)toast(isPlain()?'텍스트 파일을 저장했어요.':'Markdown 파일을 저장했어요.')
 })
-el('saveDoc').onclick=safeAction(flush)
+el('saveDoc').onclick=safeAction(()=>flush())
 let prior=null,requestSerial=0
 async function loadRevision(){
  const attempt=++requestSerial,key=current.key

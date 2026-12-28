@@ -60,6 +60,6 @@ try{
   assert.ok(readingTime(words)>0)
   for(const [,src] of page.matchAll(/<img [^>]*src="(\.\/media\/[^"]+)"/g))assert.ok(fs.existsSync('dist/'+src),item.url+' → '+src)
  }
- for(const f of ['app.js','catalog.js','search.js','assets/locked.js','assets/rich.mjs','assets/charts.mjs','render.mjs'])execFileSync(process.execPath,['--check','dist/'+f])
+ for(const f of ['app.js','catalog.js','search.js','assets/locked.js','assets/demo.mjs','assets/rich.mjs','assets/charts.mjs','render.mjs'])execFileSync(process.execPath,['--check','dist/'+f])
  console.log('Verified '+entries.length+' public articles, feeds, assets, CV and '+paths.length+' generated files.')
 }finally{build(true)}

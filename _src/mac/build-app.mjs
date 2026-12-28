@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {execFileSync} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
+import {richFonts} from '../assets/rich.mjs'
 process.chdir(fileURLToPath(new URL('..',import.meta.url)))
 const app='QxxiitEditor.app'
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'qxxiit-compile-'))
@@ -37,12 +38,13 @@ try{
  '"use strict";(()=>{',
  'const Marked=(()=>{'+read('vendor/marked.mjs').split('export{')[0]+';return D})();',
  'const katex=(()=>{'+read('vendor/katex.mjs').split('export default')[0]+';return Xt.exports})();',
- ...['assets/charts.mjs','assets/rich.mjs','render.mjs','assets/labs.js','assets/reading-time.js','mac/writing.mjs','mac/typing.js','mac/auto-math.js','mac/insert.js','mac/visual.js','mac/studio.js','mac/pages.js','mac/home.js','mac/migrate.js'].map(f=>read(f).replace(/^import .*$/gm,'').replace(/^export /gm,'')),
+ ...['assets/charts.mjs','assets/demo.mjs','assets/rich.mjs','render.mjs','assets/labs.js','assets/reading-time.js','mac/writing.mjs','mac/typing.js','mac/auto-math.js','mac/insert.js','mac/visual.js','mac/sort.js','mac/studio.js','mac/pages.js','mac/home.js','mac/migrate.js'].map(f=>read(f).replace(/^import .*$/gm,'').replace(/^export /gm,'')),
  '})();'].join('\n')
  fs.writeFileSync(path.join(ui,'bundle.js'),script)
  run(process.execPath,'--check',path.join(ui,'bundle.js'))
  const esc=v=>v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
- const info={CFBundleExecutable:'QxxiitEditor',CFBundleName:'Qxxiit Editor',CFBundleDisplayName:'Qxxiit Editor',CFBundleIdentifier:'io.github.qxxiit.editor',CFBundleVersion:'16',CFBundleShortVersionString:'2.6.1',NSDocumentsFolderUsageDescription:'블로그 원고와 티스토리 백업을 읽고 편집한 초안을 이 Mac에 저장합니다.',CFBundlePackageType:'APPL',CFBundleIconFile:'Qxxiit.icns',LSMinimumSystemVersion:'14.0',NSPrincipalClass:'NSApplication',WorkspacePath:process.cwd()}
+ const info={CFBundleExecutable:'QxxiitEditor',CFBundleName:'Qxxiit Editor',CFBundleDisplayName:'Qxxiit Editor',CFBundleIdentifier:'io.github.qxxiit.editor',CFBundleVersion:'17',CFBundleShortVersionString:'2.7.0',NSDocumentsFolderUsageDescription:'블로그 원고와 티스토리 백업을 읽고 편집한 초안을 이 Mac에 저장합니다.',CFBundlePackageType:'APPL',CFBundleIconFile:'Qxxiit.icns',LSMinimumSystemVersion:'14.0',NSPrincipalClass:'NSApplication',WorkspacePath:process.cwd()}
+ info.EditorFaces=richFonts.map(f=>['system-ui','monospace','serif','sans-serif'].includes(f)?'':f).join('|')
  fs.writeFileSync(path.join(root,'Info.plist'),'<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>'+Object.entries(info).map(([k,v])=>'<key>'+k+'</key><string>'+esc(v)+'</string>').join('')+'<key>NSHighResolutionCapable</key><true/></dict></plist>')
  run('/usr/bin/codesign','--force','--sign','-','--timestamp=none',path.dirname(root))
  run('/usr/bin/codesign','--verify','--strict',path.dirname(root))

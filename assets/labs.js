@@ -1,5 +1,8 @@
+import {compilePlot,demoIssue,qxDemoKinds} from './demo.mjs'
+
 export function hydrate(root=document){
  root.querySelectorAll('.lab').forEach(el=>{
+ if(qxDemoKinds.includes(el.dataset.kind))return qxCustomLab(el)
  if(el.dataset.kind==='FunctionDemo')return qxFunctionLab(el)
  const q=s=>el.querySelector(s)
  if(el.dataset.kind==='ValueIterationDemo'){
@@ -123,5 +126,189 @@ function qxFunctionLab(el){
   svg.innerHTML=html+'</g><polyline fill="none" stroke="var(--red)" stroke-width="3" points="'+points+'"/><circle cx="'+(270+30*h)+'" cy="'+y(a*fn(0)+k)+'" r="4.5" fill="var(--red)"/>'
  }
  el.querySelector('button').onclick=()=>{for(const {input}of controls)input.value=input.defaultValue;draw()}
+ draw()
+}
+
+// Hydration also runs on author previews, which can be incomplete. Keep a
+// malformed demo local to its box and never interpret its text as markup.
+function qxCustomLab(el){
+ let node
+ try{node=JSON.parse(el.dataset.spec)}catch{}
+ const issue=demoIssue(node)
+ if(issue||node.kind!==el.dataset.kind){
+  el.textContent=issue||'데모 종류를 확인하세요.'
+  return
+ }
+ el.replaceChildren()
+ if(node.kind==='QuizDemo')qxQuizLab(el,node)
+ else if(node.kind==='StepsDemo')qxStepsLab(el,node)
+ else qxPlotLab(el,node)
+}
+function qxLabPart(parent,tag,cls,text=''){
+ const child=document.createElement(tag)
+ child.className=cls
+ child.textContent=text
+ if(tag==='button')child.type='button'
+ parent.append(child)
+ return child
+}
+function qxQuizLab(el,{question,choices,answer,explanation}){
+ qxLabPart(el,'div','demoTitle',question)
+ const list=qxLabPart(el,'div','demoChoices')
+ const buttons=choices.map((text,i)=>{
+  const button=qxLabPart(list,'button','')
+  qxLabPart(button,'span','demoNumber',String(i+1))
+  qxLabPart(button,'span','demoText',text)
+  button.onclick=()=>choose(i)
+  return button
+ })
+ const note=qxLabPart(el,'div','demoText demoNote')
+ note.setAttribute('role','status')
+ const actions=qxLabPart(el,'div','demoActions')
+ const reveal=qxLabPart(actions,'button','','정답 보기')
+ const reset=qxLabPart(actions,'button','','다시 풀기')
+ function choose(i,revealed=false){
+  buttons.forEach((button,j)=>button.setAttribute('aria-pressed',String(j===i)))
+  reveal.disabled=i===answer
+  reset.disabled=i===-1
+  if(i===-1)note.textContent=''
+  else if(i!==answer)note.textContent='다시 생각해 보세요. 다른 보기를 선택할 수 있어요.'
+  else note.textContent=(revealed?'정답은 '+(answer+1)+'번이에요.':'정답이에요!')+(explanation?'\n'+explanation:'')
+ }
+ reveal.onclick=()=>choose(answer,true)
+ reset.onclick=()=>{choose(-1);buttons[0].focus()}
+ choose(-1)
+}
+
+function qxStepsLab(el,{steps}){
+ const head=qxLabPart(el,'div','demoActions')
+ const current=qxLabPart(head,'span','demoCount')
+ const jump=qxLabPart(head,'select','demoJump')
+ jump.setAttribute('aria-label','단계 선택')
+ steps.forEach((s,i)=>{qxLabPart(jump,'option','',(i+1)+'. '+s.title).value=String(i)})
+ const page=qxLabPart(el,'div','demoPage')
+ page.setAttribute('aria-live','polite')
+ page.setAttribute('aria-atomic','true')
+ const title=qxLabPart(page,'div','demoTitle'),body=qxLabPart(page,'div','demoText')
+ const actions=qxLabPart(el,'div','demoActions')
+ const prev=qxLabPart(actions,'button','','← 이전')
+ const next=qxLabPart(actions,'button','primary')
+ let index=0
+ function show(i){
+  index=i
+  jump.value=String(i)
+  current.textContent=(i+1)+' / '+steps.length
+  title.textContent=steps[i].title
+  body.textContent=steps[i].body
+  prev.disabled=i===0
+  next.textContent=i===steps.length-1?'처음부터':'다음 →'
+ }
+ jump.onchange=()=>show(Number(jump.value))
+ prev.onclick=()=>show(index-1)
+ next.onclick=()=>show((index+1)%steps.length)
+ head.hidden=actions.hidden=steps.length===1
+ show(0)
+}
+
+function qxPlotLab(el,node){
+ const {expression,xmin,xmax,params}=node
+ const fn=compilePlot(expression)
+ const head=qxLabPart(el,'div','demoActions')
+ qxLabPart(head,'div','demoFormula','y = '+expression)
+ const reset=qxLabPart(head,'button','','초기화')
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+ svg.setAttribute('viewBox','0 0 540 256')
+ svg.setAttribute('role','img')
+ svg.setAttribute('aria-label','y = '+expression+', x 범위 '+xmin+' ~ '+xmax)
+ el.append(svg)
+ const note=qxLabPart(el,'div','demoNote')
+ note.setAttribute('role','status')
+ function slider(name,min,max,step,value){
+  const row=qxLabPart(el,'label','demoSlider')
+  qxLabPart(row,'span','',name)
+  const input=qxLabPart(row,'input','')
+  Object.assign(input,{type:'range',name,min,max,step,defaultValue:String(value)})
+  input.value=input.defaultValue
+  input.setAttribute('aria-label',name==='x'?'그래프에서 살펴볼 x 좌표':name)
+  const out=qxLabPart(row,'output','')
+  return {input,out}
+ }
+ const controls=params.map(p=>slider(p.name,p.min,p.max,p.step,p.value))
+ const probe=slider('x',xmin,xmax,(xmax-xmin)/1000,(xmin+xmax)/2)
+ const values={}
+ const fmt=n=>String(Number(n.toPrecision(6)))
+ const tick=n=>String(Number(n.toPrecision(3)))
+ const valid=n=>Number.isFinite(n)&&Math.abs(n)<=1e300
+ const px=x=>92+432*(x-xmin)/(xmax-xmin)
+ let bottom,top,startMin,startMax
+ const py=y=>220-200*(y-bottom)/(top-bottom)
+ function inspect(){
+  const x=Number(probe.input.value),y=fn(x,values)
+  probe.out.textContent=fmt(x)+' → '+(valid(y)?'y = '+fmt(y):'표시 범위 밖')
+  const ox=px(x),oy=py(y)
+  const show=oy>=20&&oy<=220
+  svg.querySelector('g.demoProbe').innerHTML='<path stroke="var(--red)" opacity=".6" stroke-dasharray="4 4" d="M'+ox+' 20v200"/>'+
+   (show?'<circle cx="'+ox+'" cy="'+oy+'" r="5" fill="var(--red)" stroke="var(--paper)" stroke-width="2"/>':'')
+ }
+ function draw(){
+  controls.forEach(({input,out},i)=>{
+   const n=Number(input.value)
+   values[input.name]=n
+   out.textContent=String(n)
+   if(el.dataset.editing==='true')params[i].value=n
+  })
+  if(el.dataset.editing==='true')el.dataset.spec=JSON.stringify(node)
+  const samples=Array.from({length:433},(_,i)=>fn(xmin+(xmax-xmin)*(i/432),values))
+  const ys=samples.filter(valid).sort((a,b)=>a-b)
+  note.textContent=ys.length?'':'이 범위에는 표시할 함수값이 없어요. 범위나 매개변수를 조정하세요.'
+  // Clip isolated poles without losing the scale of the rest of the curve.
+  // Keep the starting scale as a reference when changing a slider.
+  const cut=Math.floor(ys.length*.02)
+  let lo=ys[0]??-1,hi=ys.at(-1)??1
+  const spread=ys[ys.length-1-cut]-ys[cut]
+  if(spread>0){
+   lo=Math.max(lo,ys[cut]-spread)
+   hi=Math.min(hi,ys[ys.length-1-cut]+spread)
+  }
+  const margin=Math.max((hi-lo)*.08,Math.abs(hi)*1e-12,lo===hi?Math.max(1,Math.abs(lo)*.1):1e-300)
+  // Returning a slider to its initial value must also restore its scale,
+  // even after inspecting a curve with a much greater amplitude.
+  if(ys.length&&startMin===undefined){startMin=lo-margin;startMax=hi+margin}
+  bottom=Math.min(lo-margin,startMin??Infinity)
+  top=Math.max(hi+margin,startMax??-Infinity)
+  let grid='',labels='',d='',previous
+  for(let i=0;i<=4;i++){
+   const x=92+i*108,y=220-i*50
+   grid+='M'+x+' 20v200M92 '+y+'h432'
+   if(i%2===0){
+    labels+='<text x="82" y="'+(y+5)+'" text-anchor="end">'+tick(bottom+(top-bottom)*i/4)+'</text>'
+    labels+='<text x="'+x+'" y="245" text-anchor="'+(i===0?'start':i===4?'end':'middle')+'">'+tick(xmin+(xmax-xmin)*i/4)+'</text>'
+   }
+  }
+  const axes=(xmin<0&&xmax>0?'M'+px(0)+' 20v200':'')+(bottom<0&&top>0?'M92 '+py(0)+'h432':'')
+  samples.forEach((value,i)=>{
+   const y=py(value)
+   if(!valid(value)||y<20||y>220){previous=undefined;return}
+   // A jump across an asymptote should not draw a vertical connecting line.
+   if(previous!==undefined&&Math.abs(previous-y)>90){
+    const mid=py(fn(xmin+(xmax-xmin)*((i-.5)/432),values))
+    if(!Number.isFinite(mid)||Math.abs(mid-(previous+y)/2)>30)previous=undefined
+   }
+   d+=(previous===undefined?'M':'L')+(92+i)+' '+y.toFixed(2)
+   previous=y
+  })
+  // SVG markup contains only calculated numbers and fixed strings.
+  svg.innerHTML='<g fill="currentColor" font-size="14">'+labels+'</g>'+
+   '<path d="'+grid+'" stroke="currentColor" opacity=".14"/><path d="'+axes+'" stroke="currentColor" opacity=".55"/>'+
+   '<path fill="none" stroke="var(--red)" stroke-linejoin="round" stroke-width="3" d="'+d+'"/><g class="demoProbe"></g>'
+  inspect()
+ }
+ for(const {input} of controls)input.oninput=draw
+ probe.input.oninput=inspect
+ reset.onclick=()=>{
+  for(const {input} of [...controls,probe])input.value=input.defaultValue
+  startMin=startMax=undefined
+  draw()
+ }
  draw()
 }

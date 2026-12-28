@@ -17,6 +17,7 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private var mayQuit = false
     private var exporting = false
     private var page: URL!
+    private let manuscriptOrders = ["recent","newest","oldest","title"]
     private func stop(_ reason: String) {
         let alert = NSAlert()
         alert.messageText = "편집기를 열지 못했어요"
@@ -52,7 +53,17 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         let autoMath = UserDefaults.standard.object(forKey:"AutoMath") as? Bool ?? true
-        config.userContentController.addUserScript(WKUserScript(source:"window.initialAutoMath=\(autoMath);",injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        let savedOrder = UserDefaults.standard.string(forKey:"ManuscriptOrder") ?? "recent"
+        let order = manuscriptOrders.contains(savedOrder) ? savedOrder : "recent"
+        // Only expose missing indexes for the named faces offered by this picker.
+        let families = (Bundle.main.object(forInfoDictionaryKey:"EditorFaces") as? String ?? "").components(separatedBy:"|")
+        let available = Set(NSFontManager.shared.availableFontFamilies.map { $0.lowercased().replacingOccurrences(of:" ",with:"") })
+        let missing = families.indices.filter { i in
+            let name = families[i]
+            return !name.isEmpty && !available.contains(name.lowercased().replacingOccurrences(of:" ",with:"")) && NSFont(name:name,size:14) == nil
+        }
+        let preferences = "window.initialAutoMath=\(autoMath);window.initialSort='\(order)';window.missingFaces=\(missing);"
+        config.userContentController.addUserScript(WKUserScript(source:preferences,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         config.userContentController.add(self,name:"editor")
         page = root.appendingPathComponent("ui/index.html")
         web = WKWebView(frame:NSRect(x:0,y:0,width:1280,height:806),configuration:config)
@@ -154,6 +165,12 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage){
         guard message.frameInfo.isMainFrame, web.url?.standardizedFileURL.path == page.standardizedFileURL.path,
             let cmd = message.body as? [String:Any],let action = cmd["action"] as? String else {return}
+        if action == "setSort" {
+            if let order = cmd["sort"] as? String, manuscriptOrders.contains(order) {
+                UserDefaults.standard.set(order,forKey:"ManuscriptOrder")
+            }
+            return
+        }
         if action == "setAutoMath" {
             if let enabled = cmd["enabled"] as? Bool { UserDefaults.standard.set(enabled, forKey:"AutoMath") }
             return

@@ -262,7 +262,8 @@ export function build(local=false,sources){
 
  const write=(f,s)=>fs.writeFileSync('dist/'+f,s)
  const js=file=>fs.readFileSync('assets/'+file+'.js','utf8').replace(/^import .*$/gm,'').replace('export function','function')
- write('app.js','(()=>{'+js('labs')+'\n'+js('reading-time')+'\n'+js('main')+'\n'+js('reader')+'\n'+js('lightbox')+'})();')
+ const demoJS=fs.readFileSync('assets/demo.mjs','utf8').replace(/^export /gm,'')
+ write('app.js','(()=>{'+demoJS+'\n'+js('labs')+'\n'+js('reading-time')+'\n'+js('main')+'\n'+js('reader')+'\n'+js('lightbox')+'})();')
  // Version the assets of the main pages by their actual published bytes.
  // Preserve article URLs, user-authored content and the feed across UI updates.
  const revisions=new Map(['assets/main.css','assets/mark.svg','app.js'].map(file=>{
