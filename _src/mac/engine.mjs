@@ -115,11 +115,15 @@ function snapshot(before,path){
   count++;bytes+=size
  }
 }
-export function desk(send=()=>{},fixture){
+export function desk(send=()=>{},fixture,progress=()=>{}){
+ progress('초안 폴더 확인 중')
  fs.mkdirSync(docs,{mode:0o700,recursive:true})
  const store=storeFor()
+ progress('공개 원고 확인 중')
  const basePosts=new Map(published().map(p=>['a-'+p.slug,p]))
+ progress('티스토리 백업 확인 중',true)
  const hidden=new Map(store.list().filter(p=>p.id!=='owner').map(p=>[p.id,p]))
+ progress('원고 목록 정리 중')
  const layoutFile=base+'home.json'
  const homeState=()=>{
   const state=fs.existsSync(layoutFile)?read(layoutFile):{config:read('home.json'),version:oid(fs.readFileSync('home.json')),rev:0,draft:false}
@@ -270,7 +274,7 @@ export function desk(send=()=>{},fixture){
     }}
    })
    const result=await publishLocked(rows,connection,send,fixture,true)
-   return {items:result.items.map((item,i)=>acknowledge(posts.get(rows[i].localKey),item,rows[i].pending))}
+   return {unchanged:result.unchanged,items:result.items.map((item,i)=>acknowledge(posts.get(rows[i].localKey),item,rows[i].pending))}
   }
   return run(0)
  }
@@ -292,14 +296,18 @@ export function desk(send=()=>{},fixture){
    const available=new Set(publicCards().map(p=>p.slug))
    checkPlacements(config,slug=>available.has(slug))
    const next={...state,config,rev:rev+1,draft:true}
+   let publication
    if(action==='publishHome'){
     const connection=profileInfo().kind
     if(!fixture&&!connection)stop('GitHub 연결이 필요합니다.')
-    const result=publishHome(config,state.version,connection,fixture,receipt('home'))
-    next.version=result.version;next.draft=false
+    publication=publishHome(config,state.version,connection,fixture,receipt('home'))
+    next.version=publication.version;next.draft=false
    }
    write(layoutFile,next)
-   if(action==='publishHome')receipt('home').clear()
+   if(publication){
+    receipt('home').clear()
+    return {...next,unchanged:publication.unchanged}
+   }
    return next
   }
   if(action==='new'){
@@ -349,7 +357,7 @@ export function desk(send=()=>{},fixture){
      const sync=result.unpin&&home.version===result.unpin.before
      if(sync||changed)write(layoutFile,{...home,version:sync?result.unpin.after:home.version,rev:home.rev+1})
     }
-    return acknowledge(p,result,pending)
+    return {...acknowledge(p,result,pending),unchanged:result.unchanged}
    }
    return withdrawing?withLock('home',commit):commit()
   }
@@ -369,7 +377,7 @@ if(process.argv[1]&&fs.existsSync(process.argv[1])&&import.meta.url===pathToFile
  let handle,initialError
  try{
   if(Number(process.versions.node.split('.')[0])<22)stop('Node.js 22 이상을 설치한 뒤 앱을 다시 여세요.')
-  handle=desk(event=>reply({event}))
+  handle=desk(event=>reply({event}),undefined,(boot,backup=false)=>reply({boot,backup}))
  }catch(error){
   initialError=error.forEditor?error.message:
    /private-backups/.test(error.path||'')?'티스토리 백업을 읽지 못했어요. private-backups 폴더와 접근 권한을 확인하세요.':

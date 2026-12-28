@@ -133,14 +133,13 @@ function migrationDesk(){
     el('saveState').textContent='발행됨';scope()
    }
    dialog.close()
-   toast(res.items.length+'편을 암호화해 GitHub에 발행했어요. 사이트 반영까지 잠시 걸려요.')
+   await showPublished(res,res.items.length+'편을 암호화해 GitHub에 발행했어요. 사이트 반영까지 잠시 걸려요.')
   }catch(error){
    step(false);msg.textContent=error.message+' 비밀번호를 다시 입력해 주세요.'
    return
   }finally{
    publishing=false;go.disabled=close.disabled=back.disabled=false;dialog.removeAttribute('aria-busy')
   }
-  await refresh()
  })
 }
 migrationDesk()

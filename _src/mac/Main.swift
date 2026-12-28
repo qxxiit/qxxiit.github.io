@@ -6,6 +6,11 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private var window: NSWindow!
     private var web: WKWebView!
     private var active: Process?
+    private var discovery: (id: Int, worker: Process)?
+    private func stopDiscovery() {
+        if let running = discovery?.worker, running.isRunning {running.terminate()}
+        discovery = nil
+    }
     private var engine = "", sourceDir = "", nodePath = ""
     private let writer = DispatchQueue(label: "editor.requests",qos:.userInitiated)
     private var closing = false
@@ -89,12 +94,13 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     }
     // The user may grant access to the known project through the standard
     // macOS folder chooser. Never switch to a different workspace implicitly.
-    private func chooseProject(id:Int){
-        let folder = URL(fileURLWithPath:sourceDir,isDirectory:true).standardizedFileURL
+    private func chooseProject(id:Int,backup:Bool){
+        let project = URL(fileURLWithPath:sourceDir,isDirectory:true).standardizedFileURL
+        let folder = backup ? project.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("private-backups",isDirectory:true) : project
         let panel = NSOpenPanel()
-        panel.title = "원고 폴더 연결"
+        panel.title = backup ? "티스토리 백업 연결" : "원고 폴더 연결"
         panel.prompt = "이 폴더 선택"
-        panel.message = "qxxiit-pages 안의 _src 폴더를 선택하세요. 원고를 읽고 이 폴더에 초안을 저장합니다."
+        panel.message = backup ? "잠긴 글을 불러올 기존 private-backups 폴더를 선택하세요." : "qxxiit-pages 안의 _src 폴더를 선택하세요. 원고를 읽고 이 폴더에 초안을 저장합니다."
         panel.directoryURL = folder
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -105,7 +111,7 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                 self.deliver(["id":id,"ok":true,"value":false]);return
             }
             guard chosen.standardizedFileURL.path == folder.path else {
-                self.deliver(["id":id,"ok":false,"error":"qxxiit-pages 안의 _src 폴더를 선택하세요."]);return
+                self.deliver(["id":id,"ok":false,"error":backup ? "기존 private-backups 폴더를 선택하세요." : "qxxiit-pages 안의 _src 폴더를 선택하세요."]);return
             }
             self.deliver(["id":id,"ok":true,"value":true])
         }
@@ -165,10 +171,17 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                     closing = false; NSApp.reply(toApplicationShouldTerminate:false);return
                 }
             }
+            stopDiscovery()
             mayQuit = true; NSApp.reply(toApplicationShouldTerminate:true);return
         }
         if action == "device" {NSWorkspace.shared.open(URL(string:"https://github.com/login/device")!);return}
-        if action == "chooseProject", let id = cmd["id"] as? Int {chooseProject(id:id);return}
+        if action == "chooseProject", let id = cmd["id"] as? Int {
+            chooseProject(id:id,backup:cmd["backup"] as? Bool == true);return
+        }
+        if action == "cancelStartup" {
+            if let id = cmd["request"] as? Int, discovery?.id == id {stopDiscovery()}
+            return
+        }
         if action == "exportMarkdown", let id = cmd["id"] as? Int {saveMarkdown(cmd,id:id);return}
         if action == "view" || action == "copy" {
             guard let raw = cmd["url"] as? String,let url = URL(string:raw),url.scheme=="https",
@@ -197,8 +210,15 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         // Only initial, read-only discovery may be retried while a system
         // prompt is pending. Mutations always run on the serial queue.
         let initial = action == "list" && (cmd["startup"] as? Bool == true)
+        if initial {
+            stopDiscovery()
+            discovery = (id,worker)
+        }
         let queue = initial ? DispatchQueue.global(qos:.userInitiated) : writer
         queue.async {
+            defer {
+                if initial {DispatchQueue.main.async {if self.discovery?.id == id {self.discovery = nil}}}
+            }
             func fail(_ msg:String) {
                 DispatchQueue.main.async {self.deliver(["id":id,"ok":false,"error":msg])}
             }
@@ -221,6 +241,10 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                 worker.currentDirectoryURL = URL(fileURLWithPath:project,isDirectory:true)
                 try worker.run()
                 DispatchQueue.main.async {
+                    if initial && self.discovery?.id != id {
+                        if worker.isRunning {worker.terminate()}
+                        return
+                    }
                     if !initial {self.active = worker}
                     if action == "list" {self.window.title = "Qxxiit Editor · 원고 읽기 준비 중"}
                 }
@@ -235,7 +259,13 @@ final class Editor: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
                         let line = buffer.prefix(upTo:end)
                         if let response = try JSONSerialization.jsonObject(with:line) as? [String:Any] {
                             if let stage=response["boot"] as? String {
-                                if action == "list" {DispatchQueue.main.async {self.window.title = "Qxxiit Editor · " + stage}}
+                                if action == "list" {DispatchQueue.main.async {
+                                    guard !initial || self.discovery?.id == id else {return}
+                                    self.window.title = "Qxxiit Editor · " + stage
+                                    if initial, let backup = response["backup"] as? Bool {
+                                        self.deliver(["startup":id,"stage":stage,"backup":backup])
+                                    }
+                                }}
                                 buffer.removeSubrange(...end)
                                 continue
                             }

@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
+import {isDeepStrictEqual} from 'node:util'
 import {execFileSync,spawn} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {normalizeHome} from '../home.mjs'
@@ -146,10 +147,10 @@ function checkout(kind,fixture,withPosts=false){
     git('update-index','--add','--cacheinfo','100644,'+sha+','+key)
    }
    const tree=git('write-tree')
-   if(tree===git('rev-parse',parent+'^{tree}'))return parent
+   if(tree===git('rev-parse',parent+'^{tree}'))return {sha:parent,unchanged:true}
    const sha=git('-c','user.name=qxxiit','-c','user.email=qxxiit@users.noreply.github.com','commit-tree',tree,'-p',parent,'-m',subject)
    try{git('push','--quiet',url,sha+':refs/heads/master')}catch{stop('발행 실패. 로그인 권한과 네트워크를 확인하세요. 다른 변경이 먼저 도착했다면 다시 시도하세요.')}
-   return sha
+   return {sha,unchanged:false}
   }
   return {url,git,close,entries,read,tmp,commit}
  }catch(e){close();if(e.forEditor)throw e;stop('GitHub 저장소에 연결할 수 없습니다. 네트워크 또는 Git 인증을 확인하세요.')}
@@ -258,10 +259,14 @@ function publicSource(repo,name,post){
  if(repo.entries.has(name)){
   // Retain custom frontmatter from this public version, never arbitrary
   // fields on a local draft. Removed options must disappear when reset.
-  const header=/^---\r?\n(.*?)\r?\n---\r?\n/.exec(repo.read(name).toString())
+  const bytes=repo.read(name),source=bytes.toString()
+  const header=/^---\r?\n(.*?)\r?\n---\r?\n/.exec(source)
   if(!header)stop('발행된 글의 속성을 읽을 수 없어요.')
   original=JSON.parse(header[1])
+  const previous={...original}
   for(const key of ['format',...Object.keys(normalizePostOptions())])delete original[key]
+  // Retain the exact encrypted source when only JSON field order would change.
+  if(source.slice(header[0].length)===body&&isDeepStrictEqual(previous,{...original,...meta}))return bytes
  }
  return Buffer.from('---\n'+JSON.stringify({...original,...meta})+'\n---\n'+body)
 }
@@ -331,8 +336,7 @@ export function publishHome(config,expected,kind,fixture,pending){
   checkVersion(repo,'_src/home.json',expected,pending)
   const files=publicFiles(repo,null,null,config)
   const version=stage(pending,'_src/home.json',expected,files.get('_src/home.json'))
-  const sha=repo.commit(files,'Update blog pages and CV')
-  return {version,sha}
+  return {version,...repo.commit(files,'Update blog pages and CV')}
  }finally{repo.close()}
 }
 function checkPost({title,date,body}){
@@ -436,8 +440,7 @@ export async function publishLocked(rows,kind,notice=()=>{},fixture,batch=false)
   }
   files.set('protected-index.json',indexBytes(ids))
   notice({message:'확인한 잠긴 글을 GitHub에 발행하는 중…'})
-  const sha=repo.commit(files,'Publish password-protected articles')
-  return {sha,items}
+  return {items,...repo.commit(files,'Publish password-protected articles')}
  }finally{repo.close()}
 }
 export async function publish({key,post,secret,expected,kind,pass,confirm,slug},notice=()=>{},fixture,pending){
@@ -445,8 +448,8 @@ export async function publish({key,post,secret,expected,kind,pass,confirm,slug},
  const targetVersion=from?null:expected
  if(secret){
   const row={key:post.lockId??key,localKey:key,from,pass,confirm,expected:targetVersion,pending,load:()=>post}
-  const {sha,items}=await publishLocked([row],kind,notice,fixture)
-  return {sha,...items[0]}
+  const {items,...result}=await publishLocked([row],kind,notice,fixture)
+  return {...result,...items[0]}
  }
  checkPost(post)
  const {title,date,body,tag,subject,summary,created}=post
@@ -491,7 +494,6 @@ export async function publish({key,post,secret,expected,kind,pass,confirm,slug},
   for(const [photo,bytes] of photos)files.set(photo,bytes)
   const version=stage(pending,name,targetVersion,files.get(name))
   notice({message:'GitHub에 발행하는 중…'})
-  const sha=repo.commit(files,'Publish '+slug)
-  return {sha,version,link:'https://qxxiit.github.io/'+slug+'.html'}
+  return {...repo.commit(files,'Publish '+slug),version,link:'https://qxxiit.github.io/'+slug+'.html'}
  }finally{repo.close()}
 }

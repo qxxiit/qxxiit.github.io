@@ -119,7 +119,7 @@ async function saveLayout(publish=false){
  try{
   const next=await api(publish?'publishHome':'saveHome',{rev:layoutState.rev,input:layoutValues()})
   layoutState={...layoutState,...next};layoutDirty=false;confirmLayout=false
-  layoutStatus(publish?'GitHub에 반영했어요. 사이트 갱신까지 잠시 걸립니다.':'Mac에 저장했어요. 공개 사이트는 그대로입니다.')
+  layoutStatus(publish?publicationMessage(next,'GitHub에 반영했어요. 사이트 갱신까지 잠시 걸립니다.'):'Mac에 저장했어요. 공개 사이트는 그대로입니다.')
   return true
  }catch(error){layoutStatus(error.message);confirmLayout=false;return false}
  finally{layoutBusy=false;layoutStatus(el('layoutStatus').textContent)}

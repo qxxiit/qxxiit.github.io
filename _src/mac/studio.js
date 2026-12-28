@@ -9,21 +9,34 @@ const isPlain=()=>writingFormat==='text'
 const cursors=new Map()
 let counter=0,current=null,entries=[],auth={},tab='all',working=false,loginBusy=false,publishing=false,afterLogin=false
 let dirty=false,timer,previewTimer,noticeTimer,version=0,saving=null
+let startupRequest=0,readingBackup=false
 function post(action,extra={}){window.webkit.messageHandlers.editor.postMessage(JSON.parse(JSON.stringify({action,...extra})))}
 function api(action,extra={}){
  const id=++counter
  return new Promise((resolve,reject)=>{
   const request={resolve,reject}
   pending.set(id,request)
-  if(action==='list'&&extra.startup)request.timeout=setTimeout(()=>{
-   if(!pending.delete(id))return
-   reject(Error('원고 폴더 연결이 지연되고 있어요. macOS 접근 요청에 응답한 뒤 다시 시도하세요.'))
-  },20000)
+  if(action==='list'&&extra.startup){
+   startupRequest=id
+   request.timeout=setTimeout(()=>{
+    if(!pending.delete(id))return
+    post('cancelStartup',{request:id})
+    reject(Error('폴더 연결이 지연되고 있어요. 접근 요청에 응답한 뒤 다시 시도하세요.'))
+   },20000)
+  }
   try{post(action,{...extra,id})}
   catch(error){pending.delete(id);clearTimeout(request.timeout);reject(error)}
  })
 }
 window.receive=reply=>{
+ if(reply.startup){
+  if(reply.startup===startupRequest&&pending.has(reply.startup)){
+   readingBackup=reply.backup
+   el('startupTitle').textContent=reply.stage
+   if(!el('startupHelp').hidden)startupHelp(el('startupHint').textContent)
+  }
+  return
+ }
  if(reply.event){
   const ev=reply.event
   if(ev.device){
@@ -62,11 +75,14 @@ function draw(){
  })
  const left=shown.filter(p=>p.secret&&!p.live).length
  el('counts').textContent=shown.length+'편'+(left?'  ·  잠긴 글 '+left+'편 미발행':'')
- const list=el('items'),scroll=list.scrollTop;list.replaceChildren()
+ const list=el('items'),scroll=list.scrollTop
+ const keyboardRow=list.contains(document.activeElement)?document.activeElement.dataset.entry:null
+ list.replaceChildren()
  for(const p of shown){
   const b=document.createElement('button'),title=document.createElement('strong'),meta=document.createElement('small'),tag=document.createElement('span')
   b.className='entry'+(current?.key===p.key?' selected':'')
   if(current?.key===p.key)b.setAttribute('aria-current','true')
+  b.dataset.entry=p.key
   b.onclick=()=>switchTo(p.key)
   title.textContent=p.title?.trim()||p.suggestedTitle||'제목 없음'
   tag.textContent=p.draft?'초안':p.live?'발행됨':'미발행'
@@ -77,6 +93,7 @@ function draw(){
   b.append(title,meta);list.append(b)
  }
  list.scrollTop=scroll
+ if(keyboardRow)([...list.children].find(b=>b.dataset.entry===keyboardRow)||el('search')).focus({preventScroll:true})
  if(!shown.length)list.textContent='조건에 맞는 글이 없습니다.'
 }
 function connection(){
@@ -619,11 +636,19 @@ el('publishForm').onsubmit=async ev=>{
   openedScope=scopeOf(current);current.liveVisibility=openedScope
   el('visibility').value=openedScope;el('slug').value=current.slug||''
   el('saveState').textContent='발행됨';scope()
-  toast('GitHub에 발행했어요. 사이트에 반영되기까지 잠시 걸립니다.')
-  await refresh()
+  await showPublished(res,'GitHub에 발행했어요. 사이트에 반영되기까지 잠시 걸립니다.')
  }catch(e){
   el('result').textContent=e.message;el('setPassword').hidden=!current.secret
  }finally{publishing=false;el('cancel').disabled=el('send').disabled=false}
+}
+function publicationMessage(res,message){
+ return res.unchanged?'이미 GitHub와 같은 내용이에요. 새 커밋을 만들지 않았어요.':message
+}
+async function showPublished(res,message){
+ const text=publicationMessage(res,message)
+ toast(text)
+ try{await refresh()}
+ catch{toast(text+' 원고 목록을 갱신하지 못했어요. 앱을 다시 열어 주세요.')}
 }
 el('first').oninput=()=>{el('send').textContent='잠그고 발행'}
 el('confirm').onclose=()=>{el('first').value=el('second').value=''}
@@ -641,11 +666,52 @@ el('disconnect').onclick=safeAction(async()=>{await api('disconnect');await refr
 el('publish').onclick=beginPublish
 el('view').onclick=()=>post('view',{url:current.link})
 el('copy').onclick=()=>{post('copy',{url:current.link});toast('글 링크를 복사했어요.')}
-el('toggle').onclick=()=>el('shell').classList.toggle('collapsed')
+function setSidebar(open){
+ el('shell').classList.toggle('collapsed',!open)
+ el('toggle').setAttribute('aria-expanded',String(open))
+ el('toggle').title=(open?'사이드바 접기':'사이드바 펼치기')+'  ⌘\\'
+}
+function returnToPaper(){
+ if(!current)el('start').focus()
+ else if(el('panes').dataset.mode==='preview')el('preview').focus({preventScroll:true})
+ else focusBody()
+}
+el('toggle').onclick=()=>{
+ const inRail=el('rail').contains(document.activeElement)
+ if(focused){toggleFocus();setSidebar(true);return}
+ setSidebar(el('shell').classList.contains('collapsed'))
+ if(inRail)returnToPaper()
+}
+el('showKeys').onclick=()=>{
+ if(!el('fileMenu').hidden){hideMenus();el('fileButton').focus()}
+ el('keySheet').showModal()
+}
+el('closeKeys').onclick=()=>el('keySheet').close()
 el('details').onclick=properties.toggle
 el('new').onclick=el('createDoc').onclick=el('start').onclick=()=>switchTo(null)
-el('fromBackup').onclick=()=>{el('shell').classList.remove('collapsed');tab='secret';selected('filter','tab',tab);el('search').value='';draw();el('search').focus()}
-el('search').oninput=draw
+el('fromBackup').onclick=()=>{setSidebar(true);tab='secret';selected('filter','tab',tab);el('search').value='';draw();el('search').focus()}
+el('search').oninput=()=>{el('items').scrollTop=0;draw()}
+el('search').onkeydown=el('items').onkeydown=async e=>{
+ if(e.defaultPrevented||e.metaKey||e.altKey||e.ctrlKey||e.shiftKey||e.isComposing||e.keyCode===229)return
+ const list=el('items'),input=el('search'),row=e.target.closest('.entry')
+ if(e.key==='Escape'){
+  e.preventDefault();input.value='';draw();returnToPaper();return
+ }
+ if(e.key==='Enter'){
+  e.preventDefault()
+  const key=(row||list.firstElementChild)?.dataset.entry
+  if(!key||e.repeat||working)return
+  await switchTo(key)
+  if(current?.key===key&&!working)returnToPaper()
+  return
+ }
+ if(!['ArrowUp','ArrowDown'].includes(e.key)||!list.firstElementChild)return
+ e.preventDefault()
+ const next=e.key==='ArrowUp'?(row?row.previousElementSibling||input:list.lastElementChild)
+  :(row?row.nextElementSibling||row:list.firstElementChild)
+ next.focus({preventScroll:true})
+ if(next!==input)next.scrollIntoView({block:'nearest'})
+}
 for(const id of ['preview','oldBody'])el(id).onclick=e=>{if(e.target.closest('a'))e.preventDefault()}
 for(const f of fields)el(f).oninput=change
 function chooseScope(next){
@@ -838,7 +904,7 @@ for(const b of el('format').querySelectorAll('button')){
  b.onmousedown=e=>e.preventDefault()
  if(b.dataset.tool)b.onclick=()=>formatText(b.dataset.tool)
 }
-let matchIndex=0,matchPositions=[]
+let matchIndex=0,matchPositions=[],visitedMatch=false
 const plainReplace=all=>{
  if(!current||!el('find').value||working||importingImages)return
  searchBody(false)
@@ -847,7 +913,13 @@ const plainReplace=all=>{
  const matches=all?matchPositions:[matchPositions[matchIndex]]
  if(isVisual()){
   visual.replace(matches,replacement)
-  searchBody(!all)
+  searchBody(false)
+  if(!all){
+   // The replaced range collapses after the insertion. Skip matches inside
+   // the new text, just as in the source editor.
+   matchIndex=Math.max(0,matchPositions.findIndex(r=>r.compareBoundaryPoints(Range.START_TO_START,matches[0])>=0))
+   searchBody(true)
+  }
   if(all)toast(matches.length+'곳을 바꿨어요. ⌘Z로 되돌릴 수 있어요.')
   return
  }
@@ -878,7 +950,17 @@ el('replaceToggle').onclick=()=>{
 }
 el('replaceOne').onclick=()=>plainReplace(false)
 el('replaceAll').onclick=()=>plainReplace(true)
-el('replaceValue').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();plainReplace(false)}}
+function searchKey(e){
+ if(e.defaultPrevented||e.key!=='Enter'||e.isComposing||e.keyCode===229)return
+ e.preventDefault()
+ if(e.metaKey||e.ctrlKey||e.altKey)return
+ if(e.currentTarget===el('replaceValue')&&!e.shiftKey){
+  // One deliberate press replaces one occurrence, even if the key is held.
+  if(e.repeat)return
+  try{plainReplace(false)}finally{e.currentTarget.focus({preventScroll:true})}
+ }else searchBody(true,e.shiftKey?-1:visitedMatch?1:0)
+}
+el('replaceValue').onkeydown=el('find').onkeydown=searchKey
 function searchBody(jump,delta=0){
  const term=el('find').value,all=[]
  if(term&&isVisual())all.push(...visual.find(term))
@@ -888,13 +970,21 @@ function searchBody(jump,delta=0){
  }
  matchPositions=all;el('replaceAll').disabled=el('replaceOne').disabled=!all.length
  if(all.length)matchIndex=(matchIndex+all.length+delta)%all.length
- else matchIndex=0
+ else{matchIndex=0;visitedMatch=false}
  el('matches').textContent=term?(all.length?(matchIndex+1)+' / '+all.length:'결과 없음'):''
  el('prevMatch').disabled=el('nextMatch').disabled=!all.length
+ if(jump&&all.length)visitedMatch=true
+ if(visitedMatch&&isVisual()&&window.CSS?.highlights&&window.Highlight)
+  CSS.highlights.set('qx-find',new Highlight(all[matchIndex]))
+ else window.CSS?.highlights?.delete('qx-find')
  if(!jump||!all.length)return
  const pos=all[matchIndex],box=bodyField
- if(isVisual()){el('visualBody').focus({preventScroll:true});visual.select(pos,true);return}
- box.focus();box.setSelectionRange(pos,pos+term.length)
+ const field=document.activeElement===el('replaceValue')?el('replaceValue'):el('find')
+ if(isVisual()){
+  el('visualBody').focus({preventScroll:true});visual.select(pos,true)
+  field.focus({preventScroll:true});return
+ }
+ box.setSelectionRange(pos,pos+term.length)
  // Mirror wrapping and line breaks to keep the selected occurrence visible.
  const mirror=document.createElement('div'),css=getComputedStyle(box)
  Object.assign(mirror.style,{position:'absolute',top:'0',visibility:'hidden',width:box.clientWidth+'px',
@@ -904,25 +994,28 @@ function searchBody(jump,delta=0){
  document.body.append(mirror)
  box.scrollTop=Math.max(0,mirror.offsetHeight-box.clientHeight/2)
  mirror.remove()
+ field.focus({preventScroll:true})
 }
 function closeSearch(){
  el('replacement').hidden=el('findBar').hidden=true
  el('replaceToggle').setAttribute('aria-expanded','false')
  el('replaceValue').value=el('find').value=''
- matchIndex=0;matchPositions=[]
+ matchIndex=0;matchPositions=[];visitedMatch=false
+ window.CSS?.highlights?.delete('qx-find')
 }
 function openSearch(){
  if(!current)return
  if(el('panes').dataset.mode==='preview')mode('split')
  const selected=isVisual()?visual.selected:bodyField.value.slice(bodyField.selectionStart,bodyField.selectionEnd)
  el('findBar').hidden=false
- if(selected&&selected.length<180&&!selected.includes('\n'))el('find').value=selected
+ if(selected&&selected.length<180&&!selected.includes('\n')&&selected!==el('find').value){
+  el('find').value=selected;matchIndex=0;visitedMatch=false
+ }
  searchBody(false);el('find').focus();el('find').select()
 }
 el('showFind').onclick=openSearch
 el('closeFind').onclick=()=>{closeSearch();focusBody()}
-el('find').oninput=()=>{matchIndex=0;searchBody(false)}
-el('find').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();searchBody(true,e.shiftKey?-1:0)}}
+el('find').oninput=()=>{matchIndex=0;visitedMatch=false;searchBody(false)}
 el('nextMatch').onclick=()=>searchBody(true,1)
 el('prevMatch').onclick=()=>searchBody(true,-1)
 function asDataURL(file){
@@ -1067,8 +1160,13 @@ function runCommand(action){
  if(!el('startup').hidden||working||document.querySelector('dialog[open]'))return
  if(action==='library'){
   if(focused)toggleFocus()
-  el('shell').classList.remove('collapsed');el('search').focus();el('search').select()
+  setSidebar(true);el('search').focus();el('search').select()
  }else if(action==='find')openSearch()
+ else if(action==='replace'){
+  openSearch()
+  if(el('replacement').hidden)el('replaceToggle').click()
+  else el('replaceValue').focus()
+ }
  else if(action==='toggleFocus')toggleFocus()
  else if(['edit','split','preview'].includes(action)){
   if(focused)toggleFocus()
@@ -1080,9 +1178,17 @@ function runCommand(action){
  else if(['importDoc','exportDoc','saveDoc','revisions'].includes(action))el(action).click()
 }
 document.onkeydown=e=>{
- if(e.isComposing||e.keyCode===229)return
+ if(e.defaultPrevented||e.isComposing||e.keyCode===229)return
  const key=e.code?.replace(/^(Key|Digit)/,'').toLowerCase()||e.key.toLowerCase()
- if(e.metaKey&&key==='s'&&el('layout').open){e.preventDefault();saveLayout();return}
+ if(e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&key==='s'&&el('layout').open){e.preventDefault();saveLayout();return}
+ if(e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&key==='slash'){
+  e.preventDefault()
+  if(e.repeat||!el('startup').hidden||working)return
+  if(el('keySheet').open)el('keySheet').close()
+  else if(!document.querySelector('dialog[open]'))el('showKeys').click()
+  return
+ }
+ if(e.key==='Enter'&&(e.repeat||e.metaKey)&&el('confirm').open){e.preventDefault();return}
  if(document.querySelector('dialog[open]'))return
  if(e.key==='Escape'){
   if(document.querySelector('.popup:not([hidden])'))hideMenus()
@@ -1091,7 +1197,17 @@ document.onkeydown=e=>{
   else if(focused)toggleFocus()
   return
  }
- if(!e.metaKey||e.altKey||e.ctrlKey||working)return
+ if(!e.metaKey||e.ctrlKey||working)return
+ if(e.altKey){
+  if(current&&!e.shiftKey&&key==='f'){e.preventDefault();runCommand('replace')}
+  return
+ }
+ if(!e.shiftKey&&key==='backslash'){
+  e.preventDefault()
+  if(!e.repeat&&el('startup').hidden)el('toggle').click()
+  return
+ }
+ if(key==='enter'&&(e.repeat||e.target.closest('#rail,#findBar,#replacement'))){e.preventDefault();return}
  if(current&&e.shiftKey&&key==='i'){e.preventDefault();properties.toggle();return}
  if(current&&['Equal','Minus','Digit0'].includes(e.code)){
   e.preventDefault();zoomText(e.code==='Digit0'?0:e.code==='Minus'?-1:1);return
@@ -1111,14 +1227,17 @@ window.finishEditing=()=>{
 }
 let connecting=false
 function startupHelp(message){
- el('startupTitle').textContent=connecting?'원고 폴더 연결을 기다리고 있어요':'원고 폴더를 확인해 주세요'
+ const label=readingBackup?'티스토리 백업':'원고 폴더'
+ el('startupTitle').textContent=label+(connecting?' 연결을 기다리고 있어요':readingBackup?'을 확인해 주세요':'를 확인해 주세요')
+ el('folderHint').textContent=readingBackup?'잠긴 글을 읽으려면 기존 private-backups 폴더를 선택하세요.':'qxxiit-pages 안의 기존 _src 폴더를 선택하세요.'
+ el('chooseProject').textContent=label+' 선택…'
  el('startupHint').textContent=message
  el('startupHelp').hidden=false
  el('retryLoad').disabled=connecting
 }
 window.startEditor=async()=>{
  if(connecting||el('startup').hidden)return
- connecting=true
+ connecting=true;readingBackup=false
  el('rail').inert=el('top').inert=true
  selected('filter','tab',tab);mode('split')
  el('saveState').textContent='목록 확인 중…'
@@ -1142,9 +1261,17 @@ el('chooseProject').onclick=async()=>{
  const button=el('chooseProject')
  button.disabled=true
  try{
-  if(await api('chooseProject')){
-   if(connecting)startupHelp('폴더를 선택했어요. macOS 접근 요청이 열려 있으면 먼저 응답하세요.')
-   else await window.startEditor()
+  if(await api('chooseProject',{backup:readingBackup})&&!el('startup').hidden){
+   // A folder picker may unblock an outstanding request. Retry only a
+   // read-only startup, never a save or publication.
+   const request=pending.get(startupRequest)
+   if(request){
+    clearTimeout(request.timeout)
+    pending.delete(startupRequest)
+    post('cancelStartup',{request:startupRequest})
+    request.reject(Error('폴더를 다시 연결하고 있어요.'))
+    setTimeout(window.startEditor,0)
+   }else await window.startEditor()
   }
  }catch(error){startupHelp(error.message)}
  finally{button.disabled=false}

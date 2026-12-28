@@ -9,15 +9,15 @@
 <div id="shell">
  <section id="rail">
   <div class="brand"><img src="mark.svg" width="25" height="25" alt="">qxxiit <span>Editor</span><button id="new" title="새 글  ⌘N" aria-label="새 글">＋</button></div>
-  <input id="search" type="search" placeholder="제목 · 키워드 · 주제 · 시리즈 검색" aria-label="제목 · 키워드 · 주제 · 시리즈 검색" title="보관함 검색  ⇧⌘F">
+  <input id="search" type="search" placeholder="제목 · 키워드 · 주제 · 시리즈 검색" aria-label="제목 · 키워드 · 주제 · 시리즈 검색" title="보관함 검색  ⇧⌘F" aria-keyshortcuts="Meta+Shift+F" aria-controls="items" aria-describedby="libraryHint">
   <div class="switch" id="filter"><button data-tab="all" class="chosen">전체</button><button data-tab="public">공개</button><button data-tab="protected">보호</button><button data-tab="private">비공개</button><button data-tab="draft">초안</button></div>
-  <div id="counts"></div><div id="items"></div>
+  <div id="libraryCount"><span id="counts" role="status"></span><span id="libraryHint">↑↓ 이동 · ↵ 열기</span></div><div id="items" role="group" aria-label="원고 목록"></div>
   <button id="layoutButton">페이지 편집 <span class="chevron">›</span></button>
   <button id="studioButton">작품 관리 <span class="chevron">›</span></button>
   <button id="account"><i></i><span id="authLabel">GitHub 연결</span><span class="chevron">›</span></button>
  </section>
  <section id="desk">
-  <div id="top"><button id="toggle" aria-label="사이드바" title="사이드바 접기">
+  <div id="top"><button id="toggle" aria-label="사이드바" aria-controls="rail" aria-expanded="true" title="사이드바 접기  ⌘\">
   <svg width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="16" height="14" rx="3"/><path d="M6 1v14"/></svg></button>
   <div class="dropdown"><button id="fileButton" aria-controls="fileMenu" aria-expanded="false">원고 ⌄</button>
    <div id="fileMenu" class="popup" hidden>
@@ -30,6 +30,8 @@
     <hr>
     <button id="showFind" disabled>본문에서 찾기 <kbd>⌘F</kbd></button>
     <button id="focus" disabled>집중 모드 <kbd>⇧⌘D</kbd></button>
+    <hr>
+    <button id="showKeys" aria-keyshortcuts="Meta+/" aria-haspopup="dialog">키보드 단축키 <kbd>⌘/</kbd></button>
    </div>
    <input id="mdFile" type="file" accept=".md,.markdown,.txt,.qxxiit" hidden>
   </div>
@@ -135,12 +137,12 @@
    </div>
    <div id="findBar" hidden>
     <input id="find" type="search" placeholder="본문에서 찾기" aria-label="본문에서 찾기" spellcheck="false">
-    <output id="matches"></output><button id="prevMatch" title="이전  ⇧↵" aria-label="이전">↑</button><button id="nextMatch" title="다음  ↵" aria-label="다음">↓</button>
-    <button id="replaceToggle" aria-expanded="false" aria-controls="replacement">바꾸기</button><button id="closeFind">닫기 <kbd>esc</kbd></button>
+    <output id="matches"></output><button id="prevMatch" title="이전  ⇧↵ 또는 ⇧⌘G" aria-label="이전">↑</button><button id="nextMatch" title="다음  ↵ 또는 ⌘G" aria-label="다음">↓</button>
+    <button id="replaceToggle" title="찾아 바꾸기  ⌥⌘F" aria-expanded="false" aria-controls="replacement">바꾸기</button><button id="closeFind">닫기 <kbd>esc</kbd></button>
    </div>
    <div id="replacement" hidden>
     <input id="replaceValue" type="text" aria-label="바꿀 내용" placeholder="바꿀 내용">
-    <button id="replaceOne">하나 바꾸기</button><button id="replaceAll">모두 바꾸기</button>
+    <button id="replaceOne" title="바꿀 내용에서 ↵">하나 바꾸기</button><button id="replaceAll">모두 바꾸기</button>
    </div>
    <div id="panes" data-mode="split">
     <div id="visualBody" role="textbox" aria-label="서식 본문" aria-multiline="true" contenteditable="true" spellcheck="false" autocorrect="off" autocapitalize="off" hidden></div>
@@ -155,7 +157,7 @@
    <h1 id="startupTitle">원고를 불러오고 있어요</h1>
    <p id="startupHint">이 Mac에 저장한 원고와 발행 기록을 확인합니다.</p>
    <div id="startupHelp" hidden>
-    <p>macOS에서 문서 폴더 접근을 요청하면 허용해 주세요.<br>요청이 보이지 않으면 아래에서 qxxiit-pages의 _src 폴더를 선택하세요.</p>
+    <p id="folderHint"></p>
     <button id="chooseProject" class="accent">원고 폴더 선택…</button>
     <button id="retryLoad">다시 읽기</button>
    </div>
@@ -164,6 +166,39 @@
  </section>
 </div>
 <!--LAYOUT-->
+<dialog id="keySheet" aria-labelledby="keyHeading">
+ <header><h2 id="keyHeading">키보드 단축키</h2><button id="closeKeys" autofocus>닫기 <kbd>esc</kbd></button></header>
+ <div class="keyGroups">
+  <section><h3>원고</h3><dl>
+   <dt>새 글</dt><dd><kbd>⌘N</kbd></dd>
+   <dt>가져오기 · 내보내기</dt><dd><kbd>⌘O</kbd> <kbd>⇧⌘S</kbd></dd>
+   <dt>Mac에 저장</dt><dd><kbd>⌘S</kbd></dd>
+   <dt>글 속성</dt><dd><kbd>⇧⌘I</kbd></dd>
+   <dt>발행 전 확인</dt><dd><kbd>⌘↵</kbd></dd>
+  </dl></section>
+  <section><h3>탐색</h3><dl>
+   <dt>보관함 검색</dt><dd><kbd>⇧⌘F</kbd></dd>
+   <dt>검색 결과 이동 · 열기</dt><dd><kbd>↑</kbd> <kbd>↓</kbd> <kbd>↵</kbd></dd>
+   <dt>본문 찾기</dt><dd><kbd>⌘F</kbd></dd>
+   <dt>다음 · 이전 결과</dt><dd><kbd>⌘G</kbd> <kbd>⇧⌘G</kbd></dd>
+   <dt>찾아 바꾸기</dt><dd><kbd>⌥⌘F</kbd></dd>
+  </dl></section>
+  <section><h3>서식 편집 · Markdown</h3><dl>
+   <dt>굵게 · 기울임</dt><dd><kbd>⌘B</kbd> <kbd>⌘I</kbd></dd>
+   <dt>링크</dt><dd><kbd>⌘K</kbd></dd>
+   <dt>수식 · 코드</dt><dd><kbd>⇧⌘M</kbd> <kbd>⇧⌘C</kbd></dd>
+   <dt>LaTeX 자동 변환</dt><dd><kbd>space</kbd> 또는 <kbd>tab</kbd></dd>
+   <dt>실행 취소 · 다시 실행</dt><dd><kbd>⌘Z</kbd> <kbd>⇧⌘Z</kbd></dd>
+  </dl></section>
+  <section><h3>보기</h3><dl>
+   <dt>편집 · 나란히 · 미리보기</dt><dd><kbd>⌘1</kbd> <kbd>⌘2</kbd> <kbd>⌘3</kbd></dd>
+   <dt>사이드바 접기 · 펼치기</dt><dd><kbd>⌘\</kbd></dd>
+   <dt>집중 모드</dt><dd><kbd>⇧⌘D</kbd></dd>
+   <dt>확대 · 축소 · 원래 크기</dt><dd><kbd>⌘+</kbd> <kbd>⌘−</kbd> <kbd>⌘0</kbd></dd>
+   <dt>키보드 단축키</dt><dd><kbd>⌘/</kbd></dd>
+  </dl></section>
+ </div>
+</dialog>
 <dialog id="historyDialog" aria-labelledby="historyTitle">
  <div class="eyebrow">ON THIS MAC</div><h2 id="historyTitle">이전 버전</h2>
  <p>이 Mac에 저장한 버전입니다. 복원하면 현재 초안의 주소와 공개 범위를 유지합니다. 발행된 글은 그대로 남아요.</p>

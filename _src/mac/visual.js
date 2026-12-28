@@ -660,7 +660,7 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
    return
   }
   if(e.key==='Escape'&&!context.hidden){clearItem();return}
-  if(!e.metaKey&&!e.ctrlKey)return
+  if(!e.metaKey||e.ctrlKey||e.altKey)return
   const key=e.code?.replace(/^Key/,'').toLowerCase()
   const op=e.shiftKey?{z:'redo',m:'math',c:'code',x:'strikeThrough'}[key]:{b:'bold',i:'italic',u:'underline',z:'undo',y:'redo',k:'link'}[key]
   if(!op)return
@@ -730,7 +730,8 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
   ['chart','그래프','M3 17V9h3v8zM9 17V3h3v14zM15 17V6h3v11z'],
   ['demo','데모','M2 5h6m4 0h6M2 15h9m4 0h3M2 10h2m4 0h10 M8 3h4v4H8zM4 8h4v4H4zM11 13h4v4h-4z'],
   ['code','코드','M6 5l-4 5 4 5M14 5l4 5-4 5M12 3 8 17']]){
-   const btn=button('',()=>dialog(kind),kind==='math'?'수식 삽입  ⇧⌘M · 선택한 텍스트도 수식으로 변환':label+' 삽입')
+   const hint={math:'  ⇧⌘M · 선택한 텍스트도 수식으로 변환',link:'  ⌘K',code:'  ⇧⌘C'}[kind]||''
+   const btn=button('',()=>dialog(kind),label+' 삽입'+hint)
    btn.innerHTML=svg(d)+label;btn.dataset.kind=kind;embeds.append(btn)
  }
  embeds.append(button('―',()=>insert([{tag:'hr'}]),'구분선 삽입'))
