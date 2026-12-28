@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {execFileSync} from 'node:child_process'
 import {render} from './render.mjs'
-import {build,slugOk} from './build.mjs'
+import {build,slugOk,articleSummary} from './build.mjs'
 const archive=fs.readdirSync('posts').filter(f=>f.endsWith('.md.enc'))
 import {editor} from './standalone.mjs'
 import {save,list,content} from './storage.mjs'
@@ -16,6 +16,16 @@ import vm from 'node:vm'
 test('Public index and slugs',()=>{
  assert.ok(archive.every(f=>slugOk(f.slice(0,-7))))
  for(const bad of ['index','editor','notes','../abc','-a','a/b'])assert.equal(slugOk(bad),false)
+})
+test('Public excerpts prefer author summaries and skip formatting, headings and images',()=>{
+ assert.equal(articleSummary({summary:'My summary.',body:'Other.'}),'My summary.')
+ assert.equal(articleSummary({summary:'   ',body:'## Intro\n\n![Alt](./cover.jpg)\n\n> TL;DR 값은 **3.14** 입니다. 다음 문장.'}),'값은 3.14 입니다.')
+ assert.equal(articleSummary({body:'A [linked](https://example.org) sentence! Second.'}),'A linked sentence!')
+ assert.equal(articleSummary({format:'text',body:'![test](data:image/png;base64,AAAA)\nHello\nworld? More.'}),'Hello world?')
+ assert.equal(articleSummary({format:'rich',body:JSON.stringify({v:1,children:[
+  {tag:'h2',children:['Title']},{tag:'p',children:['One ',{tag:'strong',children:['sentence.']},' Two.']}
+ ]})}),'One sentence.')
+ assert.equal(articleSummary({body:'![no text](data:image/png;base64,AAAA)'}),'')
 })
 test('Markdown, math, tables, code, safe URLs and callouts',()=>{
  const {html,toc}=render('## 제목\n\n:::definition[T]\n$x^2$와 **설명**\n:::\n\n| a | b |\n| --- | --- |\n| c | d |\n\n```python\nprint("$x$")\n```\n\n<script>alert(1)</script>\n\n[a](javascript:alert(1))\n\n![이미지](data:image/png;base64,aGk=)')
@@ -75,8 +85,12 @@ test('Save, reopen, publish, edit privately and clean build in isolation',()=>{
  for(const name of fs.readdirSync('dist').filter(f=>f.endsWith('.html')||f.endsWith('.js'))){
  const text=fs.readFileSync('dist/'+name,'utf8')
  assert.doesNotMatch(text,/PRIVATE_BODY|PRIVATE_TITLE|editor\.html|katex-error/)
- if(name==='about.html'){
-  for(const asset of ['assets/main.css','assets/mark.svg','app.js']){
+ if(name.endsWith('.html')){
+  assert.ok(text.includes('property="og:image" content="https://qxxiit.github.io/assets/og.png"'),name)
+  assert.ok(fs.existsSync('dist/assets/og.png'))
+  const assets=['assets/main.css','assets/mark.svg','app.js','catalog.js','assets/theme.js','vendor/katex.min.css','search.js']
+  if(name==='locked.html')assets.push('assets/locked.css','assets/locked.js')
+  for(const asset of assets){
    const id=createHash('sha256').update(fs.readFileSync('dist/'+asset)).digest('hex').slice(0,12)
    assert.ok(text.includes('"'+asset+'?v='+id+'"'))
   }
@@ -85,6 +99,9 @@ test('Save, reopen, publish, edit privately and clean build in isolation',()=>{
  if(!/^(?:https?:|#|data:|mailto:)/.test(file))assert.ok(fs.existsSync('dist/'+file.replace(/\?v=[a-f0-9]{12}$/,'')),name+' → '+file)
  }
  }
+ assert.match(fs.readFileSync('dist/feed.xml','utf8'),/<description>Hello<\/description>/)
+ assert.match(fs.readFileSync('dist/example.html','utf8'),/name="description" content="Hello"/)
+ assert.match(fs.readFileSync('dist/catalog.js','utf8'),/"summary":"Hello"/)
  execFileSync(process.execPath,['--check','dist/app.js'])
  }finally{process.chdir(cwd);fs.rmSync(dir,{recursive:true,force:true})}
 })

@@ -15,12 +15,13 @@ q('#theme').onclick=()=>{
  try{localStorage.theme=root.dataset.theme}catch{}
 }
 const dialog=q('#finder'),input=q('#finder input'),results=q('#results'),matches=q('#matches')
+const searchUrl=document.currentScript?.dataset?.search||'search.js'
 let loadingText,selectedResult=0
 function getText(){
  if(window.qxText)return Promise.resolve(true)
  if(!loadingText)loadingText=new Promise(resolve=>{
   const script=document.createElement('script')
-  script.src='search.js'
+  script.src=searchUrl
   script.onload=()=>resolve(!!window.qxText)
   script.onerror=()=>{loadingText=null;resolve(false)}
   document.head.append(script)
@@ -70,7 +71,7 @@ async function search(){
   const {p}=hit
   const a=go(p.url,'');a.id='hit-'+results.children.length
   const label=make('div','resultText',p.title)
-  const snippet=previewText(hit)
+  const snippet=previewText(hit)||p.summary
   if(snippet){
    const context=make('span','snippet')
    const word=words.find(w=>lower(snippet).includes(w))

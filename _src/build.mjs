@@ -2,10 +2,11 @@ import fs from 'node:fs'
 import {readSource,readSourceKey} from './post-source.mjs'
 import {createHash} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
-import {esc as e,render,plainSearchText} from './render.mjs'
+import {esc as e,render,plainSearchText,textImageLine} from './render.mjs'
 import {loadHome,cvPage,activityBlock,rss,pagePosts} from './home.mjs'
 import {normalizeStudio} from './archive.mjs'
-import {richText} from './assets/rich.mjs'
+import {richText,validateRich} from './assets/rich.mjs'
+import {Marked} from './vendor/marked.mjs'
 import {readingTime} from './assets/reading-time.js'
 import {icon as i} from './assets/visuals.mjs'
 export const slugOk=s=>typeof s==='string'&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(s)&&!['index','notes','research','playground','studio','about','editor','locked','passwords','cv','404'].includes(s)
@@ -53,12 +54,45 @@ const descriptions={
  locked:'비밀번호로 잠긴 글을 여세요.'
 }
 const searchText=body=>body.replace(/!\[[^\]]*\]\([^)]+\)/g,' ').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/data:image\/[^)\s]+/gi,' ').replace(/^[#> |*-]+/gm,'').replace(/\s+/g,' ').normalize('NFC').trim()
+// Derive previews only from public content. Never save them into a manuscript.
+const lexer=new Marked({gfm:true})
+function prose(node){
+ if(typeof node==='string')return node
+ const kind=node.tag||node.type
+ if(/^(heading|h[1-6]|image|img|demo|chart|pre|table|html|space|hr|figure)$/.test(kind)||node.type==='code')return '\n'
+ if(kind==='br')return ' '
+ if(kind==='math')return node.block?'\n':node.tex
+ const children=node.children||node.items||node.tokens
+ const text=children?children.map(prose).join(''):node.text||''
+ return /^(p|paragraph|div|li|list_item|blockquote)$/.test(kind)?'\n'+text+'\n':text
+}
+export function articleSummary({summary,format,body}){
+ if(summary?.trim())return summary.trim()
+ let text
+ if(format==='rich')text=prose(validateRich(body))
+ else if(format==='text')text=body.replace(textImageLine,'')
+ else {
+  const markdown=body.replace(/^>\s*\*\*[^*\n]+\*\*\s*$/gm,'').replace(/\$\$[\s\S]*?\$\$/g,'\n').replace(/^:::[^\n]*$/gm,'')
+  text=lexer.lexer(markdown).map(prose).join('').replace(/\$([^$\n]+)\$/g,'$1')
+ }
+ const lines=text.replace(/data:image\/[^\s)]+|attachment:[a-f0-9]{12}/gi,' ')
+  .split(/\r?\n/).map(line=>line.replace(/^\s*(?:\[(?:note|정리|요약|참고)\]|TL;DR[:：]?)\s*/i,'')
+   .replace(/\s+/g,' ').normalize('NFC').trim()).filter(Boolean)
+ // A line break, a list marker or a decimal point isn't a sentence ending.
+ while(lines.length>1&&/^\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.$/.test(lines[0]))lines.shift()
+ const lead=lines.join(' ')
+ const sentence=lead.match(/^.*?(?:[.!?]+[”’"')\]]*(?=\s|$)|[。！？]+)/u)?.[0]
+ const first=sentence||lines.slice(0,2).join(' ')
+ const chars=Array.from(first)
+ return chars.length>240?chars.slice(0,239).join('').trimEnd()+'…':first
+}
+const socialImage='<meta property="og:image" content="'+base+'assets/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="qxxiit">'
 function metadata(name,title,post,description){
  const url=base+(name==='index'?'':name+'.html')
  const desc=e(post?(post.summary||[[post.tag,post.subject].filter(Boolean).join(' · '),post.title].filter(Boolean).join(' — ')):description||descriptions[name]||title)
  const noIndex=['locked','404'].includes(name)
  const label=e((post?.tag?post.tag+' · ':'')+title+' · qxxiit')
- return '<title>'+label+'</title><meta name="description" content="'+desc+'"><link rel="alternate" type="application/rss+xml" title="qxxiit RSS" href="feed.xml">'+(noIndex?'<meta name="robots" content="noindex,nofollow">':
+ return socialImage+'<title>'+label+'</title><meta name="description" content="'+desc+'"><link rel="alternate" type="application/rss+xml" title="qxxiit RSS" href="feed.xml">'+(noIndex?'<meta name="robots" content="noindex,nofollow">':
  '<link rel="canonical" href="'+url+'"><meta property="og:url" content="'+url+'"><meta property="og:site_name" content="qxxiit"><meta property="og:locale" content="'+(englishPage(name)?'en_US':'ko_KR')+'"><meta property="og:title" content="'+label+'"><meta property="og:description" content="'+desc+'"><meta property="og:type" content="'+(post?'article':'website')+'">'+(post?'<meta property="article:published_time" content="'+e(post.date)+'">'+(post.keywords||[]).map(k=>'<meta property="article:tag" content="'+e(k)+'">').join(''):''))
 }
 const head=(title,active,local,name='locked',post,description)=>`<!doctype html><html lang="${englishPage(name)?'en':'ko'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${metadata(name,title,post,description)}<link rel="icon" href="assets/mark.svg"><link rel="stylesheet" href="vendor/katex.min.css"><link rel="stylesheet" href="assets/main.css"><script src="assets/theme.js"></script></head><body>
@@ -66,7 +100,7 @@ const head=(title,active,local,name='locked',post,description)=>`<!doctype html>
 <nav aria-label="주 메뉴" id="primaryNav">${nav.map((n,j)=>link((j?n.toLowerCase():'index')+'.html',n,n===active?'active':'')).join('')}</nav>
 <div class="actions"><button aria-label="검색" id="find">${i('search',20)}<kbd>/</kbd></button><button aria-label="테마 변경" id="theme">${i('moon',20)}${i('sun',20)}</button>${local?link('editor.html',i('pen',15)+'글쓰기','write'):''}<button aria-label="메뉴" id="menu" aria-controls="primaryNav" aria-expanded="false">${i('menu')}</button></div></div></header><main class="wrap" id="content" tabindex="-1">`
 const foot=`</main><footer class="wrap flex"><span>© 2026 qxxiit</span><a href="locked.html">잠긴 글</a><a href="#">맨 위로 ↑</a></footer>
-<dialog id="finder" aria-label="블로그 검색"><div class="flex">${i('search')}<input type="search" aria-label="검색어" aria-controls="results" placeholder="제목, 과목, 키워드로 검색" autofocus><button aria-label="닫기">${i('close')}</button></div><p id="matches" role="status"></p><div id="results"></div><div class="findKeys"><span>↑ ↓ 이동</span><span>↵ 열기</span><span>esc 닫기</span></div></dialog><script src="catalog.js"></script><script src="app.js"></script></body></html>`
+<dialog id="finder" aria-label="블로그 검색"><div class="flex">${i('search')}<input type="search" aria-label="검색어" aria-controls="results" placeholder="제목, 과목, 키워드로 검색" autofocus><button aria-label="닫기">${i('close')}</button></div><p id="matches" role="status"></p><div id="results"></div><div class="findKeys"><span>↑ ↓ 이동</span><span>↵ 열기</span><span>esc 닫기</span></div></dialog><script src="catalog.js"></script><script src="app.js" data-search="search.js"></script></body></html>`
 const row=p=>link(p.url,`<div class="meta">${p.tag?'<span>'+e(p.tag)+'</span>':''}${p.tag&&p.subject?' <em>·</em> ':''}${e(p.subject)}</div><div class="rowtitle">${e(p.title)}${p.url.startsWith('https:')?i('out',14):''}</div><time>${e(p.date.replaceAll('-','.'))}</time>`,'row')
 const card=p=>link(p.url,`${p.img?img(p.img):''}<div><small>${e(p.tag)}</small><h3>${e(p.title)} ${i('out',15)}</h3><p>${e(p.summary)}</p></div>`,'project')
 const section=(name,url)=>`<div class="section flex"><h2>${e(name)}</h2>${url?more(url,'View all'):''}</div>`
@@ -241,12 +275,12 @@ export function build(local=false,sources){
  if(posts.some(p=>p.slug==='csed232-lecture-8')){
  const path='dist/CSE/2026-05-09-CSED232-Principles-of-Software-Construction'
  fs.mkdirSync(path,{recursive:true})
- fs.writeFileSync(path+'/index.html','<!doctype html><meta charset="utf-8"><title>Lecture 8</title><meta http-equiv="refresh" content="0; url=../../csed232-lecture-8.html"><a href="../../csed232-lecture-8.html">Lecture 8. Object Oriented Contracts</a>')
+ fs.writeFileSync(path+'/index.html','<!doctype html><meta charset="utf-8"><title>Lecture 8</title>'+socialImage+'<meta http-equiv="refresh" content="0; url=../../csed232-lecture-8.html"><a href="../../csed232-lecture-8.html">Lecture 8. Object Oriented Contracts</a>')
  }
  const ids=fs.existsSync('dist/sealed')?fs.readdirSync('dist/sealed').filter(f=>/^(owner|[ps](?:\d{2}|[a-f0-9]{24})|n[a-f0-9]{24})\.bin$/.test(f)).map(f=>f.slice(0,-4)).sort():[]
  fs.writeFileSync('dist/protected-index.json',JSON.stringify(ids))
  posts.sort((a,b)=>(b.created||b.date).localeCompare(a.created||a.date))
- const entries=posts
+ const entries=posts.map(p=>({...p,summary:articleSummary(p)}))
  const home=loadHome()
  const studio=buildGallery(home.studio||normalizeStudio())
  const pin=entries.find(p=>p.slug===home.pin)
@@ -264,26 +298,25 @@ export function build(local=false,sources){
  const js=file=>fs.readFileSync('assets/'+file+'.js','utf8').replace(/^import .*$/gm,'').replace('export function','function')
  const demoJS=fs.readFileSync('assets/demo.mjs','utf8').replace(/^export /gm,'')
  write('app.js','(()=>{'+demoJS+'\n'+js('labs')+'\n'+js('reading-time')+'\n'+js('main')+'\n'+js('reader')+'\n'+js('lightbox')+'})();')
- // Version the assets of the main pages by their actual published bytes.
- // Preserve article URLs, user-authored content and the feed across UI updates.
- const revisions=new Map(['assets/main.css','assets/mark.svg','app.js'].map(file=>{
-  const id=createHash('sha256').update(fs.readFileSync('dist/'+file)).digest('hex').slice(0,12)
-  return [file,file+'?v='+id]
- }))
- const versioned=html=>html.replace(/(src|href)="(assets\/main\.css|assets\/mark\.svg|app\.js)"/g,
-  (_,attribute,file)=>attribute+'="'+revisions.get(file)+'"')
- const urls=[]
- function page(name,title,body,active=title,post){
-  urls.push(base+(name==='index'?'':name+'.html'))
-  let top=head(title,active,local,name,post,desc[name]),bottom=foot
-  if(!post){top=versioned(top);bottom=versioned(bottom)}
-  if(englishPage(name)){top=englishChrome(top);bottom=englishChrome(bottom)}
-  write(name+'.html',top+body+bottom)
- }
  // A page view only needs metadata. Request the full text on the first search.
  write('catalog.js','window.catalog='+JSON.stringify([...entries,...research,...pages.playground.projects,...studioCatalog(studio)].map(({body,...p})=>body===undefined?p:{...p,minutes:readingTime(p.format==='rich'?richText(body):body)}))+';')
  write('search.js','window.qxText='+JSON.stringify(Object.fromEntries(entries.map(p=>[p.slug,p.format==='rich'?richText(p.body):p.format==='text'?plainSearchText(p.body):searchText(p.body)])))+';')
  write('feed.xml',rss(entries))
+ // Hash the final bytes including concatenated CSS and generated search data.
+ const revisions=new Map()
+ const versioned=html=>html.replace(/\b(src|href|data-search)="([\w./-]+\.(?:m?js|css)|assets\/mark\.svg)"/g,
+  (_,attribute,file)=>{
+   if(!revisions.has(file))revisions.set(file,createHash('sha256').update(fs.readFileSync('dist/'+file)).digest('hex').slice(0,12))
+   return attribute+'="'+file+'?v='+revisions.get(file)+'"'
+  })
+ const urls=[]
+ function page(name,title,body,active=title,post){
+  urls.push(base+(name==='index'?'':name+'.html'))
+  let top=head(title,active,local,name,post,desc[name]),bottom=foot
+  top=versioned(top);bottom=versioned(bottom)
+  if(englishPage(name)){top=englishChrome(top);bottom=englishChrome(bottom)}
+  write(name+'.html',top+body+bottom)
+ }
  page('cv','CV',cvPage(home),'About')
  const prefs=home.homepage
  const work=prefs.showWork&&research.length?section(prefs.workTitle,'research.html')+research.slice(0,prefs.workLimit).map(card).join(''):''
@@ -295,7 +328,7 @@ export function build(local=false,sources){
   (pin?'<div class="pinned"><small>Pinned</small>'+recent(pin)+'</div>':'')+
   entries.filter(p=>p!==pin).slice(0,home.limit).map(recent).join('')+'</section>'+
   (extras?'<section>'+extras+'</section>':'')+'</div>'+(home.activity?activityBlock(entries,prefs.activityTitle):''))
- write('locked.html',head('Locked','Locked',local).replace('<head>',`<head><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'">`)+fs.readFileSync('locked-fragment.html','utf8').replace(/<a id="manage".*?<\/a>/,local?'$&':'<span id="manage" hidden></span>')+foot)
+ write('locked.html',versioned(head('Locked','Locked',local).replace('<head>',`<head><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'">`)+fs.readFileSync('locked-fragment.html','utf8').replace(/<a id="manage".*?<\/a>/,local?'$&':'<span id="manage" hidden></span>')+foot))
  page('notes',pages.notes.title,pageIntro(pages.notes)+'<div id="notesCollection"'+(pages.notes.showPosts?'':' hidden')+'>'+heading(pages.notes)+`<div class="flex filters"><input type="search" placeholder="제목, 본문, 과목 검색" aria-label="노트 검색"><select aria-label="과목"><option value="">모든 과목</option>${[...new Set(notes.map(p=>p.tag).filter(tag=>tag?.trim()))].sort().map(x=>'<option>'+e(x)+'</option>').join('')}</select><select id="order" aria-label="정렬"><option value="recent">최신순</option><option value="old">오래된순</option><option value="short">짧은 글부터</option></select><button id="favorites" aria-pressed="false" title="이 브라우저에 저장한 공개 글">책갈피</button><output aria-live="polite"></output></div><div class="topics" aria-label="주제별 보기"></div><section id="entries" data-ordered="${pages.notes.order.length>0}">${notes.map(row).join('')}</section></div>`,'Notes')
  page('research',pages.research.title,pageIntro(pages.research)+projectGrid(research)+
   (studies.length?heading(pages.research)+studies.map(row).join(''):''),'Research')
@@ -303,13 +336,13 @@ export function build(local=false,sources){
   (labs.length?heading(pages.playground)+labs.map(p=>link(p.url,'<small>'+e(p.tag)+'</small><h2>'+e(p.title)+' →</h2><p>'+e(p.summary)+'</p>','experiment')).join(''):''),'Playground')
  page('studio',pages.studio.title,studioPage(studio,posts,pages.studio,group('studio'),prefs),'Studio')
  page('about',pages.about.title,aboutPage(pages.about,group('about'),prefs),'About')
- for(const p of posts){
+ for(const p of entries){
  const {html,toc}=render(p.body,false,p.format)
  page(p.slug,p.title,`<div class="reading"><article${p.showHits===false?' data-hits="off"':''}>${more('notes.html','Notes')}<h1>${e(p.title)}</h1><div class="meta">${p.tag?e(p.tag)+' · ':''}${e(p.date)} ${local?link('editor.html?slug='+p.slug,'수정'):''}</div><div class="prose">${html}</div></article><aside${p.showToc===false?' hidden':''}><small>CONTENTS</small>${toc.filter(x=>p.format==='rich'||x.depth<=3).map(x=>link('#'+x.id,e(x.text))).join('')}</aside></div>`,nav.includes(p.subject)?p.subject:'Notes',p)
  }
  write('sitemap.xml','<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+urls.map(url=>'<url><loc>'+e(url)+'</loc></url>').join('\n')+'\n</urlset>\n')
  write('robots.txt','User-agent: *\nAllow: /\nSitemap: '+base+'sitemap.xml\n')
  const missing=head('페이지를 찾을 수 없어요','',false,'404').replace('<head>','<head><base href="/">')
- write('404.html',missing+intro('404','주소가 바뀌었거나 아직 발행되지 않은 글이에요.')+'<div class="missing">'+more('notes.html','전체 글에서 찾기')+more('index.html','홈으로 돌아가기')+'</div>'+foot)
+ write('404.html',versioned(missing+intro('404','주소가 바뀌었거나 아직 발행되지 않은 글이에요.')+'<div class="missing">'+more('notes.html','전체 글에서 찾기')+more('index.html','홈으로 돌아가기')+'</div>'+foot))
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)build()

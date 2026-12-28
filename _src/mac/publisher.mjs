@@ -323,6 +323,18 @@ function publicFiles(repo,p,key,layout){
  }
  const cwd=process.cwd()
  try{process.chdir(out);build(false,sources)}finally{process.chdir(cwd)}
+ // Updating the public catalog or search data changes their URL on every page.
+ // Only refresh those references in non-target pages, preserving other edits.
+ const refs=/\b(?:src="catalog|data-search="search)\.js\?v=[a-f0-9]{12}"/g
+ const current=fs.readFileSync(path.join(out,'dist/index.html'),'utf8').match(refs)
+ if(current?.length!==2)stop('검색 색인 버전을 확인할 수 없어요.')
+ const other=['cv.html','locked.html','404.html',...Array.from(sources.keys(),slug=>slug+'.html')]
+ for(const name of other){
+  if(targets.includes(name)||!repo.entries.has(name))continue
+  const original=repo.read(name).toString()
+  const next=original.replace(refs,ref=>current.find(v=>v.split('?')[0]===ref.split('?')[0])??ref)
+  if(next!==original)files.set(name,Buffer.from(next))
+ }
  for(const name of targets){
   const bytes=fs.readFileSync(path.join(out,'dist',name))
   if(oid(bytes)!==repo.entries.get(name))files.set(name,bytes)
