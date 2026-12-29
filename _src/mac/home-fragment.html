@@ -44,6 +44,8 @@
     <label>작품 제목<input id="studioTitleHome" maxlength="80"></label>
     <label>발행 기록 제목<input id="activityTitle" maxlength="80"></label>
    </details>
+   <label>CV 공개 이메일 (선택)<input id="cvEmail" type="email" autocomplete="off" maxlength="254" placeholder="비워 두면 표시하지 않아요"></label>
+   <p class="pageHint">발행하면 CV 상단에 주소가 공개되고 Git 기록에 남습니다.</p>
    <label>CV · Markdown<textarea id="cv" spellcheck="false" maxlength="20000"></textarea></label>
   </fieldset>
   <section id="layoutPreview">
@@ -51,7 +53,7 @@
     <button type="button" id="editPortrait" title="Studio에서 대표 그림 편집"><img id="portrait" alt=""><span id="portraitTitle"></span></button>
    </div>
    <div id="homeIdentity"></div><div id="profilePreview"></div><small id="previewOrder"></small><p id="previewPin"></p>
-   <div class="eyebrow">CURRICULUM VITAE</div><article class="prose" id="previewCV"></article>
+   <div class="eyebrow">CURRICULUM VITAE</div><p id="previewEmail"></p><article class="prose" id="previewCV"></article>
   </section>
  </div>
  <fieldset class="layoutGrid" id="layoutStudio" hidden aria-label="Studio 편집">

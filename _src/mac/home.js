@@ -2,7 +2,7 @@ let layoutState=null,layoutBusy=false,layoutDirty=false,confirmLayout=false,reve
 let layoutCheckpoint=null,layoutWriting=null,layoutTimer,layoutGeneration=0,layoutComposing=false
 const profileFields={github:'homeGitHub',youtube:'homeYouTube',instagram:'homeInstagram',art:'homeArt'}
 const homeTitles={headline:'homeHeadline',recentTitle:'recentTitle',workTitle:'workTitle',studioTitle:'studioTitleHome',activityTitle:'activityTitle'}
-const homeFields={...homeTitles,...profileFields}
+const homeFields={...homeTitles,...profileFields,cvEmail:'cvEmail'}
 const layoutTabs=[...el('layoutTabs').querySelectorAll('button[data-view]')]
 function homepageValues(){
  const titles=Object.fromEntries(Object.entries(homeFields).map(([k,id])=>[k,el(id).value]))
@@ -20,6 +20,7 @@ function paintLayout(){
  el('homeIdentity').textContent=[c.pages.about.name,c.pages.about.byline].filter(Boolean).join(' · ')
  el('previewOrder').textContent=[h.recentTitle+' ('+c.limit+')',h.showWork&&h.workTitle,h.showStudio&&h.studioTitle,c.activity&&h.activityTitle].filter(Boolean).join(' · ')
  el('previewPin').textContent=c.pin&&el('pin').selectedOptions[0]?'고정 · '+el('pin').selectedOptions[0].textContent:''
+ el('previewEmail').textContent=h.cvEmail.trim()
  const box=el('previewCV')
  try{
   box.innerHTML=render(c.cv,true).html
@@ -97,7 +98,7 @@ function loadLayout(state){
  studioPanel.load(state.config.studio,state.config.cover)
  pagePanel.load(state.config.pages,state.pins)
  const h=state.config.homepage
- for(const [k,id] of Object.entries(homeFields))el(id).value=h[k]
+ for(const [k,id] of Object.entries(homeFields))el(id).value=h[k]??''
  for(const id of ['showWork','showStudio'])el(id).checked=h[id]
  el('workLimit').value=h.workLimit
  paintLayout()
@@ -171,6 +172,8 @@ async function saveLayout(publish=false){
   el(id).focus();return false
  }
  for(const id of ['bio','cv',...Object.values(homeTitles)])if(!el(id).value.trim())return fail(id,'빈 항목을 채워 주세요.')
+ const email=el('cvEmail').value.trim()
+ if(email&&!/^[a-zA-Z0-9_+.-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/.test(email))return fail('cvEmail','CV에 공개할 이메일 주소를 확인하거나 비워 두세요.')
  for(const id of Object.values(profileFields)){
   const url=el(id).value.trim()
   if(!url)continue

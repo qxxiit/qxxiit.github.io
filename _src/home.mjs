@@ -101,10 +101,12 @@ function homepage(source={}){
  const {showWork=true,showStudio=true,workLimit=2}=source
  if(typeof showWork!=='boolean'||typeof showStudio!=='boolean')invalid('홈 섹션 표시')
  if(!Number.isInteger(workLimit)||workLimit<1||workLimit>12)invalid('홈 프로젝트 개수')
+ const cvEmail=field(source.cvEmail??'','CV 공개 이메일',254)
+ if(cvEmail&&!/^[a-zA-Z0-9_+.-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/.test(cvEmail))invalid('CV 공개 이메일')
  const title=(name,fallback)=>field(source[name]===undefined?fallback:source[name],'홈 섹션 제목',80,true)
  const {github='https://github.com/qxxiit',youtube='https://www.youtube.com/@qxxiit',instagram='https://www.instagram.com/qxxiit/',art='https://www.instagram.com/qxxiit1/'}=source
  return {headline:title('headline','qxxiit'),github:webLink(github,'GitHub',true),youtube:webLink(youtube,'YouTube',true),
-  instagram:webLink(instagram,'Instagram',true),art:webLink(art,'Art',true),
+  instagram:webLink(instagram,'Instagram',true),art:webLink(art,'Art',true),cvEmail,
   recentTitle:title('recentTitle','Recent posts'),workTitle:title('workTitle','Selected work'),
   studioTitle:title('studioTitle','Studio'),activityTitle:title('activityTitle','Writing activity'),showWork,showStudio,workLimit}
 }
@@ -119,9 +121,10 @@ export const loadHome=()=>normalizeHome(JSON.parse(fs.readFileSync(fs.existsSync
 export function cvPage(config){
  const {html}=render(config.cv)
  const {name,affiliation}=config.pages.about
- const {github}=config.homepage
+ const {github,cvEmail}=config.homepage
+ const email=cvEmail?'<a href="mailto:'+e(cvEmail)+'">'+e(cvEmail)+'</a>':''
  const profile=github?'<a href="'+e(github)+'">'+e(github.slice(8))+'</a>':''
- return `<div class="cv"><div class="cvHead"><div><div class="eyebrow">CURRICULUM VITAE</div><h1>${e(name||"qxxiit")}</h1><p>${e(affiliation)}</p>${profile}</div><button type="button" id="printCV">Print / Save PDF ↗</button></div><article class="prose">`+html+'</article></div>'
+ return `<div class="cv"><div class="cvHead"><div><div class="eyebrow">CURRICULUM VITAE</div><h1>${e(name||"qxxiit")}</h1><p>${e(affiliation)}</p><div class="cvContacts">${email}${profile}</div></div><button type="button" id="printCV">Print / Save PDF ↗</button></div><article class="prose">`+html+'</article></div>'
 }
 export function activityBlock(entries,title='Writing activity'){
  return `<section class="activity" aria-labelledby="activityHeading"><div class="historyTitle"><h2 id="activityHeading">${e(title)}</h2><span><b>${entries.length}</b> public ${entries.length===1?'post':'posts'}</span><output class="dayHint" aria-live="polite"></output><select id="yearChoice" aria-label="Publication year"></select></div><div class="gridScroll"><div class="calendar"></div></div></section>`

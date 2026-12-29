@@ -167,5 +167,6 @@ test('Dice decisions compare the same iteration across the discount boundary',()
   assert.match(fields.output.textContent,/t = 2/)
  }
  buttons[0].onclick()
+ assert.equal(fields.input.value,'1')
  assert.doesNotMatch(result(),/quit|stay|동점/)
 })

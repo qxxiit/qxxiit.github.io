@@ -7,7 +7,8 @@ import {createServer} from 'node:http'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {build} from './build.mjs'
-import {normalizeHome} from './home.mjs'
+import {normalizeHome,cvPage} from './home.mjs'
+import {defaultStudio} from './archive.mjs'
 
 // Exercise the complete static output without a local author key or manuscript.
 function fixture(t){
@@ -17,12 +18,15 @@ function fixture(t){
  fs.mkdirSync(work)
  for(const file of ['assets','vendor','render.mjs','locked-fragment.html'])fs.cpSync(file,path.join(work,file),{recursive:true})
  const home=normalizeHome(JSON.parse(fs.readFileSync('home.json','utf8')))
- home.pin='';home.limit=6
+ home.pin='';home.limit=6;home.homepage.cvEmail=''
+ home.studio=structuredClone(defaultStudio);home.cover=0
  home.cv='**[Research example](https://example.org/paper)** · Author · Dec 2026  \nDetails.\n\n**Study** · Speaker · Nov 2026  \nDetails.\n\n**Club** · Member · 2025–present  \nDetails.\n\n**Unknown** · No date'
  home.pages.about.subject='Life'
  home.pages.about.hidden=['excluded']
  home.pages.about.order=[]
  home.pages.about.showPosts=true
+ home.pages.playground.showPosts=true
+ home.pages.playground.hidden=[];home.pages.playground.subject='Playground'
  home.pages.playground.captions={denoising:{title:'Prediction between two points',summary:'A demo.'}}
  const sources=new Map()
  function add(slug,subject,title,body='Test body'){
@@ -44,6 +48,17 @@ function fixture(t){
  const dist=path.join(work,'dist')
  return {root,home,render,dist,read:file=>fs.readFileSync(path.join(dist,file),'utf8')}
 }
+
+test('CV address is optional, printable, and never inferred from other profiles',()=>{
+ const profile=JSON.parse(fs.readFileSync('home.json','utf8'))
+ const choose=cvEmail=>normalizeHome({...profile,homepage:{...profile.homepage,cvEmail}})
+ assert.ok(!cvPage(choose('')).split('class="prose"')[0].includes('mailto:'))
+ const email='hello+notes@example.org'
+ assert.ok(cvPage(choose(email)).includes('<a href="mailto:'+email+'">'+email+'</a>'))
+ for(const bad of ['<script>','me@example.org?subject=spam','a@b.c\r\nBcc:test@example.org','someone@example.org,other@example.com']){
+  assert.throws(()=>choose(bad),/이메일/)
+ }
+})
 
 test('Dates, display aliases, source context and search labels survive a full build',t=>{
  const {read,home,render}=fixture(t)
