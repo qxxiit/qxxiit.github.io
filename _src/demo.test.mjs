@@ -148,3 +148,24 @@ test('A plot with no real samples explains the domain problem',t=>{
  assert.ok(note.textContent)
  assert.doesNotMatch(svg.innerHTML,/Infinity|NaN/)
 })
+
+test('Dice decisions compare the same iteration across the discount boundary',()=>{
+ const fields={input:{value:'1'},output:{},svg:{},strong:{},p:{}}
+ const buttons=[{},{},{}]
+ const el={dataset:{kind:'ValueIterationDemo',gamma:'1'},querySelector:k=>fields[k],querySelectorAll:k=>k==='button'?buttons:[]}
+ hydrate({querySelectorAll:k=>k==='.lab'?[el]:[]})
+ const result=()=>fields.p.textContent+' '+fields.output.textContent
+ assert.match(result(),/초기 γ = 1\.00/)
+ buttons[2].onclick()
+ assert.match(result(),/quit/)
+ buttons[2].onclick()
+ assert.match(result(),/stay/)
+ for(const [gamma,expected] of [['0.89',/quit/],['0.90',/동점/],['0.91',/stay/]]){
+  fields.input.value=gamma;fields.input.oninput()
+  assert.match(result(),expected)
+  assert.ok(result().includes('현재 γ = '+gamma))
+  assert.match(fields.output.textContent,/t = 2/)
+ }
+ buttons[0].onclick()
+ assert.doesNotMatch(result(),/quit|stay|동점/)
+})

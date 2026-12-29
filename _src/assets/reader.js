@@ -461,10 +461,10 @@ const scoreList=q('#scoreList')
 if(scoreList){
  const query=q('#scoreQuery'),empty=q('#scoreEmpty')
  const buttons=all('.scoreTypes button'),items=all('li',scoreList)
- const normalize=s=>s.normalize('NFKC').toLowerCase().trim()
+ const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/[、,『』・]+/gu,' ').trim()
  const terms=items.map(li=>normalize([
   li.querySelector('strong').textContent,li.querySelector('.scoreBy')?.textContent,
-  li.querySelector('.scoreMarks').textContent,li.dataset.kind,li.dataset.wip==='true'?'WIP':''
+  li.querySelector('.scoreMarks').textContent,li.dataset.aliases||'',li.dataset.kind,li.dataset.wip==='true'?'WIP':''
  ].join(' ')))
  let kind=''
  function apply(){

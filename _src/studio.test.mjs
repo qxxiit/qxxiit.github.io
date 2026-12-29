@@ -118,7 +118,7 @@ test('Edited pages preserve authored text, shared links and the public archive',
   assert.ok(about.includes('<title>검색 &amp; 메뉴 · qxxiit</title>'))
   assert.ok(about.includes('class="active" href="about.html"'))
   assert.ok(about.includes('id="archive"')&&about.includes('A &lt; B'))
-  assert.deepEqual([...about.matchAll(/<time datetime="([^"]+)"/g)].map(r=>r[1]),['2026-06-02','2026-06-01'])
+  assert.deepEqual([...about.matchAll(/<time datetime="(\d{4}-\d{2}-\d{2})"/g)].map(r=>r[1]),['2026-06-02','2026-06-01'])
   assert.ok(!about.includes('Original third')&&read('dist/feed.xml').includes('Original third'))
   assert.match(home,/<h1>A &lt; B<span>/)
   assert.ok(home.includes('singleColumn')&&!home.includes('class="project"'))

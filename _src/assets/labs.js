@@ -6,7 +6,8 @@ export function hydrate(root=document){
  if(el.dataset.kind==='FunctionDemo')return qxFunctionLab(el)
  const q=s=>el.querySelector(s)
  if(el.dataset.kind==='ValueIterationDemo'){
- el.innerHTML=`<div class="flex"><b>Dice game</b><output></output></div><svg viewBox="0 0 320 122" role="img" aria-label="단계별 가치 변화"></svg><label>할인율 γ <input type="range" min="0" max="1" step=".01" value="`+el.dataset.gamma+`"><strong></strong></label><div class="flex"><button>초기화</button><button>10단계</button><button class="primary">한 단계 →</button></div>`
+ el.innerHTML=`<div class="flex"><b>Dice game</b><output></output></div><svg viewBox="0 0 320 122" role="img" aria-label="단계별 가치 변화"></svg><label>할인율 γ <input type="range" min="0" max="1" step=".01" value="`+el.dataset.gamma+`"><strong></strong></label><p class="diceDecision" aria-live="polite"></p><div class="flex"><button>초기화</button><button>10단계</button><button class="primary">한 단계 →</button></div>`
+ const initial=+q('input').value
  let n=0
  function draw(){
  const g=+q('input').value
@@ -16,10 +17,13 @@ export function hydrate(root=document){
  pts.push([26+i*280/Math.max(10,n),108-v*8])
  }
  q('strong').textContent=g.toFixed(2)
- q('output').textContent='t = '+n+'  ·  V = '+v.toFixed(3)+'  ·  '+(!n?'시작':Math.abs(stay-10)<1e-9?'동점':stay>10?'stay':'quit')
+ const decision=Math.abs(stay-10)<1e-9?'동점':stay>10?'stay':'quit'
+ q('output').textContent='t = '+n+'  ·  V = '+v.toFixed(3)+(n?'  ·  '+decision:'')
+ const action=!n?'한 단계를 눌러 두 행동을 비교하세요.':decision==='stay'?'한 번 더 던지는 편이 유리해요.':decision==='quit'?'10점을 받고 끝내는 편이 유리해요.':'두 행동의 가치가 같아요.'
+ q('p').textContent='초기 γ = '+initial.toFixed(2)+' · 현재 γ = '+g.toFixed(2)+' · '+action
  q('svg').innerHTML=[0,5,10,12].map(x=>`<text x="4" y="`+(111-8*x)+`" font-size="9" fill="currentColor">`+x+`</text><path stroke="currentColor" opacity=".18" stroke-dasharray="3 3" d="M26 `+(108-8*x)+`h283"/>`).join('')+'<polyline fill="none" stroke="var(--red)" stroke-width="2" points="'+pts.join(' ')+'"/>'+pts.map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="2.6" fill="var(--red)"/>').join('')
  }
- q('input').oninput=()=>{n=0;draw()}
+ q('input').oninput=draw
  el.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{n=Math.min(100,i?n+(i===1?10:1):0);draw()})
  draw()
  }else{

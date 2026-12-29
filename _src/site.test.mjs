@@ -1,0 +1,153 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {createServer} from 'node:http'
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
+import {build} from './build.mjs'
+import {normalizeHome} from './home.mjs'
+
+// Exercise the complete static output without a local author key or manuscript.
+function fixture(t){
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'qx-public-site-'))
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+ const cwd=process.cwd(),work=path.join(root,'src')
+ fs.mkdirSync(work)
+ for(const file of ['assets','vendor','render.mjs','locked-fragment.html'])fs.cpSync(file,path.join(work,file),{recursive:true})
+ const home=normalizeHome(JSON.parse(fs.readFileSync('home.json','utf8')))
+ home.pin='';home.limit=6
+ home.cv='**[Research example](https://example.org/paper)** · Author · Dec 2026  \nDetails.\n\n**Study** · Speaker · Nov 2026  \nDetails.\n\n**Club** · Member · 2025–present  \nDetails.\n\n**Unknown** · No date'
+ home.pages.about.subject='Life'
+ home.pages.about.hidden=['excluded']
+ home.pages.about.order=[]
+ home.pages.about.showPosts=true
+ home.pages.playground.captions={denoising:{title:'Prediction between two points',summary:'A demo.'}}
+ const sources=new Map()
+ function add(slug,subject,title,body='Test body'){
+  const meta={date:'2026-11-12',title,tag:'Notes',subject}
+  sources.set(slug,'---\n'+JSON.stringify(meta)+'\n---\n\n'+body)
+ }
+ add('tistory-38','Life','블로그 스킨 가이드')
+ add('tistory-72','Signal Processing','Final Exam Note')
+ add('tistory-73','AI','Custom author title')
+ add('denoising','Playground','Denoiser','<DenoiseDemo />')
+ add('dice-game','Playground','Dice game','<ValueIterationDemo gamma={1} />')
+ add('third-lab','Playground','Other lab')
+ add('excluded','Life','Not on timeline')
+ function render(){
+  fs.writeFileSync(path.join(work,'home.json'),JSON.stringify(home))
+  try{process.chdir(work);build(false,sources)}finally{process.chdir(cwd)}
+ }
+ render()
+ const dist=path.join(work,'dist')
+ return {root,home,render,dist,read:file=>fs.readFileSync(path.join(dist,file),'utf8')}
+}
+
+test('Dates, display aliases, source context and search labels survive a full build',t=>{
+ const {read,home,render}=fixture(t)
+ const about=read('about.html')
+ const timeline=about.split('id="archive"')[1].split('</ol>')[0]
+ assert.deepEqual(Array.from(timeline.matchAll(/<time datetime="([^"]+)"/g),m=>m[1]),['2026-12','2026-11-12','2026-11','2025'])
+ assert.doesNotMatch(timeline,/Unknown|Not on timeline/)
+ assert.match(timeline,/Research example/)
+ assert.match(timeline,/티스토리 Book Club/)
+ assert.match(read('tistory-38.html'),/class="archiveNote"/)
+ assert.match(read('tistory-73.html'),/<h1>Custom author title<\/h1>/)
+ assert.match(read('tistory-72.html'),/Signal Processing · Final exam notes/)
+ assert.match(read('feed.xml'),/<title>Final Exam Note<\/title>/)
+ assert.equal(read('playground.html').match(/class="labThumb"/g)?.length,2)
+ assert.match(read('playground.html'),/Other lab/)
+ const catalog=JSON.parse(read('catalog.js').slice('window.catalog='.length,-1))
+ assert.ok(catalog.find(p=>p.slug==='tistory-72').aliases.includes('Final Exam Note'))
+ assert.ok(catalog.find(p=>p.slug==='denoising').aliases.includes('Why does a denoiser predict a point in between?'))
+ assert.ok(catalog.find(p=>p.title==='恋愛裁判').aliases.includes('연애재판'))
+ assert.match(read('studio.html'),/data-aliases="[^"]*renai saiban/)
+ for(const page of ['index','cv','studio','research','about','playground','notes','locked','tistory-38','404']){
+  const html=read(page+'.html')
+  assert.doesNotMatch(html.match(/<nav .*?<\/nav>/)[0],/locked.html/)
+  assert.match(html,/<footer [^>]*lang="en".*href="locked.html">Locked/)
+  assert.match(html,/id="finder" lang="en" aria-label="Search the site"/)
+ }
+ home.pages.about.showPosts=false
+ render()
+ assert.doesNotMatch(read('about.html'),/id="archive"/)
+})
+
+// Headless Chrome runs the actual site JS and CSS with no external credentials.
+// Use a loopback server so same-origin frames and local storage work normally.
+function checks(){
+ const out=document.querySelector('output')
+ function check(value,label){if(!value)throw Error(label)}
+ const frame=document.querySelector('iframe')
+ async function page(name,width){
+  frame.width=width
+  await new Promise(resolve=>{frame.onload=resolve;frame.src=name+'.html'})
+  const doc=frame.contentDocument
+  check(doc.documentElement.scrollWidth<=width+1,name+' overflow at '+width+'px, measured '+doc.documentElement.scrollWidth)
+  return sel=>doc.querySelector(sel)
+ }
+ async function run(){
+  for(const width of [320,390,1280]){
+   const home=await page('index',width)
+   check([...home('.recentPosts').querySelectorAll('a.row')].filter(a=>a.offsetWidth).length===(width<=650?3:6),'visible rows '+width)
+   if(width<650){
+    for(const sel of ['#find','#menu','#theme','.changer button']){
+     const button=home(sel)
+     check(button.offsetWidth>=44&&button.offsetHeight>=44,'touch target '+sel)
+    }
+   }
+   home('#find').click()
+   check(home('#finder').open,'open search')
+   const search=home('#finder input')
+   search.value='renai saiban'
+   await search.oninput()
+   check(home('#results a')?.textContent.includes('恋愛裁判'),'global music alias')
+   home('#finder').close()
+   const studio=await page('studio',width)
+   for(const [query,title] of [['연애재판','恋愛裁判'],['renai saiban','恋愛裁判'],['コネクト','Connect'],['요네즈 켄시','IRIS OUT'],['타분','たぶん']]){
+    const box=studio('#scoreQuery')
+    box.value=query;box.oninput()
+    check(studio('#scoreList li:not([hidden]) strong')?.textContent===title,query)
+   }
+   const labs=await page('playground',width)
+   check(labs('.labThumb').clientWidth>30,'thumbnail')
+   const demo=await page('dice-game',width)
+   demo('.lab button.primary').click()
+   demo('.lab button.primary').click()
+   for(const [discount,decision] of [['0.89','quit'],['0.90','동점'],['0.91','stay']]){
+    const range=demo('.lab input')
+    range.value=discount;range.oninput()
+    check(demo('.lab output').textContent.includes(decision),'discount '+discount)
+   }
+   for(const name of ['denoising','notes','research','about','cv','tistory-72'])await page(name,width)
+  }
+ }
+ run().then(()=>out.textContent='PASS',err=>out.textContent='FAIL '+err.message)
+}
+const chrome=['/usr/bin/google-chrome','/usr/bin/chromium','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(p=>fs.existsSync(p))
+test('Production UI at 320, 390 and 1280 px',{skip:chrome?false:'Chrome not installed',timeout:60000},async t=>{
+ const {root,dist}=fixture(t)
+ const server=createServer((req,res)=>{
+  const file=new URL(req.url,'http://127.0.0.1').pathname.slice(1)
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:")
+  if(!file){
+   res.setHeader('Content-Type','text/html; charset=utf-8')
+   res.end('<!doctype html><meta charset="utf-8"><output></output><iframe height="844"></iframe><script>('+checks.toString()+')()</script>')
+   return
+  }
+  const mime={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',jpg:'image/jpeg',avif:'image/avif',woff2:'font/woff2',png:'image/png'}[file.split('.').pop()]
+  if(!mime||!/^[a-zA-Z0-9._/-]+$/.test(file)||file.includes('..')||!fs.statSync(path.join(dist,file),{throwIfNoEntry:false})?.isFile()){
+   res.writeHead(404);res.end();return
+  }
+  res.setHeader('Content-Type',mime)
+  res.end(fs.readFileSync(path.join(dist,file)))
+ })
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+ try{
+  const url='http://127.0.0.1:'+server.address().port+'/'
+  const {stdout}=await promisify(execFile)(chrome,['--headless','--disable-background-networking','--no-first-run','--disable-extensions','--user-data-dir='+path.join(root,'chrome'),'--virtual-time-budget=25000','--dump-dom',url],{timeout:48000})
+  assert.equal(stdout.match(/<output>(.*?)<\/output>/)?.[1],'PASS')
+ }finally{server.closeAllConnections();server.close()}
+})

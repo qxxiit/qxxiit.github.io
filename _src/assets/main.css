@@ -195,3 +195,8 @@ html[data-theme=dark] :is(.logo,.vault-title) img{filter:invert(1)}
  .lab .demoSlider output{max-width:none}
  .lab .demoPage{padding:12px}
 }
+
+/* Shared with the offline Mac preview. */
+.lab .diceDecision{font-size:.94em;line-height:1.6;color:var(--muted);margin:0 0 14px}
+.lab label{flex-wrap:wrap}
+.lab label input[type=range]{min-width:0;max-width:100%;flex:1 1 90px}

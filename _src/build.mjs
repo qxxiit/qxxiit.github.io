@@ -35,14 +35,9 @@ function socials(profiles,cv=false){
  if(cv)links.push('<a class="cvGo" href="cv.html">CV ↗</a>')
  return links.length?'<div class="socials">'+links.join('')+'</div>':''
 }
-const nav=['Home','Notes','Research','Playground','Studio','About','Locked']
+const nav=['Home','Notes','Research','Playground','Studio','About']
 const base='https://qxxiit.github.io/'
-const englishPage=name=>['index','about','cv','playground'].includes(name)
-function englishChrome(markup){
- const copy={'본문으로 건너뛰기':'Skip to content','주 메뉴':'Primary navigation','블로그 검색':'Search the site','제목, 과목, 키워드로 검색':'Search by title, subject or keyword','검색어':'Search query','검색':'Search','테마 변경':'Change theme','메뉴':'Menu','잠긴 글':'Locked','맨 위로':'Back to top','닫기':'Close','이동':'Move','열기':'Open'}
- const at=markup.includes('<body>')?markup.indexOf('<body>')+6:0
- return markup.slice(0,at)+markup.slice(at).replace(/본문으로 건너뛰기|주 메뉴|블로그 검색|제목, 과목, 키워드로 검색|검색어|검색|테마 변경|메뉴|잠긴 글|맨 위로|닫기|이동|열기/g,word=>copy[word])
-}
+const englishPage=name=>['index','about','cv','playground','research','studio'].includes(name)
 const descriptions={
  index:'컴퓨터과학 노트와 연구 프로젝트, 피아노와 그림을 한곳에 기록합니다.',
  notes:'과목과 주제별로 컴퓨터과학 강의 노트, 실험과 일상의 기록을 찾아보세요.',
@@ -96,30 +91,100 @@ function metadata(name,title,post,description){
  '<link rel="canonical" href="'+url+'"><meta property="og:url" content="'+url+'"><meta property="og:site_name" content="qxxiit"><meta property="og:locale" content="'+(englishPage(name)?'en_US':'ko_KR')+'"><meta property="og:title" content="'+label+'"><meta property="og:description" content="'+desc+'"><meta property="og:type" content="'+(post?'article':'website')+'">'+(post?'<meta property="article:published_time" content="'+e(post.date)+'">'+(post.keywords||[]).map(k=>'<meta property="article:tag" content="'+e(k)+'">').join(''):''))
 }
 const head=(title,active,local,name='locked',post,description)=>`<!doctype html><html lang="${englishPage(name)?'en':'ko'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${metadata(name,title,post,description)}<link rel="icon" href="assets/mark.svg"><link rel="stylesheet" href="vendor/katex.min.css"><link rel="stylesheet" href="assets/main.css"><script src="assets/theme.js"></script></head><body>
-<a class="skip" href="#content">본문으로 건너뛰기</a><header><div class="wrap flex"><a class="logo" href="index.html">${img('mark.svg')}qxxiit</a>
-<nav aria-label="주 메뉴" id="primaryNav">${nav.map((n,j)=>link((j?n.toLowerCase():'index')+'.html',n,n===active?'active':'')).join('')}</nav>
-<div class="actions"><button aria-label="검색" id="find">${i('search',20)}<kbd>/</kbd></button><button aria-label="테마 변경" id="theme">${i('moon',20)}${i('sun',20)}</button>${local?link('editor.html',i('pen',15)+'글쓰기','write'):''}<button aria-label="메뉴" id="menu" aria-controls="primaryNav" aria-expanded="false">${i('menu')}</button></div></div></header><main class="wrap" id="content" tabindex="-1">`
-const foot=`</main><footer class="wrap flex"><span>© 2026 qxxiit</span><a href="locked.html">잠긴 글</a><a href="#">맨 위로 ↑</a></footer>
-<dialog id="finder" aria-label="블로그 검색"><div class="flex">${i('search')}<input type="search" aria-label="검색어" aria-controls="results" placeholder="제목, 과목, 키워드로 검색" autofocus><button aria-label="닫기">${i('close')}</button></div><p id="matches" role="status"></p><div id="results"></div><div class="findKeys"><span>↑ ↓ 이동</span><span>↵ 열기</span><span>esc 닫기</span></div></dialog><script src="catalog.js"></script><script src="app.js" data-search="search.js"></script></body></html>`
+<a class="skip" href="#content" lang="en">Skip to content</a><header lang="en"><div class="wrap flex"><a class="logo" href="index.html">${img('mark.svg')}qxxiit</a>
+<nav aria-label="Primary navigation" id="primaryNav">${nav.map((n,j)=>link((j?n.toLowerCase():'index')+'.html',n,n===active?'active':'')).join('')}</nav>
+<div class="actions"><button aria-label="Search" id="find">${i('search',20)}<kbd>/</kbd></button><button aria-label="Change theme" id="theme">${i('moon',20)}${i('sun',20)}</button>${local?link('editor.html',i('pen',15)+'글쓰기','write'):''}<button aria-label="Menu" id="menu" aria-controls="primaryNav" aria-expanded="false">${i('menu')}</button></div></div></header><main class="wrap" id="content" tabindex="-1">`
+const foot=`</main><footer class="wrap flex" lang="en"><span>© 2026 qxxiit</span><a href="locked.html">Locked</a><a href="#">Back to top ↑</a></footer>
+<dialog id="finder" lang="en" aria-label="Search the site"><div class="flex">${i('search')}<input type="search" aria-label="Search query" aria-controls="results" placeholder="Search notes, projects and music" autofocus><button aria-label="Close">${i('close')}</button></div><p id="matches" role="status"></p><div id="results"></div><div class="findKeys"><span>↑ ↓ Move</span><span>↵ Open</span><span>esc Close</span></div></dialog><script src="catalog.js"></script><script src="app.js" data-search="search.js"></script></body></html>`
 const row=p=>link(p.url,`<div class="meta">${p.tag?'<span>'+e(p.tag)+'</span>':''}${p.tag&&p.subject?' <em>·</em> ':''}${e(p.subject)}</div><div class="rowtitle">${e(p.title)}${p.url.startsWith('https:')?i('out',14):''}</div><time>${e(p.date.replaceAll('-','.'))}</time>`,'row')
 const card=p=>link(p.url,`${p.img?img(p.img):''}<div><small>${e(p.tag)}</small><h3>${e(p.title)} ${i('out',15)}</h3><p>${e(p.summary)}</p></div>`,'project')
 const section=(name,url)=>`<div class="section flex"><h2>${e(name)}</h2>${url?more(url,'View all'):''}</div>`
 const intro=(title,sub)=>'<div class="intro"><h1>'+e(title)+'</h1>'+(sub?'<p>'+e(sub)+'</p>':'')+'</div>'
 const pageCopy=p=>p.body?'<article class="prose pageCopy">'+render(p.body).html+'</article>':''
 const heading=p=>p.heading?'<h2 class="collectionTitle">'+e(p.heading)+'</h2>':''
-function aboutPage(p,items,profiles){
+// Match the old display label as well as its slug so a subsequent author
+// rename always wins. Neither the source document nor its RSS title changes.
+const archiveLabels=new Map([
+ ['tistory-73',['Final Exam Note (Lec8-16)','Artificial Intelligence · Final exam notes, lectures 8–16']],
+ ['tistory-72',['Final Exam Note','Signal Processing · Final exam notes']],
+ ['tistory-32',['Final Exam Note (Lec.6-9)','Automata and Formal Languages · Final exam notes, lectures 6–9']],
+ ['tistory-31',['Final Exam Note (Lec.12-17)','Discrete Mathematics · Final exam notes, lectures 12–17']],
+ ['tistory-30',['Final Exam Note (Lec.8-12, Ex.5-7)','Software Construction · Final exam notes, lectures 8–12 and exercises 5–7']],
+ ['tistory-24',['Exam Note (Lec1-Lec21, hw01-hw04)','Applied Linear Algebra · Exam notes, lectures 1–21 and homework 1–4']],
+ ['tistory-39',['9/20 SMP','Bits, integers and base conversion']],
+ ['tistory-46',['9/29 SMP','Floating-point representation and precision']],
+ ['tistory-49',['10/6 SMP','From C to x86 assembly']],
+ ['tistory-62',['10/13 SMP','Condition codes and control flow']],
+ ['tistory-38',['블로그 스킨 가이드','티스토리 Book Club 스킨 가이드']],
+ ['tistory-1',['First Post','First post on Tistory']]
+])
+function displayPost(p){
+ const pair=archiveLabels.get(p.slug)
+ return pair&&p.title===pair[0]?{...p,title:pair[1],aliases:[...(p.aliases||[]),p.title]}:p
+}
+function archiveNote(p){
+ if(!/^tistory-\d+$/.test(p.slug))return ''
+ const why=p.slug==='tistory-38'?'아래 설치 방법은 당시 티스토리 Book Club 스킨을 기준으로 합니다.':
+  p.slug==='tistory-1'?'티스토리 블로그를 시작하며 쓴 첫 글입니다.':'티스토리에서 옮긴 글입니다.'
+ return '<p class="archiveNote">'+why+'</p>'
+}
+// Only public, explicitly dated CV entries belong on this timeline. Respect
+// partial dates instead of guessing a month or day. Undated items stay in CV.
+function cvMoments(cv){
+ const months='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')
+ const events=[]
+ for(const line of cv.split('\n')){
+  const m=/^\*\*(.+?)\*\* · (.+?)\s*$/.exec(line)
+  if(!m)continue
+  const parts=m[2].split(' · ')
+  const date=/^(?:([A-Z][a-z]{2}) )?(\d{4})(?:–present)?$/.exec(parts.pop())
+  if(!date||date[1]&&!months.includes(date[1]))continue
+  const [,month,year]=date
+  const title=m[1].replace(/^\[([^\]]+)\]\([^)]+\)$/,'$1')
+  const key=year+(month?'-'+String(months.indexOf(month)+1).padStart(2,'0'):'')
+  const url=/^\[[^\]]+\]\((https:\/\/[^()\s]+)\)$/.exec(m[1])?.[1]||'cv.html'
+  events.push({date:key,title,url,detail:parts.join(' · ')||'Project',label:month||year})
+ }
+ return events
+}
+function aboutPage(p,items,profiles,cv){
  const dates=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'})
- const history=items.map(post=>{
-  const date=dates.format(new Date(post.date+'T12:00:00Z'))
-  const detail=post.subject||post.tag
-  return '<li><a href="'+e(post.url)+'"><time datetime="'+e(post.date)+'">'+e(date)+'<span> '+e(post.date.slice(0,4))+'</span></time>'+
-   '<span class="moment"><strong>'+e(post.title)+'</strong>'+(detail?'<small>'+e(detail)+'</small>':'')+'</span>'+i('arrow',16)+'</a></li>'
+ const events=items.map(post=>({date:post.date,title:post.title,url:post.url,detail:post.subject||post.tag,
+  label:dates.format(new Date(post.date+'T12:00:00Z'))}))
+ if(p.showPosts)events.push(...cvMoments(cv))
+ events.sort((a,b)=>b.date.localeCompare(a.date))
+ const history=events.map(({date,label,title,url,detail})=>{
+  const year=date.length>4?'<span> '+e(date.slice(0,4))+'</span>':''
+  const stamp='<time datetime="'+e(date)+'">'+e(label)+year+'</time>'
+  const caption='<span class="moment"><strong>'+e(title)+'</strong>'+(detail?'<small>'+e(detail)+'</small>':'')+'</span>'
+  return '<li>'+link(url,stamp+caption+i(url.startsWith('https:')?'out':'arrow',16))+'</li>'
  }).join('')
- const group=items.length?'<section class="aboutArchive" id="archive"><div>'+heading(p)+'</div><ol class="timeline" aria-label="Timeline">'+history+'</ol></section>':''
+ const group=events.length?'<section class="aboutArchive" id="archive"><div>'+heading(p)+'</div><ol class="timeline" aria-label="Timeline">'+history+'</ol></section>':''
  return '<div class="aboutProfile"><div class="aboutIdentity">'+intro(p.title,p.intro)+
   '<h2>'+e(p.name)+'</h2>'+(p.byline?'<p>'+e(p.byline)+'</p>':'')+
   '<a class="aboutCV" href="cv.html">Curriculum vitae '+i('arrow',17)+'</a></div>'+
   '<div class="aboutStory">'+pageCopy(p)+socials(profiles)+'</div></div>'+group
+}
+// The two defaults use the same starting distribution and recurrence as the labs.
+function experimentCard(p){
+ let art=''
+ if(p.slug==='denoising'){
+  // The posterior mean is 20% of the way from −1 to +1 when P(left) = .8.
+  art='<path d="M20 31H180" stroke="var(--muted)"/><circle cx="20" cy="31" r="5"/><circle cx="180" cy="31" r="5"/><circle cx="52" cy="31" r="6" fill="var(--red)"/>'+
+   '<path d="M20 60H148" stroke="#467c91" stroke-width="8"/><path d="M148 60H180" stroke="#b88744" stroke-width="8"/>'
+ }else if(p.slug==='dice-game'){
+  let v=0
+  const points=Array.from({length:11},(_,t)=>{
+   if(t)v=Math.max(10,4+2*v/3)
+   return (20+t*16)+','+(74-4.6*v).toFixed(1)
+  })
+  art='<path d="M20 28H180" stroke="var(--muted)" stroke-dasharray="3 4"/><polyline fill="none" stroke="var(--red)" stroke-width="2" points="'+points.join(' ')+'"/>'+
+   points.map(pair=>{const [x,y]=pair.split(',');return '<circle cx="'+x+'" cy="'+y+'" r="2.6" fill="var(--red)"/>'}).join('')
+ }
+ const text='<small>'+e(p.tag)+'</small><h2>'+e(p.title)+' →</h2><p>'+e(p.summary)+'</p>'
+ if(!art)return link(p.url,text,'experiment')
+ const graphic='<svg class="labThumb" viewBox="0 0 200 92" fill="currentColor" aria-hidden="true" focusable="false">'+art+'</svg>'
+ return link(p.url,graphic+'<div>'+text+'</div>','experiment labCard')
 }
 function projectGrid(list){
  return list.length?'<div class="projects">'+list.map(card).join('')+'</div>':''
@@ -182,12 +247,43 @@ function scoreId(item,index,list){
 const studioImage=({img:file,title})=>file
  ?'<img loading="lazy" decoding="async" src="'+e(studioSrc(file))+'" alt="'+e(title)+'">'
  :''
+// Feed both search interfaces from the same public titles and artists.
+// No score URLs or share tokens are copied into these search terms.
+const previousArtTitles=new Map([
+ ['빛을 안고','빛을 안은 인물'],['바이올렛','보라색 머리의 인물'],['핑크 포니테일','분홍색 포니테일']
+])
+const songNames=new Map([
+ ['恋愛裁判',['연애재판','연애 재판','renai saiban','renai trial','love trial']],
+ ['Connect',['コネクト','커넥트','konekuto']],
+ ['ロミオとシンデレラ',['로미오와 신데렐라','romeo and cinderella','romio to shinderera']],
+ ['それがあなたの幸せとしても',['그것이 당신의 행복이라 할지라도','그것이 당신의 행복이라 해도','sore ga anata no shiawase to shitemo']],
+ ['地球最後の告白を',['지구 최후의 고백을','chikyuu saigo no kokuhaku wo','chikyuu saigo no kokuhaku o']],
+ ['花降らし',['꽃내림','꽃을 내리다','hanafurashi','hana furashi']],
+ ['時ノ雨、最終戦争',['시간의 비 최종전쟁','시간의 비 최종 전쟁','toki no ame saishuu sensou']],
+ ['ハルカ',['하루카','haruka']],
+ ['たぶん',['아마도','타분','tabun','probably']],
+ ['『知らぬがイム』',['모르는 게 약','시라누가 이무','shiranu ga imu','shiranuga imu']],
+ ['굿바이 선언',['グッバイ宣言','goodbye declaration','goodbye sengen','good bye sengen']],
+ ['IRIS OUT',['아이리스 아웃','アイリスアウト']],
+ ['LEMON MELON COOKIE',['레몬 멜론 쿠키','レモンメロンクッキー']]
+])
+const artistNames=new Map([
+ ['初音ミク',['하츠네 미쿠','hatsune miku']],['YOASOBI',['요아소비','ヨアソビ']],
+ ['Kenshi Yonezu',['요네즈 켄시','米津玄師','yonezu kenshi']],['ClariS',['클라리스','クラリス']],
+ ['Roselia',['로젤리아','ロゼリア']],['n-buna',['나부나','ナブナ']],['Orangestar',['오렌지스타','오렌지 스타']],
+ ['Chinozo',['치노조','チノゾー']],['doriko',['도리코']],['kemu',['케무']],['40mP',['40미터P']]
+])
+function studioAliases(title,artist=''){
+ const names=[...(songNames.get(title)||[])]
+ for(const [artistName,others] of artistNames)if(artist.includes(artistName))names.push(...others)
+ return names
+}
 function studioCatalog(studio){
  // Keep image bytes and score share suffixes out of the site-wide search index.
  return [
-  ...studio.art.map(({title,url})=>({title,url,tag:studio.artHeading||'Illustration',subject:'Studio 그림 Illustration'})),
-  ...studio.music.map(({title,artist,url})=>({title,artist,url,tag:'Piano cover',subject:'Studio 피아노 커버 '+(studio.musicHeading||'')})),
-  ...studio.scores.map((item,index)=>({title:item.title,artist:item.artist,url:'studio.html#'+scoreId(item,index,studio.scores),
+  ...studio.art.map(({title,url})=>({title,url,...(previousArtTitles.has(title)?{aliases:[previousArtTitles.get(title)]}:{}),tag:studio.artHeading||'Illustration',subject:'Studio 그림 Illustration'})),
+  ...studio.music.map(({title,artist,url})=>({title,artist,url,aliases:studioAliases(title,artist),tag:'Piano cover',subject:'Studio 피아노 커버 '+(studio.musicHeading||'')})),
+  ...studio.scores.map((item,index)=>({title:item.title,artist:item.artist,aliases:studioAliases(item.title,item.artist),url:'studio.html#'+scoreId(item,index,studio.scores),
    tag:'악보 · '+scoreKinds[item.kind],subject:'Studio MuseScore '+(studio.scoreHeading||'')+' '+item.kind+(item.wip?' WIP 작업 중':'')}))
  ]
 }
@@ -197,7 +293,11 @@ export function searchCatalog(entries,home,studio){
  const {playground,research}=home.pages
  const notes=entries.map(({body,...p})=>{
   const caption=playground.captions[p.slug]
-  if(caption?.title&&caption.title!==p.title)p.aliases=[caption.title]
+  if(caption?.title&&caption.title!==p.title)p.aliases=[caption.title,...(p.aliases||[])]
+  if(p.slug==='denoising'&&caption?.title){
+   const prior='Why does a denoiser predict a point in between?'
+   if(prior!==caption.title)(p.aliases??=[]).push(prior)
+  }
   if(caption?.summary&&caption.summary!==p.summary)p.altSummary=caption.summary
   p.minutes=readingTime(p.format==='rich'?richText(body):body)
   return p
@@ -242,7 +342,7 @@ function scoresSection(studio,post){
   const byline=p.artist?'<span class="scoreBy">'+e(p.artist)+'</span>':''
   const tags='<span class="scoreMarks"><span>'+kind+'</span>'+(p.wip?'<span class="scoreWIP">작업 중</span>':'')+'</span>'
   const main=number+'<span class="scoreName"><strong>'+e(p.title)+'</strong>'+byline+'</span>'+tags+i('out',16)
-  return '<li id="'+scoreId(p,index,scores)+'" data-kind="'+p.kind+'" data-wip="'+p.wip+'">'+link(p.url,main,'scoreOpen')+play+'</li>'
+  return '<li id="'+scoreId(p,index,scores)+'" data-kind="'+p.kind+'" data-wip="'+p.wip+'" data-aliases="'+e(studioAliases(p.title,p.artist).join(' '))+'">'+link(p.url,main,'scoreOpen')+play+'</li>'
  }).join('')
  const original=post?link(post.url,'악보 링크 원문 '+i('arrow',15),'studioOriginal'):''
  return '<section id="scores" aria-labelledby="scoreHeading">'+studioTitle(studio.scoreHeading||'Sheet music','scoreHeading',studio.musescore,'MuseScore')+
@@ -360,12 +460,13 @@ export function build(local=false,sources,readPhoto=localPhoto){
  fs.writeFileSync('dist/protected-index.json',JSON.stringify(ids))
  posts.sort((a,b)=>(b.created||b.date).localeCompare(a.created||a.date))
  const entries=posts.map(p=>({...p,summary:articleSummary(p)}))
+ const listed=entries.map(displayPost)
  const home=loadHome()
  const studio=buildGallery(home.studio||normalizeStudio())
- const pin=entries.find(p=>p.slug===home.pin)
+ const pin=listed.find(p=>p.slug===home.pin)
  const pages=home.pages
  const research=pages.research.projects
- const group=key=>pagePosts(key,home,posts)
+ const group=key=>pagePosts(key,home,listed)
  const notes=group('notes')
  const labs=group('playground')
  const studies=group('research')
@@ -378,7 +479,7 @@ export function build(local=false,sources,readPhoto=localPhoto){
  const demoJS=fs.readFileSync('assets/demo.mjs','utf8').replace(/^export /gm,'')
  write('app.js','(()=>{'+demoJS+'\n'+js('labs')+'\n'+js('reading-time')+'\n'+js('main')+'\n'+js('reader')+'\n'+js('lightbox')+'})();')
  // A page view only needs metadata. Request the full text on the first search.
- write('catalog.js','window.catalog='+JSON.stringify(searchCatalog(entries,home,studio))+';')
+ write('catalog.js','window.catalog='+JSON.stringify(searchCatalog(listed,home,studio))+';')
  write('search.js','window.qxText='+JSON.stringify(Object.fromEntries(entries.map(p=>[p.slug,p.format==='rich'?richText(p.body):p.format==='text'?plainSearchText(p.body):searchText(p.body)])))+';')
  write('feed.xml',rss(entries))
  // Hash the final bytes including concatenated CSS and generated search data.
@@ -393,7 +494,6 @@ export function build(local=false,sources,readPhoto=localPhoto){
   urls.push(base+(name==='index'?'':name+'.html'))
   let top=head(title,active,local,name,post,desc[name]),bottom=foot
   top=versioned(top);bottom=versioned(bottom)
-  if(englishPage(name)){top=englishChrome(top);bottom=englishChrome(bottom)}
   write(name+'.html',top+reserveImageSizes(body,file=>readPhoto(file,name))+bottom)
  }
  page('cv','CV',cvPage(home),'About')
@@ -403,21 +503,21 @@ export function build(local=false,sources,readPhoto=localPhoto){
  const extras=work+(strip?section(prefs.studioTitle,'studio.html')+strip:'')
  const recent=p=>row({...p,title:pages.playground.captions?.[p.slug]?.title||p.title})
  page('index','Home',hero(home,studio)+
-  '<div class="columns'+(extras?'':' singleColumn')+'"><section>'+section(prefs.recentTitle,'notes.html')+
+  '<div class="columns'+(extras?'':' singleColumn')+'"><section class="recentPosts">'+section(prefs.recentTitle,'notes.html')+
   (pin?'<div class="pinned"><small>Pinned</small>'+recent(pin)+'</div>':'')+
-  entries.filter(p=>p!==pin).slice(0,home.limit).map(recent).join('')+'</section>'+
+  listed.filter(p=>p!==pin).slice(0,home.limit).map(recent).join('')+'</section>'+
   (extras?'<section>'+extras+'</section>':'')+'</div>'+(home.activity?activityBlock(entries,prefs.activityTitle):''))
  write('locked.html',versioned(head('Locked','Locked',local).replace('<head>',`<head><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'">`)+fs.readFileSync('locked-fragment.html','utf8').replace(/<a id="manage".*?<\/a>/,local?'$&':'<span id="manage" hidden></span>')+foot))
  page('notes',pages.notes.title,pageIntro(pages.notes)+'<div id="notesCollection"'+(pages.notes.showPosts?'':' hidden')+'>'+heading(pages.notes)+`<div class="flex filters"><input type="search" placeholder="제목, 본문, 과목 검색" aria-label="노트 검색"><select aria-label="과목"><option value="">모든 과목</option>${[...new Set(notes.map(p=>p.tag).filter(tag=>tag?.trim()))].sort().map(x=>'<option>'+e(x)+'</option>').join('')}</select><select id="order" aria-label="정렬"><option value="recent">최신순</option><option value="old">오래된순</option><option value="short">짧은 글부터</option></select><button id="favorites" aria-pressed="false" title="이 브라우저에 저장한 공개 글">책갈피</button><output aria-live="polite"></output></div><div class="topics" aria-label="주제별 보기"></div><section id="entries" data-ordered="${pages.notes.order.length>0}">${notes.map(row).join('')}</section></div>`,'Notes')
  page('research',pages.research.title,pageIntro(pages.research)+projectGrid(research)+
   (studies.length?heading(pages.research)+studies.map(row).join(''):''),'Research')
  page('playground',pages.playground.title,pageIntro(pages.playground)+projectGrid(pages.playground.projects)+
-  (labs.length?heading(pages.playground)+labs.map(p=>link(p.url,'<small>'+e(p.tag)+'</small><h2>'+e(p.title)+' →</h2><p>'+e(p.summary)+'</p>','experiment')).join(''):''),'Playground')
+  (labs.length?heading(pages.playground)+labs.map(experimentCard).join(''):''),'Playground')
  page('studio',pages.studio.title,studioPage(studio,posts,pages.studio,group('studio'),prefs),'Studio')
- page('about',pages.about.title,aboutPage(pages.about,group('about'),prefs),'About')
- for(const p of entries){
+ page('about',pages.about.title,aboutPage(pages.about,group('about'),prefs,home.cv),'About')
+ for(const p of listed){
  const {html,toc}=render(p.body,false,p.format)
- page(p.slug,p.title,`<div class="reading"><article${p.showHits===false?' data-hits="off"':''}>${more('notes.html','Notes')}<h1>${e(p.title)}</h1><div class="meta">${p.tag?e(p.tag)+' · ':''}${e(p.date)} ${local?link('editor.html?slug='+p.slug,'수정'):''}</div><div class="prose">${html}</div></article><aside${p.showToc===false?' hidden':''}><small>CONTENTS</small>${toc.filter(x=>p.format==='rich'||x.depth<=3).map(x=>link('#'+x.id,e(x.text))).join('')}</aside></div>`,nav.includes(p.subject)?p.subject:'Notes',p)
+ page(p.slug,p.title,`<div class="reading"><article${p.showHits===false?' data-hits="off"':''}>${more('notes.html','Notes')}<h1>${e(p.title)}</h1><div class="meta">${p.tag?e(p.tag)+' · ':''}${e(p.date)} ${local?link('editor.html?slug='+p.slug,'수정'):''}</div>${archiveNote(p)}<div class="prose">${html}</div></article><aside${p.showToc===false?' hidden':''}><small>CONTENTS</small>${toc.filter(x=>p.format==='rich'||x.depth<=3).map(x=>link('#'+x.id,e(x.text))).join('')}</aside></div>`,nav.includes(p.subject)?p.subject:'Notes',p)
  }
  write('sitemap.xml','<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+urls.map(url=>'<url><loc>'+e(url)+'</loc></url>').join('\n')+'\n</urlset>\n')
  write('robots.txt','User-agent: *\nAllow: /\nSitemap: '+base+'sitemap.xml\n')
