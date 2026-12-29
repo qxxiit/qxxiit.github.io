@@ -2,6 +2,7 @@ import {readFileSync} from 'node:fs'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
+import {manuscriptGroups,manuscriptTitle,sortManuscripts} from './sort.js'
 
 // Exercise the same two scripts as WebKit. The fake native bridge responds
 // only when the test tells it to, so stale saves and opens are deterministic.
@@ -21,7 +22,7 @@ function element(id){
   close(){this.open=false;this.onclose?.()},showModal(){this.open=true}
  }
 }
-async function editor(initialDocumentKey='A'){
+async function editor(initialDocumentKey='A',{initialGrouped=false,items=[doc('A'),doc('B')]}={}){
  const calls=[],nodes=new Map()
  function get(id){
   if(!nodes.has(id))nodes.set(id,element(id))
@@ -29,7 +30,7 @@ async function editor(initialDocumentKey='A'){
  }
  const visual={load(s){this.value=s},text:'body',body(){return this.value},expanded(){return this.value},focus:noop,changed:false}
  get('startup').hidden=false
- const win={webkit:{messageHandlers:{editor:{postMessage:m=>calls.push(m)}}},addEventListener:noop,documentWindow:true,initialDocumentKey}
+ const win={webkit:{messageHandlers:{editor:{postMessage:m=>calls.push(m)}}},addEventListener:noop,documentWindow:true,initialDocumentKey,initialGrouped}
  const document={
   body:get('wrapper'),getElementById:get,createElement:element,activeElement:get('title'),addEventListener:noop,
   querySelector:()=>null,querySelectorAll:()=>[...nodes.values()].filter(x=>x.open)
@@ -38,7 +39,7 @@ async function editor(initialDocumentKey='A'){
  vm.runInNewContext(source,{
   window:win,document,setTimeout:noop,clearTimeout:noop,createVisual:()=>visual,Option:class{},
   readingTime:()=>1,titleIdea:()=>'',composingFields:new WeakSet(),qxAutoButton:noop,
-  qxMarkdownMath:()=>({reset:noop}),sortManuscripts:a=>a,manuscriptTitle:p=>p.title,migratedSource:()=>false
+  qxMarkdownMath:()=>({reset:noop}),sortManuscripts,manuscriptGroups,manuscriptTitle,migratedSource:()=>false
  })
  const count=name=>calls.filter(m=>m.action===name).length
  function last(name){
@@ -50,7 +51,7 @@ async function editor(initialDocumentKey='A'){
  const title=value=>{const target=get('title');target.value=value;target.oninput({target})}
  const row=key=>get('items').children.find(r=>r.dataset.entry===key)
  const start=win.startEditor()
- respond('list',{items:[doc('A'),doc('B')]})
+ respond('list',{items})
  if(initialDocumentKey){
   await turn()
   assert.equal(last('claimDocument').key,initialDocumentKey)
@@ -62,6 +63,45 @@ async function editor(initialDocumentKey='A'){
  assert.ok(last('ready'))
  return {calls,win,get,count,last,respond,title,row}
 }
+
+test('Category mode retains folds across searches, skips folded rows and delegates opens without saving',async()=>{
+ const items=[{...doc('A'),tag:'Life'},{...doc('B'),tag:'Life'},doc('C')]
+ const {win,get,last,count}=await editor(null,{initialGrouped:true,items})
+ const list=get('items'),search=get('search')
+ assert.deepEqual(list.children.map(x=>x.className),['categoryHeading','categoryRows','categoryHeading','categoryRows'])
+ assert.equal(list.children[0].children[0].textContent,'Life')
+ assert.equal(list.children[0].children[1].textContent,2)
+ assert.equal(list.children[2].children[0].textContent,'미분류')
+ list.children[0].onclick()
+ assert.equal(list.children[1].hidden,true)
+ // Only the first visible entry should be reachable from the search field.
+ let focused
+ search.closest=()=>null
+ list.querySelectorAll=selector=>{
+  assert.equal(selector,'.entry')
+  return list.children.filter(c=>c.className==='categoryRows').flatMap(panel=>panel.children.map(b=>{
+   b.parentElement=panel;b.focus=()=>{focused=b.dataset.entry};b.scrollIntoView=noop
+   return b
+  }))
+ }
+ await search.onkeydown({target:search,key:'ArrowDown',preventDefault:noop})
+ assert.equal(focused,'C')
+ search.value='private test b';search.oninput()
+ assert.equal(list.children.length,2)
+ assert.equal(list.children[1].hidden,false)
+ assert.equal(list.children[1].children.length,1)
+ list.children[1].children[0].onclick({metaKey:true})
+ assert.equal(last('openWindow').key,'B')
+ search.value='';search.oninput()
+ assert.equal(list.children[1].hidden,true)
+ win.setGrouped(false)
+ assert.equal(count('setGrouped'),0)
+ assert.equal(list.children.length,3)
+ get('libraryGrouped').onclick()
+ assert.equal(last('setGrouped').enabled,true)
+ assert.equal(list.children[1].hidden,true)
+ assert.equal(count('save'),0)
+})
 
 test('Document windows start in edit mode, keep the sidebar in empty tabs, and delegate shared settings',async()=>{
  const {win,get,last,row,count}=await editor()

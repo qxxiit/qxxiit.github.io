@@ -13,6 +13,10 @@
   <div class="switch" id="filter"><button data-tab="all" class="chosen">전체</button><button data-tab="public">공개</button><button data-tab="protected">보호</button><button data-tab="private">비공개</button><button data-tab="draft">초안</button></div>
   <div id="libraryCount">
    <span id="counts" role="status"></span>
+   <button id="libraryGrouped" aria-label="카테고리별로 묶기" title="카테고리별로 묶기" aria-controls="items" aria-pressed="false">
+    <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.5 4a1 1 0 0 1 1-1H6l2 2h5.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/></svg>
+    분류별
+   </button>
    <span id="libraryPending"></span><span id="libraryHint">↑↓ 이동 · ↵ 열기</span>
    <select id="librarySort" aria-label="글 목록 정렬" aria-controls="items" title="글 목록 정렬 · 초안도 입력한 발행일로 정렬해요">
     <option value="recent">최근 수정순</option>
@@ -35,6 +39,7 @@
     <button id="layoutButton">페이지 편집 <span class="chevron">›</span></button>
     <button id="studioButton">작품 관리 <span class="chevron">›</span></button>
     <hr>
+    <button type="button" id="switchLanguage" lang="en" translate="no">English</button>
     <button id="account"><i></i><span id="authLabel">GitHub 연결</span><span class="chevron">›</span></button>
    </div>
   </div>

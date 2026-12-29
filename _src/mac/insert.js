@@ -306,11 +306,13 @@ function qxGrid(initial,chart,update,report,pristine){
   field.setAttribute('aria-label',label+' 개수')
   tools.append(qxRow(qxEl('span','',label),less,field,more))
  }
+ let confirmingClear=false
  const clear=qxAction('내용 비우기',()=>{
-  if(clear.textContent!=='모두 지우기'){clear.textContent='모두 지우기';return}
+  if(!confirmingClear){confirmingClear=true;clear.textContent='모두 지우기';return}
+  confirmingClear=false
   initial.splice(0);pristine=true;clear.textContent='내용 비우기';draw();table.rows[0].cells[0].firstChild.focus()
  })
- clear.onblur=()=>{clear.textContent='내용 비우기'}
+ clear.onblur=()=>{confirmingClear=false;clear.textContent='내용 비우기'}
  tools.append(clear)
  sync();draw(false)
  return {tools,area,setHeading:value=>{heading=value;draw()},values:()=>Array.from({length:rows},(_,r)=>Array.from({length:cols},(_,c)=>initial[r]?.[c]??''))}
@@ -389,6 +391,7 @@ function qxDemoForm(body,old,report,submit){
  const kind=qxChoices(types,old.kind||'PlotDemo',key=>select(key))
  const caption=qxInput(old.caption||'',{maxLength:500,placeholder:'데모 아래에 표시할 설명 (선택)'})
  const controls=qxEl('div','ix-data'),holder=qxEl('div','ix-interact'),hint=qxHint(''),subtitle=qxHint('')
+ subtitle.translate=false
  const previews=qxEl('div','ix-demo-preview',qxEl('b','','독자 화면'),holder,subtitle,hint)
  const options=qxEl('div','ix-data',qxLabel('데모 종류',kind),controls,qxLabel('설명',caption))
  const cache=new Map()
@@ -609,7 +612,7 @@ function qxDemoForm(body,old,report,submit){
    for(const field of [save,remove,load,list,name])field.disabled=true
    try{
     items=await task()
-    list.replaceChildren(new Option(items.length?'저장한 데모 선택':'저장한 데모 없음',''),...items.map(i=>new Option(i.name,i.name)))
+    list.replaceChildren(new Option(items.length?'저장한 데모 선택':'저장한 데모 없음',''),...items.map(i=>Object.assign(new Option(i.name,i.name),{translate:false})))
     list.value=selected
     if(selected)name.value=''
     if(done)message.textContent=done

@@ -11,6 +11,8 @@ function homepageValues(){
 function layoutValues(){
  return {motto:el('motto').value,bio:el('bio').value,limit:Number(el('limit').value),cover:Number(el('cover').value),pin:el('pin').value,activity:el('activity').checked,cv:el('cv').value,studio:studioPanel.value(),pages:pagePanel.value(),homepage:homepageValues()}
 }
+// Keep names and other author text separate from translatable UI labels.
+function authoredOption(text,value){return Object.assign(new Option(text,value),{translate:false})}
 function paintLayout(){
  const c=layoutValues()
  el('previewMotto').textContent=c.motto;el('previewBio').textContent=c.bio
@@ -93,7 +95,7 @@ function loadLayout(state){
  layoutState=state;layoutDirty=false;confirmLayout=false;revertLayout=false
  for(const field of ['motto','bio','limit','cv'])el(field).value=state.config[field]
  el('activity').checked=state.config.activity
- el('pin').replaceChildren(new Option('고정하지 않음',''),...state.pins.map(p=>new Option(p.title,p.slug)))
+ el('pin').replaceChildren(new Option('고정하지 않음',''),...state.pins.map(p=>authoredOption(p.title,p.slug)))
  el('pin').value=state.config.pin
  studioPanel.load(state.config.studio,state.config.cover)
  pagePanel.load(state.config.pages,state.pins)
@@ -230,13 +232,28 @@ const studioPanel=(()=>{
  const entries=()=>config[section]
  const active=()=>entries()[positions[section]]
  const name=item=>item.title.trim()||'제목 없음'
+ function showTitle(target,item){
+  target.translate=!item.title.trim()
+  target.textContent=name(item)
+ }
  const heading=()=>{
   const [key,fallback]=headings[section]
   return config[key]?.trim()||fallback
  }
  const host=url=>{try{return new URL(url).hostname.replace(/^www\./,'')}catch{return ''}}
  const summary=()=>Object.keys(names).map(k=>names[k]+' '+config[k].length+'개').join(' · ')+'.'
- const description=item=>[item.artist,section==='scores'?kinds[item.kind]:item.time,section==='art'?host(item.url):'',item.wip?'작업 중':''].filter(Boolean).join(' · ')
+ const description=item=>[item.artist,section==='scores'?kinds[item.kind]:item.time,section==='art'?host(item.url):'',item.wip?'작업 중':'']
+ function describe(target,item,prefix='',suffix=''){
+  target.replaceChildren()
+  const parts=[prefix,...description(item),suffix]
+  for(const [i,text] of parts.entries()){
+   if(!text)continue
+   const label=element('span',text)
+   if(i===1)label.translate=false // artist
+   if(target.firstChild)target.append(' · ')
+   target.append(label)
+  }
+ }
  const element=(tag,text='')=>{const n=document.createElement(tag);n.textContent=text;return n}
  // References survive renames, URL edits, duplicate titles and reordering.
  // Persist the index in the full art list, including works without an image.
@@ -244,7 +261,7 @@ const studioPanel=(()=>{
   const cover=el('cover'),portrait=el('portrait'),options=[]
   if(!featured?.img||!config.art.includes(featured))featured=config.art.find(a=>a.img)||null
   config.art.forEach((a,i)=>{
-   if(a.img)options.push(new Option(name(a),String(i)))
+   if(a.img)options.push(authoredOption(name(a),String(i)))
   })
   cover.disabled=!featured
   cover.replaceChildren(...(featured?options:[new Option('사진이 있는 그림이 없어요','0')]))
@@ -253,7 +270,7 @@ const studioPanel=(()=>{
   el('editPortrait').hidden=!featured
   if(featured){
    if(portrait.getAttribute('src')!==featured.img)portrait.src=featured.img
-   el('portraitTitle').textContent=name(featured)
+   showTitle(el('portraitTitle'),featured)
    el('editPortrait').setAttribute('aria-label','대표 그림 편집 · '+name(featured))
   }else{
    portrait.removeAttribute('src')
@@ -307,8 +324,8 @@ const studioPanel=(()=>{
    if(thumb.getAttribute('src')!==item.img)thumb.src=item.img
    if(!thumb.parentElement)badge.replaceChildren(thumb)
   }else badge.textContent=String(index+1).padStart(2,'0')
-  button.querySelector('strong').textContent=name(item)
-  button.querySelector('small').textContent=(item===featured?'홈 대표 · ':'')+description(item)
+  showTitle(button.querySelector('strong'),item)
+  describe(button.querySelector('small'),item,item===featured?'홈 대표':'')
   button.setAttribute('aria-pressed',String(active()===item))
  }
  function drawList(){
@@ -321,7 +338,9 @@ const studioPanel=(()=>{
   list.replaceChildren()
   const needle=search.value.normalize().trim().toLowerCase()
   entries().forEach((item,index)=>{
-   const words=[item.title,description(item),item.url].join(' ').normalize().toLowerCase()
+   const details=description(item)
+   const terms=details.filter(Boolean).map(term=>window.editorTranslations?.[term])
+   const words=[item.title,...details,...terms,item.url].join(' ').normalize().toLowerCase()
    if(needle&&!words.includes(needle))return
    const b=element('button')
    b.type='button';b.className='studioRow';b.dataset.index=index
@@ -349,10 +368,11 @@ const studioPanel=(()=>{
   thumb.hidden=!item.img
   if(item.img){if(thumb.getAttribute('src')!==item.img)thumb.src=item.img}
   else thumb.removeAttribute('src')
-  el('studioEyebrow').textContent=heading()+(item.video?'  ·  연주 영상 연결됨':'')
-  el('studioSampleTitle').textContent=name(item)
+  el('studioEyebrow').replaceChildren(Object.assign(element('span',heading()),{translate:false}))
+  if(item.video)el('studioEyebrow').append('  ·  연주 영상 연결됨')
+  showTitle(el('studioSampleTitle'),item)
   el('studioRename').setAttribute('aria-label','제목 수정 · '+name(item))
-  el('studioSampleDetail').textContent=[description(item),section!=='art'?host(item.url):''].filter(Boolean).join(' · ')
+  describe(el('studioSampleDetail'),item,'',section!=='art'?host(item.url):'')
   const row=list.querySelector('[aria-pressed=true]')
   if(row)updateRow(row,item,positions[section])
   el('studioClear').disabled=!item.img
@@ -386,7 +406,7 @@ const studioPanel=(()=>{
   }
   if(section==='scores'){
    const choices=config.music.filter(p=>p.url.trim())
-   videos.replaceChildren(new Option('연결하지 않음',''),...choices.map((p,i)=>new Option(name(p),String(i))),new Option('영상 주소 직접 입력','custom'))
+   videos.replaceChildren(new Option('연결하지 않음',''),...choices.map((p,i)=>authoredOption(name(p),String(i))),new Option('영상 주소 직접 입력','custom'))
    const match=choices.findIndex(p=>p.url.trim()===item.video.trim())
    videos.value=!item.video?'':match===-1?'custom':String(match)
    el('studioVideoField').hidden=videos.value!=='custom'
@@ -423,9 +443,9 @@ const studioPanel=(()=>{
    syncCover();drawList()
   }else if(section==='art'&&field==='title'&&item.img){
    const choice=el('cover').querySelector('option[value="'+positions.art+'"]')
-   if(choice)choice.textContent=name(item)
+   if(choice)showTitle(choice,item)
    if(featured===item){
-    el('portraitTitle').textContent=name(item)
+    showTitle(el('portraitTitle'),item)
     el('editPortrait').setAttribute('aria-label','대표 그림 편집 · '+name(item))
    }
   }

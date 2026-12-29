@@ -58,7 +58,7 @@ function migrationDesk(){
  function rowFor(item){
   const tick=node('input'),label=node('label'),line=node('div'),state=node('span'),info=node('div')
   tick.type='checkbox';tick.disabled=!!item.live;tick.onchange=sync
-  label.append(tick,item.title)
+  label.translate=false;label.append(tick,item.title)
   const caption=item.key+' · '+scopeNames[scopeOf(item)]+' · '+item.date+(item.draft?' · 편집한 초안':'')
   info.append(label,node('small',caption))
   const fields=pair(item.key)
@@ -114,7 +114,8 @@ function migrationDesk(){
   if(!review){
    el('checkTitle').textContent='다음 '+chosen.length+'편을 발행할까요?'
    el('reviewList').replaceChildren(...chosen.map(row=>{
-    const line=node('div',row.item.title)
+    const line=node('div')
+    line.append(Object.assign(node('span',row.item.title),{translate:false}))
     line.append(node('small',row.caption+' · '+(isOwner(row)?'내 전용 비밀번호':'글별 비밀번호')))
     return line
    }))

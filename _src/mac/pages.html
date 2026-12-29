@@ -70,7 +70,7 @@
      <div class="pagePair">
       <label>목록 제목<input id="pageHeading" maxlength="100" placeholder="선택 사항"></label>
       <label>자동으로 모을 주제·분류<input id="pageSubject" maxlength="100" list="pageSubjects" autocomplete="off"></label>
-      <datalist id="pageSubjects"></datalist>
+      <datalist id="pageSubjects" translate="no"></datalist>
      </div>
      <p class="pageHint" id="pageSubjectHint"></p>
      <input type="search" id="pagePostSearch" aria-label="공개 글 검색" placeholder="공개 글 제목, 과목, 주제 검색">
@@ -78,11 +78,11 @@
      <p class="pageHint" id="pageCaptionHint" hidden>문구를 누르면 Playground 제목과 설명을 바꿀 수 있어요. 제목은 홈의 최근 글에도 표시됩니다. 원문은 그대로 유지돼요.</p>
      <section id="pageCaptionEdit" aria-label="Playground 문구 편집" hidden>
       <div class="pageBar">
-       <strong class="grow" id="pageOriginalTitle"></strong>
+       <strong class="grow" id="pageOriginalTitle" translate="no"></strong>
        <button id="pageCaptionReset" type="button">원문 사용</button>
        <button id="pageCaptionDone" type="button">완료</button>
       </div>
-      <label>Playground 제목<input maxlength="160" id="pageCaptionTitle"></label>
+      <label>Playground 제목<input maxlength="160" id="pageCaptionTitle" translate="no"></label>
       <label>Playground 설명<textarea rows="3" maxlength="500" id="pageCaptionSummary"></textarea></label>
       <p class="pageHint">비워 둔 칸에는 공개 글의 원래 문구가 표시됩니다. 원문은 그대로 유지돼요.</p>
      </section>
@@ -93,11 +93,11 @@
  </section>
  <section id="pagePreview" aria-label="페이지 미리보기" tabindex="0">
   <div class="eyebrow"><b></b><span id="pagePreviewPath"></span></div>
-  <h3 id="pagePreviewTitle"></h3>
-  <p id="pagePreviewIntro"></p>
+  <h3 id="pagePreviewTitle" translate="no"></h3>
+  <p id="pagePreviewIntro" translate="no"></p>
   <article id="pagePreviewBody" class="prose"></article>
   <div id="pagePreviewArt" hidden></div>
-  <div id="pagePreviewCards"></div>
-  <div id="pagePreviewPosts"></div>
+  <div id="pagePreviewCards" translate="no"></div>
+  <div id="pagePreviewPosts" translate="no"></div>
  </section>
 </fieldset>

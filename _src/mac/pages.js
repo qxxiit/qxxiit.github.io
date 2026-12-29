@@ -52,7 +52,8 @@ const pagePanel=(()=>{
    el('pageArtUpload').disabled=pictures.length>=100
    el('pageArtEdit').disabled=!pictures.length
    for(const item of pictures){
-    const b=button(title(item),()=>studioPanel.editArt(item),'그림 제목 수정 · '+title(item))
+    const b=button('',()=>studioPanel.editArt(item),'그림 제목 수정 · '+title(item))
+    b.append(Object.assign(node('span',title(item)),{translate:false}))
     if(item.img){
      const img=node('img');img.alt='';img.loading='lazy';img.src=item.img
      b.prepend(img)
@@ -184,7 +185,7 @@ const pagePanel=(()=>{
   if(!item){list.append(node('p','추가를 눌러 프로젝트나 데모 링크를 등록하세요.','pageHint'));return}
   cards().forEach((c,i)=>{
    const b=button(title(c),()=>{index=i;drawCards();el('pageCardTitle').focus()})
-   b.setAttribute('aria-pressed',String(i===index));list.append(b)
+   b.translate=!c.title.trim();b.setAttribute('aria-pressed',String(i===index));list.append(b)
   })
   const selected=list.children[index]
   if(selected.offsetTop<list.scrollTop||selected.offsetTop+selected.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=selected.offsetTop
@@ -194,7 +195,10 @@ const pagePanel=(()=>{
  }
  for(const [k,id] of Object.entries(cardFields))el(id).oninput=()=>{
   card()[k]=el(id).value
-  if(k==='title')el('pageCardList').children[index].textContent=title(card())
+  if(k==='title'){
+   const entry=el('pageCardList').children[index]
+   entry.translate=!card().title.trim();entry.textContent=title(card())
+  }
   paintCards();layoutChanged()
  }
  function editCard(i){
@@ -241,7 +245,7 @@ const pagePanel=(()=>{
   panel.hidden=false
   el('pageOriginalTitle').textContent=post.title
   field.placeholder=post.title;field.value=captions[slug]?.title||''
-  description.placeholder=post.summary||'설명 입력';description.value=captions[slug]?.summary||''
+  description.translate=!post.summary;description.placeholder=post.summary||'설명 입력';description.value=captions[slug]?.summary||''
   const update=()=>{
    const title=field.value.trim(),summary=description.value.trim()
    if(title||summary)captions[slug]={title,summary}
@@ -312,7 +316,9 @@ const pagePanel=(()=>{
    const row=node('div'),word=node('span')
    row.dataset.slug=slug
    const status=i>=0?'고정 '+(i+1):excluded?'제외됨':auto?'자동':'다른 공개 글'
-   word.append(node('strong',cap?.title||post.title),node('small',[status,post.tag,post.subject].filter(Boolean).join(' · ')))
+   const detail=node('small',status)
+   for(const value of [post.tag,post.subject])if(value)detail.append(' · ',Object.assign(node('span',value),{translate:false}))
+   word.append(Object.assign(node('strong',cap?.title||post.title),{translate:false}),detail)
    row.append(word)
    if(key==='playground'&&(i>=0||auto&&!excluded))row.append(button('문구',()=>editCaption(post),post.title+' 문구 수정'))
    function action(name,value,exclude=false,desc=name){

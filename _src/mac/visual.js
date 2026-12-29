@@ -751,7 +751,7 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
    row.onmousedown=e=>e.preventDefault()
    row.onclick=()=>finish(family)
    list.append(row)
-   return {family,row,key:normalize(name.textContent+' '+family)}
+   return {family,row,key:normalize([name.textContent,family,window.editorTranslations?.[fontLabel[family]]].join(' '))}
   })
   let visible,active
   function highlight(item){

@@ -7,6 +7,30 @@ private func jsValue(_ value: Any) -> String {
     return String(decoding:bytes, as:UTF8.self)
 }
 
+private var language: String {
+    UserDefaults.standard.string(forKey:"EditorLanguage") == "en" ? "en" : "ko"
+}
+private func ui(_ korean:String, _ english:String) -> String {
+    language == "en" ? english : korean
+}
+private var grouped: Bool { UserDefaults.standard.bool(forKey:"ManuscriptGrouped") }
+
+// The engine also serves clients other than this app. Only localize known
+// startup stages, never document names, article text, or other engine data.
+private func startupStage(_ stage:String) -> String {
+    guard language == "en" else { return stage }
+    switch stage {
+    case "보관함 준비 중": return "Preparing library"
+    case "초안 폴더 확인 중": return "Checking drafts"
+    case "공개 원고 확인 중": return "Checking public posts"
+    case "티스토리 백업 확인 중": return "Checking Tistory backup"
+    case "원고 목록 정리 중": return "Organizing posts"
+    case "원고 불러오기": return "Loading posts"
+    case "원고 표시 중": return "Opening library"
+    default: return stage
+    }
+}
+
 final class Editor: NSObject, NSApplicationDelegate {
     private var controllers: [UUID:ManuscriptWindow] = [:]
     private var library: ManuscriptWindow? { controllers.values.first { !$0.isDocument } }
@@ -17,39 +41,78 @@ final class Editor: NSObject, NSApplicationDelegate {
     let requests = RequestQueues()
     private var source = "", node = ""
     private var terminating = false
+    private var menuTitles: [(item:NSMenuItem, ko:String, en:String)] = []
+    private var languageItems: [String:NSMenuItem] = [:]
+
+    @discardableResult
+    private func item(_ menu:NSMenu, _ ko:String, _ en:String, _ action:Selector? = nil, _ key:String = "") -> NSMenuItem {
+        let item = menu.addItem(withTitle:ui(ko,en),action:action,keyEquivalent:key)
+        menuTitles.append((item,ko,en))
+        return item
+    }
+    @objc private func selectLanguage(_ sender:NSMenuItem) {
+        if let code = sender.representedObject as? String { changeLanguage(code) }
+    }
+    func changeLanguage(_ code:String) {
+        guard languageItems[code] != nil, code != language else { return }
+        UserDefaults.standard.set(code,forKey:"EditorLanguage")
+        // Keep AppKit's live window list, first responder and tab groups.
+        for label in menuTitles {
+            let title = ui(label.ko,label.en)
+            label.item.title = title
+            label.item.submenu?.title = title
+        }
+        for (key,item) in languageItems { item.state = key == code ? .on : .off }
+        for controller in controllers.values { controller.updateLanguage() }
+    }
+    func changeGrouping(_ enabled:Bool, from sender:UUID) {
+        UserDefaults.standard.set(enabled,forKey:"ManuscriptGrouped")
+        for controller in controllers.values where controller.id != sender {
+            controller.updateGrouping()
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let app = NSApplication.shared
         let menu = NSMenu()
         let file = NSMenu()
         menu.addItem(withTitle:"Qxxiit",action:nil,keyEquivalent:"").submenu = file
-        file.addItem(withTitle:"Qxxiit Editor 가리기",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
+        item(file,"Qxxiit Editor 가리기","Hide Qxxiit Editor",#selector(NSApplication.hide(_:)),"h")
         file.addItem(.separator())
-        file.addItem(withTitle:"Qxxiit Editor 종료",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
-        let edit = NSMenu(title:"편집")
-        menu.addItem(withTitle:"편집",action:nil,keyEquivalent:"").submenu = edit
-        for (title,selector,key) in [("실행 취소","undo:","z"),("다시 실행","redo:","Z"),("잘라내기","cut:","x"),("복사","copy:","c"),("붙여넣기","paste:","v"),("전체 선택","selectAll:","a")] {
-            edit.addItem(withTitle:title,action:NSSelectorFromString(selector),keyEquivalent:key)
+        item(file,"Qxxiit Editor 종료","Quit Qxxiit Editor",#selector(NSApplication.terminate(_:)),"q")
+        let edit = NSMenu(title:ui("편집","Edit"))
+        item(menu,"편집","Edit").submenu = edit
+        for (ko,en,selector,key) in [("실행 취소","Undo","undo:","z"),("다시 실행","Redo","redo:","Z"),("잘라내기","Cut","cut:","x"),("복사","Copy","copy:","c"),("붙여넣기","Paste","paste:","v"),("전체 선택","Select All","selectAll:","a")] {
+            item(edit,ko,en,NSSelectorFromString(selector),key)
         }
-        let windows = NSMenu(title:"창")
-        menu.addItem(withTitle:"창",action:nil,keyEquivalent:"").submenu = windows
-        windows.addItem(withTitle:"보관함 보기",action:#selector(showLibrary),keyEquivalent:"").target = self
-        windows.addItem(withTitle:"새 탭",action:#selector(newTab),keyEquivalent:"").target = self
-        windows.addItem(withTitle:"창 닫기",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
-        windows.addItem(withTitle:"최소화",action:#selector(NSWindow.performMiniaturize(_:)),keyEquivalent:"m")
+        let langs = NSMenu(title:ui("언어","Language"))
+        item(menu,"언어","Language").submenu = langs
+        for (code,label) in [("ko","한국어"),("en","English")] {
+            let choice = langs.addItem(withTitle:label,action:#selector(selectLanguage(_:)),keyEquivalent:"")
+            choice.target = self
+            choice.representedObject = code
+            choice.state = language == code ? .on : .off
+            languageItems[code] = choice
+        }
+        let windows = NSMenu(title:ui("창","Window"))
+        item(menu,"창","Window").submenu = windows
+        item(windows,"보관함 보기","Show Library",#selector(showLibrary)).target = self
+        item(windows,"새 탭","New Tab",#selector(newTab)).target = self
+        item(windows,"창 닫기","Close Window",#selector(NSWindow.performClose(_:)),"w")
+        item(windows,"최소화","Minimize",#selector(NSWindow.performMiniaturize(_:)),"m")
         windows.addItem(.separator())
-        windows.addItem(withTitle:"탭 막대 보기",action:#selector(NSWindow.toggleTabBar(_:)),keyEquivalent:"")
-        windows.addItem(withTitle:"이전 탭 보기",action:#selector(NSWindow.selectPreviousTab(_:)),keyEquivalent:"[").keyEquivalentModifierMask = [.command,.shift]
-        windows.addItem(withTitle:"다음 탭 보기",action:#selector(NSWindow.selectNextTab(_:)),keyEquivalent:"]").keyEquivalentModifierMask = [.command,.shift]
-        windows.addItem(withTitle:"탭을 새 창으로 이동",action:#selector(NSWindow.moveTabToNewWindow(_:)),keyEquivalent:"")
-        windows.addItem(withTitle:"모든 창 통합",action:#selector(NSWindow.mergeAllWindows(_:)),keyEquivalent:"")
+        item(windows,"탭 막대 보기","Show Tab Bar",#selector(NSWindow.toggleTabBar(_:)))
+        item(windows,"이전 탭 보기","Show Previous Tab",#selector(NSWindow.selectPreviousTab(_:)),"[").keyEquivalentModifierMask = [.command,.shift]
+        item(windows,"다음 탭 보기","Show Next Tab",#selector(NSWindow.selectNextTab(_:)),"]").keyEquivalentModifierMask = [.command,.shift]
+        item(windows,"탭을 새 창으로 이동","Move Tab to New Window",#selector(NSWindow.moveTabToNewWindow(_:)))
+        item(windows,"모든 창 통합","Merge All Windows",#selector(NSWindow.mergeAllWindows(_:)))
         app.mainMenu = menu
         app.windowsMenu = windows
         let builtIn = Bundle.main.object(forInfoDictionaryKey:"WorkspacePath") as? String ?? ""
         source = builtIn.isEmpty ? Bundle.main.bundleURL.deletingLastPathComponent().path : builtIn
         guard let binary = ["/opt/homebrew/bin/node","/usr/local/bin/node"].first(where: FileManager.default.isExecutableFile(atPath:)) else {
             let alert = NSAlert()
-            alert.messageText = "Node.js 22 이상을 설치한 뒤 다시 실행하세요."
+            alert.messageText = ui("Node.js 22 이상을 설치한 뒤 다시 실행하세요.","Install Node.js 22 or later, then reopen the app.")
             alert.runModal()
             app.terminate(nil)
             return
@@ -155,7 +218,11 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
     private var refreshNeeded = false
     private var closeToken: String?
     private var closeReply: ((Bool) -> Void)?
-    private var documentTitle = "Qxxiit Editor"
+    private var manuscriptTitle: String?
+    private var documentTitle: String {
+        guard let title = manuscriptTitle else { return "Qxxiit Editor" }
+        return (title.isEmpty ? ui("제목 없음","Untitled") : title) + " · Qxxiit Editor"
+    }
     private let manuscriptOrders = ["recent","newest","oldest","title"]
     var preparing: Bool { closeToken != nil }
 
@@ -194,9 +261,10 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
             return !name.isEmpty && !available.contains(name.lowercased().replacingOccurrences(of:" ",with:"")) && NSFont(name:name,size:14) == nil
         }
         let identity = initial.map { jsValue($0) } ?? "null"
-        let preferences = "window.initialAutoMath=\(autoMath);window.initialSort='\(order)';window.missingFaces=\(missing);window.documentWindow=\(isDocument);window.initialDocumentKey=\(identity);"
+        let preferences = "window.editorLanguage='\(language)';window.initialGrouped=\(grouped);window.initialAutoMath=\(autoMath);window.initialSort='\(order)';window.missingFaces=\(missing);window.documentWindow=\(isDocument);window.initialDocumentKey=\(identity);"
         config.userContentController.addUserScript(WKUserScript(source:preferences,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         config.userContentController.add(self,name:"editor")
+        config.userContentController.add(self,name:"editorLanguage")
         web = WKWebView(frame:hostWindow.contentLayoutRect,configuration:config)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -224,7 +292,7 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
     override func newWindowForTab(_ sender: Any?) { editor.open(tabOf:self) }
     private func documentMenu(key:String) {
         let menu = NSMenu()
-        for (i,title) in ["새 창에서 열기","새 탭에서 열기"].enumerated() {
+        for (i,title) in [ui("새 창에서 열기","Open in New Window"),ui("새 탭에서 열기","Open in New Tab")].enumerated() {
             let item = menu.addItem(withTitle:title,action:#selector(openEntry(_:)),keyEquivalent:"")
             item.target = self
             item.representedObject = key
@@ -246,17 +314,30 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
         let event: [String:Any] = ["action":action, "key":key as Any? ?? NSNull()]
         web.evaluateJavaScript("window.libraryChanged(\(jsValue(event)));void 0")
     }
+    func updateLanguage() {
+        if manuscriptTitle == "" { hostWindow.title = documentTitle }
+        web.evaluateJavaScript("window.setEditorLanguage?.('\(language)');void 0")
+    }
+    func updateGrouping() {
+        web.evaluateJavaScript("window.setGrouped?.(\(grouped));void 0")
+    }
     private func stopDiscovery() {
         if let worker = discovery?.worker,worker.isRunning { worker.terminate() }
         discovery = nil
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        webView.evaluateJavaScript("window.startEditor();void 0") { [weak self] _,error in
-            if error != nil { self?.window?.title = "Qxxiit Editor · 화면을 시작하지 못했습니다" }
+        // A sibling may have changed preferences while this tab was loading.
+        let startup = """
+        if (window.editorLanguage !== '\(language)') window.setEditorLanguage?.('\(language)');
+        if (window.initialGrouped !== \(grouped)) window.setGrouped?.(\(grouped));
+        window.startEditor();void 0
+        """
+        webView.evaluateJavaScript(startup) { [weak self] _,error in
+            if error != nil { self?.window?.title = ui("Qxxiit Editor · 화면을 시작하지 못했습니다","Qxxiit Editor · Could not start the editor") }
         }
     }
     func webViewWebContentProcessDidTerminate(_ webView:WKWebView) {
-        window?.title = "편집기 응답 중단 · 원고 저장을 확인하세요"
+        window?.title = ui("편집기 응답 중단 · 원고 저장을 확인하세요","Editor stopped responding · Check your saved work")
         if let token = closeToken { finishClose(token:token,saved:false) }
     }
     private func deliver(_ result:[String:Any]){
@@ -265,7 +346,7 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
         web.evaluateJavaScript("window.receive(JSON.parse(new TextDecoder().decode(Uint8Array.from(atob('"+encoded+"'), c=>c.charCodeAt(0))))); void 0") { [weak self] _,err in
             guard let self = self, !self.lifetimeEnded else { return }
             if let error = err as NSError? {
-                self.window?.title = "Qxxiit Editor · 응답 오류 " + String(error.code)
+                self.window?.title = ui("Qxxiit Editor · 응답 오류 ","Qxxiit Editor · Response error ") + String(error.code)
             } else {self.window?.title = self.documentTitle}
         }
     }
@@ -291,9 +372,9 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
         let project = URL(fileURLWithPath:sourceDir,isDirectory:true).standardizedFileURL
         let folder = backup ? project.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("private-backups",isDirectory:true) : project
         let panel = NSOpenPanel()
-        panel.title = backup ? "티스토리 백업 연결" : "원고 폴더 연결"
-        panel.prompt = "이 폴더 선택"
-        panel.message = backup ? "잠긴 글을 불러올 기존 private-backups 폴더를 선택하세요." : "qxxiit-pages 안의 _src 폴더를 선택하세요. 원고를 읽고 이 폴더에 초안을 저장합니다."
+        panel.title = backup ? ui("티스토리 백업 연결","Connect Tistory Backup") : ui("원고 폴더 연결","Connect Posts Folder")
+        panel.prompt = ui("이 폴더 선택","Choose This Folder")
+        panel.message = backup ? ui("잠긴 글을 불러올 기존 private-backups 폴더를 선택하세요.","Choose the existing private-backups folder to load locked posts.") : ui("qxxiit-pages 안의 _src 폴더를 선택하세요. 원고를 읽고 이 폴더에 초안을 저장합니다.","Choose the _src folder in qxxiit-pages. The editor reads posts and saves drafts there.")
         panel.directoryURL = folder
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -304,14 +385,14 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
                 self.deliver(["id":id,"ok":true,"value":false]);return
             }
             guard chosen.standardizedFileURL.path == folder.path else {
-                self.deliver(["id":id,"ok":false,"error":backup ? "기존 private-backups 폴더를 선택하세요." : "qxxiit-pages 안의 _src 폴더를 선택하세요."]);return
+                self.deliver(["id":id,"ok":false,"error":backup ? ui("기존 private-backups 폴더를 선택하세요.","Choose the existing private-backups folder.") : ui("qxxiit-pages 안의 _src 폴더를 선택하세요.","Choose the _src folder in qxxiit-pages.")]);return
             }
             self.deliver(["id":id,"ok":true,"value":true])
         }
     }
     private func saveMarkdown(_ cmd:[String:Any], id:Int){
         guard !exporting, let markdown = cmd["md"] as? String else {
-            deliver(["id":id,"ok":false,"error":"이미 저장 창을 열었습니다."]);return
+            deliver(["id":id,"ok":false,"error":ui("이미 저장 창을 열었습니다.","A save dialog is already open.")]);return
         }
         exporting = true
         let panel = NSSavePanel()
@@ -320,17 +401,17 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
         let ext = rich ? "qxxiit" : (plain ? "txt" : "md")
         let title = (cmd["title"] as? String ?? "").components(separatedBy:CharacterSet(charactersIn:"/:").union(.controlCharacters)).joined(separator:"-").trimmingCharacters(in:CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn:".")))
         let secret = cmd["secret"] as? Bool == true
-        panel.title = rich ? "서식 있는 원고 내보내기" : (plain ? "텍스트 내보내기" : "Markdown 내보내기")
+        panel.title = rich ? ui("서식 있는 원고 내보내기","Export Rich Text") : (plain ? ui("텍스트 내보내기","Export Plain Text") : ui("Markdown 내보내기","Export Markdown"))
         panel.nameFieldStringValue = (secret || title.isEmpty ? "qxxiit" : String(title.prefix(64))) + "." + ext
         panel.allowedContentTypes = [UTType(filenameExtension:ext) ?? (rich ? .data : .plainText)]
         panel.canCreateDirectories = true
         let detail: String
         if rich {
-            detail = "제목, 본문, 서식과 첨부 이미지를 .qxxiit 파일에 함께 저장합니다. 파일을 다시 열면 새 초안으로 가져옵니다."
+            detail = ui("제목, 본문, 서식과 첨부 이미지를 .qxxiit 파일에 함께 저장합니다. 파일을 다시 열면 새 초안으로 가져옵니다.","The .qxxiit file includes the title, text, formatting, and images. Opening the file imports a new draft.")
         } else {
-            detail = plain ? "본문을 UTF-8 텍스트로 저장합니다. 이미지는 텍스트 데이터로 포함됩니다." : "제목과 본문을 Markdown 파일로 저장합니다. 첨부한 이미지가 포함됩니다."
+            detail = plain ? ui("본문을 UTF-8 텍스트로 저장합니다. 이미지는 텍스트 데이터로 포함됩니다.","Save the body as UTF-8 text, including images encoded as text.") : ui("제목과 본문을 Markdown 파일로 저장합니다. 첨부한 이미지가 포함됩니다.","Save the title, body, and attached images as Markdown.")
         }
-        panel.message = secret ? "잠긴 원고를 비밀번호 없이 저장합니다. 나만 볼 수 있는 폴더를 선택하세요. " + detail : detail
+        panel.message = secret ? ui("잠긴 원고를 비밀번호 없이 저장합니다. 나만 볼 수 있는 폴더를 선택하세요. ","This copy of your locked post will have no password. Choose a folder only you can access. ") + detail : detail
         panel.beginSheetModal(for:hostWindow) { result in
             self.exporting = false
             guard result == .OK, let url = panel.url else {
@@ -340,13 +421,17 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
                 try Data(markdown.utf8).write(to:url,options:.atomic)
                 self.deliver(["id":id,"ok":true,"value":true])
             } catch {
-                self.deliver(["id":id,"ok":false,"error":"저장하지 못했어요. 저장 위치와 여유 공간을 확인하세요."])
+                self.deliver(["id":id,"ok":false,"error":ui("저장하지 못했어요. 저장 위치와 여유 공간을 확인하세요.","Could not save. Check the destination and available disk space.")])
             }
         }
     }
     func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage){
-        guard message.frameInfo.isMainFrame, web.url?.standardizedFileURL.path == page.standardizedFileURL.path,
-            let cmd = message.body as? [String:Any],let action = cmd["action"] as? String else {return}
+        guard message.frameInfo.isMainFrame, web.url?.standardizedFileURL.path == page.standardizedFileURL.path else { return }
+        if message.name == "editorLanguage" {
+            if let code = message.body as? String { editor.changeLanguage(code) }
+            return
+        }
+        guard let cmd = message.body as? [String:Any],let action = cmd["action"] as? String else {return}
         let key = cmd["key"] as? String ?? (cmd["input"] as? [String:Any])?["key"] as? String
         switch action {
         case "ready":
@@ -370,12 +455,15 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
         case "activeDocument":
             if editor.activate(key,for:id) {
                 let title = (cmd["title"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
-                documentTitle = key == nil ? "Qxxiit Editor" : (title.isEmpty ? "제목 없음" : String(title.prefix(80)))+" · Qxxiit Editor"
+                manuscriptTitle = key == nil ? nil : String(title.prefix(80))
                 hostWindow.title = documentTitle
             }
             return
         case "manageLayout":
             editor.manageLayout(studio:cmd["studio"] as? Bool == true)
+            return
+        case "setGrouped":
+            if let enabled = cmd["enabled"] as? Bool { editor.changeGrouping(enabled,from:id) }
             return
         case "close":
             if let token = cmd["token"] as? String { finishClose(token:token,saved:cmd["saved"] as? Bool == true) }
@@ -409,7 +497,7 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
             return
         }
         guard let id = cmd["id"] as? Int, var data = try? JSONSerialization.data(withJSONObject:cmd) else {
-            hostWindow.title = "Qxxiit Editor · 요청 형식 오류";return
+            hostWindow.title = ui("Qxxiit Editor · 요청 형식 오류","Qxxiit Editor · Invalid request");return
         }
         data.append(10)
         let request = data
@@ -428,13 +516,13 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
         if initial {
             stopDiscovery()
             discovery = (id,worker)
-            hostWindow.title = "Qxxiit Editor · 원고 읽는 중"
+            hostWindow.title = ui("Qxxiit Editor · 원고 읽는 중","Qxxiit Editor · Reading posts")
         }
         var lanes = Set<String>()
         if let key = key { lanes.insert(key) }
         if ["home","saveHome","publishHome"].contains(action) {
             guard !isDocument else {
-                deliver(["id":id,"ok":false,"error":"보관함 창에서 페이지를 편집하세요."])
+                deliver(["id":id,"ok":false,"error":ui("보관함 창에서 페이지를 편집하세요.","Edit pages in the library window.")])
                 return
             }
             lanes.insert("@layout")
@@ -442,7 +530,7 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
         if action == "publishBatch" {
             let keys = Set((cmd["input"] as? [[String:Any]] ?? []).compactMap{$0["key"] as? String})
             guard editor.beginBatch(keys,from:self.id) else {
-                deliver(["id":id,"ok":false,"error":"다른 창에서 열어 둔 원고를 닫고 다시 시도하세요."])
+                deliver(["id":id,"ok":false,"error":ui("다른 창에서 열어 둔 원고를 닫고 다시 시도하세요.","Close the posts open in other windows and try again.")])
                 return
             }
             lanes.formUnion(keys)
@@ -457,21 +545,21 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
                 DispatchQueue.main.async {self.receive(["id":id,"ok":false,"error":msg],action:action,key:key)}
             }
             do {
-                if initial {DispatchQueue.main.async {self.window?.title = "Qxxiit Editor · 원고 폴더 연결 중"}}
+                if initial {DispatchQueue.main.async {self.window?.title = ui("Qxxiit Editor · 원고 폴더 연결 중","Qxxiit Editor · Connecting to posts folder")}}
                 if action == "list" {
                     // Make file access visible as a request by the foreground
                     // application before handing the project to the child.
                     do {
                         let names = try FileManager.default.contentsOfDirectory(atPath:project + "/posts")
                         guard names.contains(where: { $0.hasSuffix(".md.enc") }) || FileManager.default.fileExists(atPath:project + "/.private/keys/post-source.key") else {
-                            fail("원고가 있는 기존 qxxiit-pages의 _src 폴더를 확인하세요.");return
+                            fail(ui("원고가 있는 기존 qxxiit-pages의 _src 폴더를 확인하세요.","Check the existing _src folder containing posts in qxxiit-pages."));return
                         }
                     } catch {
-                        fail("원고 폴더를 열지 못했어요. 폴더 위치와 접근 권한을 확인하세요.")
+                        fail(ui("원고 폴더를 열지 못했어요. 폴더 위치와 접근 권한을 확인하세요.","Could not open the posts folder. Check its location and permissions."))
                         return
                     }
                 }
-                if initial {DispatchQueue.main.async {self.window?.title = "Qxxiit Editor · Node.js 실행 중"}}
+                if initial {DispatchQueue.main.async {self.window?.title = ui("Qxxiit Editor · Node.js 실행 중","Qxxiit Editor · Starting Node.js")}}
                 worker.currentDirectoryURL = URL(fileURLWithPath:project,isDirectory:true)
                 try worker.run()
                 DispatchQueue.main.async {
@@ -479,7 +567,7 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
                         if worker.isRunning {worker.terminate()}
                         return
                     }
-                    if initial {self.window?.title = "Qxxiit Editor · 원고 읽기 준비 중"}
+                    if initial {self.window?.title = ui("Qxxiit Editor · 원고 읽기 준비 중","Qxxiit Editor · Preparing to load posts")}
                 }
                 try input.fileHandleForWriting.write(contentsOf:request)
                 try input.fileHandleForWriting.close()
@@ -494,9 +582,10 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
                             if let stage=response["boot"] as? String {
                                 if initial {DispatchQueue.main.async {
                                     guard self.discovery?.id == id else {return}
-                                    self.window?.title = "Qxxiit Editor · " + stage
+                                    let label = startupStage(stage)
+                                    self.window?.title = "Qxxiit Editor · " + label
                                     if let backup = response["backup"] as? Bool {
-                                        self.deliver(["startup":id,"stage":stage,"backup":backup])
+                                        self.deliver(["startup":id,"stage":label,"backup":backup])
                                     }
                                 }}
                                 buffer.removeSubrange(...end)
@@ -509,8 +598,8 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
                     }
                 }
                 worker.waitUntilExit()
-                if !received {fail("원고 폴더 접근 권한을 확인하세요. 실행 결과 " + String(worker.terminationStatus))}
-            } catch {fail("편집기 통신 오류 " + String((error as NSError).code))}
+                if !received {fail(ui("원고 폴더 접근 권한을 확인하세요. 실행 결과 ","Check access to the posts folder. Exit code ") + String(worker.terminationStatus))}
+            } catch {fail(ui("편집기 통신 오류 ","Editor communication error ") + String((error as NSError).code))}
         }
     }
     func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping(WKNavigationActionPolicy)->Void){
@@ -552,9 +641,9 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
         focus()
         guard hostWindow.attachedSheet == nil else { return }
         let alert = NSAlert()
-        alert.messageText = "원고 저장을 확인하지 못했어요."
-        alert.informativeText = "창을 열어 두었습니다. 이 창의 저장 상태와 진행 중인 작업을 확인한 뒤 다시 시도하세요."
-        alert.addButton(withTitle:"계속 편집")
+        alert.messageText = ui("원고 저장을 확인하지 못했어요.","Could not confirm that your work was saved.")
+        alert.informativeText = ui("창을 열어 두었습니다. 이 창의 저장 상태와 진행 중인 작업을 확인한 뒤 다시 시도하세요.","This window is still open. Check the save status and any ongoing tasks, then try again.")
+        alert.addButton(withTitle:ui("계속 편집","Continue Editing"))
         alert.beginSheetModal(for:hostWindow)
     }
     func windowShouldClose(_ sender:NSWindow)->Bool {
@@ -570,6 +659,7 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
         lifetimeEnded = true
         stopDiscovery()
         web.configuration.userContentController.removeScriptMessageHandler(forName:"editor")
+        web.configuration.userContentController.removeScriptMessageHandler(forName:"editorLanguage")
         web.navigationDelegate = nil
         web.uiDelegate = nil
         editor.remove(id)
