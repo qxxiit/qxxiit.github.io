@@ -2,13 +2,15 @@ import fs from 'node:fs'
 import {readSource,readSourceKey} from './post-source.mjs'
 import {createHash} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
-import {esc as e,render,plainSearchText,textImageLine} from './render.mjs'
+import {esc as e,render,plainSearchText} from './render.mjs'
 import {loadHome,cvPage,activityBlock,rss,pagePosts} from './home.mjs'
 import {normalizeStudio} from './archive.mjs'
-import {richText,validateRich} from './assets/rich.mjs'
+import {richText} from './assets/rich.mjs'
+import {articleSummary} from './assets/excerpts.mjs'
 import {Marked} from './vendor/marked.mjs'
 import {readingTime} from './assets/reading-time.js'
 import {icon as i} from './assets/visuals.mjs'
+export {articleSummary}
 export const slugOk=s=>typeof s==='string'&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(s)&&!['index','notes','research','playground','studio','about','editor','locked','passwords','cv','404'].includes(s)
 function parsePost(slug,bytes){
  if(!slugOk(slug))throw Error('잘못된 주소')
@@ -49,38 +51,7 @@ const descriptions={
  locked:'비밀번호로 잠긴 글을 여세요.'
 }
 const searchText=body=>body.replace(/!\[[^\]]*\]\([^)]+\)/g,' ').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/data:image\/[^)\s]+/gi,' ').replace(/^[#> |*-]+/gm,'').replace(/\s+/g,' ').normalize('NFC').trim()
-// Derive previews only from public content. Never save them into a manuscript.
 const lexer=new Marked({gfm:true})
-function prose(node){
- if(typeof node==='string')return node
- const kind=node.tag||node.type
- if(/^(heading|h[1-6]|image|img|demo|chart|pre|table|html|space|hr|figure)$/.test(kind)||node.type==='code')return '\n'
- if(kind==='br')return ' '
- if(kind==='math')return node.block?'\n':node.tex
- const children=node.children||node.items||node.tokens
- const text=children?children.map(prose).join(''):node.text||''
- return /^(p|paragraph|div|li|list_item|blockquote)$/.test(kind)?'\n'+text+'\n':text
-}
-export function articleSummary({summary,format,body}){
- if(summary?.trim())return summary.trim()
- let text
- if(format==='rich')text=prose(validateRich(body))
- else if(format==='text')text=body.replace(textImageLine,'')
- else {
-  const markdown=body.replace(/^>\s*\*\*[^*\n]+\*\*\s*$/gm,'').replace(/\$\$[\s\S]*?\$\$/g,'\n').replace(/^:::[^\n]*$/gm,'')
-  text=lexer.lexer(markdown).map(prose).join('').replace(/\$([^$\n]+)\$/g,'$1')
- }
- const lines=text.replace(/data:image\/[^\s)]+|attachment:[a-f0-9]{12}/gi,' ')
-  .split(/\r?\n/).map(line=>line.replace(/^\s*(?:\[(?:note|정리|요약|참고)\]|TL;DR[:：]?)\s*/i,'')
-   .replace(/\s+/g,' ').normalize('NFC').trim()).filter(Boolean)
- // A line break, a list marker or a decimal point isn't a sentence ending.
- while(lines.length>1&&/^\d{4}\.\s*\d{1,2}\.\s*\d{1,2}\.$/.test(lines[0]))lines.shift()
- const lead=lines.join(' ')
- const sentence=lead.match(/^.*?(?:[.!?]+[”’"')\]]*(?=\s|$)|[。！？]+)/u)?.[0]
- const first=sentence||lines.slice(0,2).join(' ')
- const chars=Array.from(first)
- return chars.length>240?chars.slice(0,239).join('').trimEnd()+'…':first
-}
 const socialImage='<meta property="og:image" content="'+base+'assets/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="qxxiit">'
 function metadata(name,title,post,description){
  const url=base+(name==='index'?'':name+'.html')
@@ -126,7 +97,32 @@ function archiveNote(p){
  if(!/^tistory-\d+$/.test(p.slug))return ''
  const why=p.slug==='tistory-38'?'아래 설치 방법은 당시 티스토리 Book Club 스킨을 기준으로 합니다.':
   p.slug==='tistory-1'?'티스토리 블로그를 시작하며 쓴 첫 글입니다.':'티스토리에서 옮긴 글입니다.'
- return '<p class="archiveNote">'+why+'</p>'
+ return '<p class="archiveNote"><span data-nosnippet>'+why+'</span></p>'
+}
+// Keep the source, editor and full-text search intact. Snippet exclusions
+// apply to the published HTML only, including the TeX in MathML annotations.
+const noteIntros=new Set(['tistory-26','tistory-72','tistory-73'])
+const mdpFigures=[
+ 'quit은 10을 받고 종료한다. stay는 4를 받고 주사위가 1이나 2이면 종료하고, 3부터 6이면 계속한다.',
+ '항상 stay를 선택하면 보상이 4일 확률은 33.3%, 8은 22.2%, 12는 14.8%다. 전체 기댓값은 12다.',
+ 'Volcano crossing에서 한 경로의 누적 보상은 −50.4이고 같은 정책의 기댓값은 3.7이다.',
+ '4씩 네 번 받을 때 할인율이 1, 0.5, 0이면 현재 가치는 각각 16, 7.5, 4다.',
+ '항상 stay를 택하는 정책을 0부터 평가하면 두 번째 값은 6.67, 열 번째 값은 11.79로 12에 가까워진다.',
+ '가치 반복의 첫 갱신에서는 quit의 10이 더 크고, 두 번째부터는 stay가 더 크다. 최적 가치는 12다.'
+]
+function publicProse(slug,html){
+ html=html.replaceAll('<span class="katex">','<span class="katex" data-nosnippet>')
+ if(noteIntros.has(slug)){
+  const end=html.indexOf('<hr>')
+  if(end>0&&end<1200&&!html.slice(0,end).includes('<h'))html='<div data-nosnippet>'+html.slice(0,end)+'</div>'+html.slice(end)
+ }
+ if(slug==='tistory-55'){
+  // Only the six original image/caption pairs. A later author edit wins.
+  html=html.replace(/<p><img loading="lazy" alt="그림 ([1-6])" src="\.\/media\/p55-0\1\.webp"><\/p>\s*<p><em>출처: CSED342 강의자료 \(Hwanjo Yu\)<\/em><\/p>/g,
+   (pair,n)=>pair.replace('alt="그림 '+n+'"','alt="'+e(mdpFigures[n-1])+'"')
+    .replace('출처: CSED342 강의자료 (Hwanjo Yu)','개념 참고 · CSED342 강의자료 (Hwanjo Yu) · 본문 예시로 새로 그린 도식'))
+ }
+ return html
 }
 // Only public, explicitly dated CV entries belong on this timeline. Respect
 // partial dates instead of guessing a month or day. Undated items stay in CV.
@@ -442,7 +438,7 @@ export function build(local=false,sources,readPhoto=localPhoto){
  fs.cpSync('assets','dist/assets',{recursive:true})
  fs.appendFileSync('dist/assets/main.css','\n'+fs.readFileSync('assets/experience.css','utf8'))
  for(const f of ['experience.css','reader.js','reading-time.js','lightbox.js'])fs.rmSync('dist/assets/'+f)
- fs.rmSync('dist/assets/main.js');fs.rmSync('dist/assets/visuals.mjs')
+ for(const f of ['main.js','visuals.mjs','excerpts.mjs'])fs.rmSync('dist/assets/'+f)
  fs.cpSync('vendor','dist/vendor',{recursive:true})
  fs.copyFileSync('render.mjs','dist/render.mjs')
  if(fs.existsSync('../media'))fs.cpSync('../media','dist/media',{recursive:true,filter:path=>!studioFile.test(path.split('/').pop())})
@@ -519,7 +515,7 @@ export function build(local=false,sources,readPhoto=localPhoto){
  page('about',pages.about.title,aboutPage(pages.about,group('about'),prefs,home.cv),'About')
  for(const p of listed){
  const {html,toc}=render(p.body,false,p.format)
- page(p.slug,p.title,`<div class="reading"><article${p.showHits===false?' data-hits="off"':''}>${more('notes.html','Notes')}<h1>${e(p.title)}</h1><div class="meta">${p.tag?e(p.tag)+' · ':''}${e(p.date)} ${local?link('editor.html?slug='+p.slug,'수정'):''}</div>${archiveNote(p)}<div class="prose">${html}</div></article><aside${p.showToc===false?' hidden':''}><small>CONTENTS</small>${toc.filter(x=>p.format==='rich'||x.depth<=3).map(x=>link('#'+x.id,e(x.text))).join('')}</aside></div>`,nav.includes(p.subject)?p.subject:'Notes',p)
+ page(p.slug,p.title,`<div class="reading"><article${p.showHits===false?' data-hits="off"':''}>${more('notes.html','Notes')}<h1>${e(p.title)}</h1><div class="meta">${p.tag?e(p.tag)+' · ':''}${e(p.date)} ${local?link('editor.html?slug='+p.slug,'수정'):''}</div>${archiveNote(p)}<div class="prose">${publicProse(p.slug,html)}</div></article><aside${p.showToc===false?' hidden':''}><small>CONTENTS</small>${toc.filter(x=>p.format==='rich'||x.depth<=3).map(x=>link('#'+x.id,e(x.text))).join('')}</aside></div>`,nav.includes(p.subject)?p.subject:'Notes',p)
  }
  write('sitemap.xml','<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+urls.map(url=>'<url><loc>'+e(url)+'</loc></url>').join('\n')+'\n</urlset>\n')
  write('robots.txt','User-agent: *\nAllow: /\nSitemap: '+base+'sitemap.xml\n')

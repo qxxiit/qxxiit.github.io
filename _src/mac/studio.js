@@ -422,6 +422,12 @@ const properties=(()=>{
      entries.some(p=>p.key!==current?.key&&liveScopeOf(p)==='public'&&p.slug===slug))return '이미 사용 중인 주소예요. 다른 주소를 입력하세요.'
   return ''
  }
+ // Use the same source format and display copy as the site generator.
+ // Reading a preview must never populate the summary field or dirty a draft.
+ function suggestedSummary(){
+  const source=isVisual()?(original&&!visual.changed?original:{format:'rich',body:visual.body()}):{format:writingFormat,body:el('body').value}
+  return articleSummary({...source,slug:el('slug').value,title:el('title').value.trim()})
+ }
  function refreshPreview(){
   if(panel.hidden)return
   const summary=el('summary').value.trim(),slug=el('slug').value
@@ -437,14 +443,11 @@ const properties=(()=>{
   el('propertyPreview').hidden=locked
   el('previewAddress').textContent=locked||issue?'':'qxxiit.github.io/'+slug+'.html'
   el('previewTitle').textContent=locked?'':el('title').value.trim()||'제목 없음'
-  el('previewDescription').textContent=locked?'':summary||[el('tag').value,el('subject').value].filter(Boolean).join(' · ')
+  el('previewDescription').textContent=locked?'':summary||suggestedSummary()||[el('tag').value,el('subject').value].filter(Boolean).join(' · ')
  }
  el('fillSummary').onclick=()=>{
-  const source=isVisual()?visual.text:el('body').value
-  const lines=source.split('\n').map(t=>t.trim()).filter(t=>t&&!/data:image\/|attachment:[a-f0-9]{12}/i.test(t)&&!/^(?:#{1,6} |!\[|\x60{3}|\$\$|:::|\|)/.test(t))
-  const first=(lines.find(t=>size(t)>12)||lines[0]||'').replace(/!\[[^\]]*\]\([^)]+\)/g,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/\s+/g,' ')
-  if(!first){toast('요약에 사용할 본문을 먼저 적어 주세요.');return}
-  const sentence=first.split(/(?<=[.!?。])\s/)[0]
+  const sentence=suggestedSummary()
+  if(!sentence){toast('요약에 사용할 본문을 먼저 적어 주세요.');return}
   el('summary').value=size(sentence)>160?clip(sentence,159)+'…':sentence
   el('summary').focus();el('summary').select();refreshPreview();change()
  }

@@ -92,7 +92,7 @@ Object.assign(window.editorTranslations ||= {}, {
  "회차":"Part",
  "선택":"Optional",
  "요약":"Summary",
- "현재 본문의 첫 문장으로 요약 채우기":"Use the first sentence of the post",
+ "검색과 공유에 쓸 추천 요약 채우기":"Use the suggested summary for search and sharing",
  "본문에서 가져오기":"Use First Sentence",
  "글을 소개하는 문장을 적어 보세요.":"Write a short introduction.",
  "글 주소":"Post URL",

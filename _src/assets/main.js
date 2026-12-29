@@ -57,6 +57,8 @@ function matchPost(p,words){
  return {p,score,offset}
 }
 function previewText(hit){
+ // Body matches stay searchable without displaying raw notation or a diary preface.
+ if(hit.p.slug&&hit.p.summary)return hit.p.summary
  if(hit.alias)return hit.alias
  const source=window.qxText?.[hit.p.slug]||hit.p.text||''
  const start=Math.max(0,hit.offset-35)

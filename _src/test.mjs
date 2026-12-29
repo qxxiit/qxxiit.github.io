@@ -27,6 +27,48 @@ test('Public excerpts prefer author summaries and skip formatting, headings and 
  ]})}),'One sentence.')
  assert.equal(articleSummary({body:'![no text](data:image/png;base64,AAAA)'}),'')
 })
+test('Imported study notes use display copy only for the original slug and title',()=>{
+ const previews=[
+  ['tistory-73','Final Exam Note (Lec8-16)',/미니맥스.*Transformer/],
+  ['tistory-72','Final Exam Note',/전산신호처리.*8~15강/],
+  ['tistory-44','Chebyshev Inequality (& Hoeffding), ideas about RL',/Chebyshev.*Hoeffding/],
+  ['tistory-50','Fitting Models',/Momentum.*AdamW.*Muon/],
+  ['tistory-55','Markov Decision Process',/정책 평가.*가치 반복/]
+ ]
+ for(const [slug,title,topics] of previews){
+  const post={slug,title,summary:' ',body:'A different opening.'}
+  assert.match(articleSummary(post),topics)
+  assert.equal(articleSummary({...post,summary:' My own wording. '}),'My own wording.')
+  assert.equal(articleSummary({...post,title:'A new title'}),post.body)
+  assert.equal(articleSummary({...post,slug:'a-new-post'}),post.body)
+  assert.equal(post.summary,' ')
+ }
+})
+test('Excerpts select a clean sentence, preferring an explicit takeaway over the introduction',()=>{
+ assert.equal(articleSummary({body:'오늘은 늦게 일어났다.\n\n---\n\n## 1강\n\n신호의 복원 조건을 살펴본다.'}),'신호의 복원 조건을 살펴본다.')
+ assert.equal(articleSummary({body:'TL;DR: 중요한 요약.\n\n---\n\n## 내용\n\n다음 문장.'}),'중요한 요약.')
+ const body='오늘은 늦게 일어났다.\n\n> **TL;DR**: $\\mu$를 구한다. 표본이 늘면 오차가 줄어든다. 다음 문장.'
+ assert.equal(articleSummary({body}),'표본이 늘면 오차가 줄어든다.')
+ assert.equal(articleSummary({body:'Intro.\n\n> [요약] **핵심**을 [그림](./fig)으로 설명한다.'}),'핵심을 그림으로 설명한다.')
+ assert.equal(articleSummary({body:'2026. 6. 1.\n\n$$\nx + y = 1\n$$\n\n\x60fit(x)\x60을 실행한다. 두 방법을 비교한다.'}),'두 방법을 비교한다.')
+ for(const format of ['text','markdown']){
+  for(const expression of ['\\beta \\in [0,1)','\\(x+y\\)','$x+y$','x/2^k']){
+   assert.equal(articleSummary({format,body:expression+' appears here. We compare the updates.'}),'We compare the updates.')
+  }
+  assert.equal(articleSummary({format,body:'\\mu and \\sigma. $$x^2$$'}),'')
+  assert.equal(articleSummary({format,body:'The value $\\text{e.g. variance}$ is used. Compare estimates.'}),'Compare estimates.')
+  assert.equal(articleSummary({format,body:'Use $$x^2$$ in the proof. Compare estimates.'}),'Compare estimates.')
+  assert.equal(articleSummary({format,body:'A short\nexample'}),'A short example')
+  assert.equal(articleSummary({format,body:'It costs $5 or $10. Next.'}),'It costs $5 or $10.')
+ }
+ const rich=children=>articleSummary({format:'rich',body:JSON.stringify({v:1,children})})
+ const math={tag:'math',tex:'\\mu'}
+ const noise=[{tag:'pre',children:['const x = 1.']},{...math,block:true},{tag:'p',children:[math,' is the mean.']}]
+ assert.equal(rich(noise),'')
+ assert.equal(rich([...noise,{tag:'p',children:['Compare ',{tag:'em',children:['two means.']},' Another idea.']}]),'Compare two means.')
+ assert.equal(articleSummary({body:'## Heading\n\n~~~js\nconsole.log(1)\n~~~\n\n|a|b|\n|--|--|\n|1|2|'}),'')
+ assert.equal(articleSummary({body:'가'.repeat(241)}),'가'.repeat(239)+'…')
+})
 test('Markdown, math, tables, code, safe URLs and callouts',()=>{
  const {html,toc}=render('## 제목\n\n:::definition[T]\n$x^2$와 **설명**\n:::\n\n| a | b |\n| --- | --- |\n| c | d |\n\n```python\nprint("$x$")\n```\n\n<script>alert(1)</script>\n\n[a](javascript:alert(1))\n\n![이미지](data:image/png;base64,aGk=)')
  assert.equal(toc.length,1)

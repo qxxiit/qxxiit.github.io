@@ -11,7 +11,7 @@ import {normalizeHome,cvPage} from './home.mjs'
 import {defaultStudio} from './archive.mjs'
 
 // Exercise the complete static output without a local author key or manuscript.
-function fixture(t){
+function fixture(t,withFigures=false){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'qx-public-site-'))
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
  const cwd=process.cwd(),work=path.join(root,'src')
@@ -34,7 +34,16 @@ function fixture(t){
   sources.set(slug,'---\n'+JSON.stringify(meta)+'\n---\n\n'+body)
  }
  add('tistory-38','Life','블로그 스킨 가이드')
- add('tistory-72','Signal Processing','Final Exam Note')
+ add('tistory-72','Signal Processing','Final Exam Note','An informal opening.\n\n---\n\n### Lecture 8\n\nA signal is sampled.')
+ if(withFigures){
+  fs.mkdirSync(path.join(root,'media'))
+  const figures=Array.from({length:6},(_,i)=>{
+   const file='p55-0'+(i+1)+'.webp'
+   fs.copyFileSync('../media/'+file,path.join(root,'media',file))
+   return '![그림 '+(i+1)+'](./media/'+file+')\n\n*출처: CSED342 강의자료 (Hwanjo Yu)*'
+  })
+  add('tistory-55','AI','Markov Decision Process',figures.join('\n\n')+'\n\n$V(s)$\n\n*An author caption.*')
+ }
  add('tistory-73','AI','Custom author title')
  add('denoising','Playground','Denoiser','<DenoiseDemo />')
  add('dice-game','Playground','Dice game','<ValueIterationDemo gamma={1} />')
@@ -95,6 +104,27 @@ test('Dates, display aliases, source context and search labels survive a full bu
  assert.doesNotMatch(read('about.html'),/id="archive"/)
 })
 
+test('Public excerpts match the feed and OG; MDP figures have descriptive text and retain credit',t=>{
+ const {read}=fixture(t,true)
+ const catalog=JSON.parse(read('catalog.js').slice('window.catalog='.length,-1))
+ const note=read('tistory-72.html'),mdp=read('tistory-55.html')
+ for(const [slug,html] of [['tistory-72',note],['tistory-55',mdp]]){
+  const {summary}=catalog.find(p=>p.slug===slug)
+  assert.ok(summary&&!summary.includes('An informal opening'))
+  assert.ok(html.includes('name="description" content="'+summary+'"'))
+  assert.ok(html.includes('property="og:description" content="'+summary+'"'))
+  assert.ok(read('feed.xml').includes('<description>'+summary+'</description>'))
+ }
+ assert.match(note,/<div data-nosnippet><p>An informal opening\.<\/p>/)
+ assert.match(read('search.js'),/An informal opening/)
+ assert.match(mdp,/<span class="katex" data-nosnippet>/)
+ assert.equal(mdp.match(/개념 참고 · CSED342 강의자료 \(Hwanjo Yu\)/g)?.length,6)
+ assert.match(mdp,/An author caption\./)
+ const figures=Array.from(mdp.matchAll(/alt="([^"]+)" src="\.\/media\/p55-0[1-6]\.webp" width="(\d+)" height="(\d+)"/g))
+ assert.equal(new Set(figures.map(m=>m[1])).size,6)
+ assert.ok(figures.every(([,alt,width,height])=>alt.length>30&&+width>0&&+height>0))
+})
+
 // Headless Chrome runs the actual site JS and CSS with no external credentials.
 // Use a loopback server so same-origin frames and local storage work normally.
 function checks(){
@@ -124,6 +154,9 @@ function checks(){
    search.value='renai saiban'
    await search.oninput()
    check(home('#results a')?.textContent.includes('恋愛裁判'),'global music alias')
+   search.value='informal opening'
+   await search.oninput()
+   check(home('#results .snippet')?.textContent.includes('샘플링'),'body result uses note summary')
    home('#finder').close()
    const studio=await page('studio',width)
    for(const [query,title] of [['연애재판','恋愛裁判'],['renai saiban','恋愛裁判'],['コネクト','Connect'],['요네즈 켄시','IRIS OUT'],['타분','たぶん']]){
@@ -131,6 +164,9 @@ function checks(){
     box.value=query;box.oninput()
     check(studio('#scoreList li:not([hidden]) strong')?.textContent===title,query)
    }
+   const mdp=await page('tistory-55',width)
+   const diagram=mdp('.prose img')
+   check(diagram.width>width*0.45&&diagram.width<=width&&diagram.height>0,'responsive MDP figure '+width)
    const labs=await page('playground',width)
    check(labs('.labThumb').clientWidth>30,'thumbnail')
    const demo=await page('dice-game',width)
@@ -148,7 +184,7 @@ function checks(){
 }
 const chrome=['/usr/bin/google-chrome','/usr/bin/chromium','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(p=>fs.existsSync(p))
 test('Production UI at 320, 390 and 1280 px',{skip:chrome?false:'Chrome not installed',timeout:60000},async t=>{
- const {root,dist}=fixture(t)
+ const {root,dist}=fixture(t,true)
  const server=createServer((req,res)=>{
   const file=new URL(req.url,'http://127.0.0.1').pathname.slice(1)
   res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:")
@@ -157,7 +193,7 @@ test('Production UI at 320, 390 and 1280 px',{skip:chrome?false:'Chrome not inst
    res.end('<!doctype html><meta charset="utf-8"><output></output><iframe height="844"></iframe><script>('+checks.toString()+')()</script>')
    return
   }
-  const mime={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',jpg:'image/jpeg',avif:'image/avif',woff2:'font/woff2',png:'image/png'}[file.split('.').pop()]
+  const mime={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',jpg:'image/jpeg',avif:'image/avif',woff2:'font/woff2',png:'image/png',webp:'image/webp'}[file.split('.').pop()]
   if(!mime||!/^[a-zA-Z0-9._/-]+$/.test(file)||file.includes('..')||!fs.statSync(path.join(dist,file),{throwIfNoEntry:false})?.isFile()){
    res.writeHead(404);res.end();return
   }
