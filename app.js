@@ -129,7 +129,8 @@ function hydrate(root=document){
  if(el.dataset.kind==='FunctionDemo')return qxFunctionLab(el)
  const q=s=>el.querySelector(s)
  if(el.dataset.kind==='ValueIterationDemo'){
- el.innerHTML=`<div class="flex"><b>Dice game</b><output></output></div><svg viewBox="0 0 320 122" role="img" aria-label="단계별 가치 변화"></svg><label>할인율 γ <input type="range" min="0" max="1" step=".01" value="`+el.dataset.gamma+`"><strong></strong></label><div class="flex"><button>초기화</button><button>10단계</button><button class="primary">한 단계 →</button></div>`
+ el.innerHTML=`<div class="flex"><b>Dice game</b><output></output></div><svg viewBox="0 0 320 122" role="img" aria-label="단계별 가치 변화"></svg><label>할인율 γ <input type="range" min="0" max="1" step=".01" value="`+el.dataset.gamma+`"><strong></strong></label><p class="diceDecision" aria-live="polite"></p><div class="flex"><button>초기화</button><button>10단계</button><button class="primary">한 단계 →</button></div>`
+ const initial=+q('input').value
  let n=0
  function draw(){
  const g=+q('input').value
@@ -139,11 +140,14 @@ function hydrate(root=document){
  pts.push([26+i*280/Math.max(10,n),108-v*8])
  }
  q('strong').textContent=g.toFixed(2)
- q('output').textContent='t = '+n+'  ·  V = '+v.toFixed(3)+'  ·  '+(!n?'시작':Math.abs(stay-10)<1e-9?'동점':stay>10?'stay':'quit')
+ const decision=Math.abs(stay-10)<1e-9?'동점':stay>10?'stay':'quit'
+ q('output').textContent='t = '+n+'  ·  V = '+v.toFixed(3)+(n?'  ·  '+decision:'')
+ const action=!n?'한 단계를 눌러 두 행동을 비교하세요.':decision==='stay'?'한 번 더 던지는 편이 유리해요.':decision==='quit'?'10점을 받고 끝내는 편이 유리해요.':'두 행동의 가치가 같아요.'
+ q('p').textContent='초기 γ = '+initial.toFixed(2)+' · 현재 γ = '+g.toFixed(2)+' · '+action
  q('svg').innerHTML=[0,5,10,12].map(x=>`<text x="4" y="`+(111-8*x)+`" font-size="9" fill="currentColor">`+x+`</text><path stroke="currentColor" opacity=".18" stroke-dasharray="3 3" d="M26 `+(108-8*x)+`h283"/>`).join('')+'<polyline fill="none" stroke="var(--red)" stroke-width="2" points="'+pts.join(' ')+'"/>'+pts.map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="2.6" fill="var(--red)"/>').join('')
  }
- q('input').oninput=()=>{n=0;draw()}
- el.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{n=Math.min(100,i?n+(i===1?10:1):0);draw()})
+ q('input').oninput=draw
+ el.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{if(!i)q('input').value=String(initial);n=Math.min(100,i?n+(i===1?10:1):0);draw()})
  draw()
  }else{
  el.innerHTML=`<div class="flex"><b>Clean prediction</b><output></output></div><label>관측값 y <input type="range" min="-2" max="2" step=".001" value="-.693"><strong></strong></label><div class="axis"><i hidden></i></div><div class="posterior" aria-hidden="true"><div></div></div><div class="flex"><span></span><span></span></div><p>어디를 예측할까?</p><div class="flex"><button>왼쪽 점</button><button>두 점 사이</button><button>오른쪽 점</button></div><div class="labReplay" hidden><button type="button">관측값 변화 재생</button><button type="button">처음부터</button></div>`
@@ -526,11 +530,10 @@ function selectResult(index){
  input.setAttribute('aria-activedescendant',target.id)
  if(target.offsetTop<results.scrollTop||target.offsetTop+target.clientHeight>results.scrollTop+results.clientHeight)results.scrollTop=Math.max(0,target.offsetTop-30)
 }
-const searchEnglish=document.documentElement.lang==='en'
 let searchRequest=0
 async function search(){
  const term=lower(input.value.trim()),seq=++searchRequest
- if(term&&!window.qxText){results.replaceChildren();matches.textContent=searchEnglish?'Searching…':'공개 글에서 찾고 있어요…';await getText()}
+ if(term&&!window.qxText){results.replaceChildren();matches.textContent='Searching…';await getText()}
  if(seq!==searchRequest)return
  results.replaceChildren();input.removeAttribute('aria-activedescendant')
  const words=searchWords(term)
@@ -552,7 +555,8 @@ async function search(){
   if(p.date)a.append(make('time','',p.date.slice(2).replaceAll('-','.')))
   results.append(a)
  }
- matches.textContent=searchEnglish?(!term?'Recent posts':!window.qxText?'Searching titles and topics only':hits.length===1?'1 result':hits.length+' results'):!term?'최근 글':!window.qxText?'본문을 불러오지 못해 제목과 분류에서만 찾았어요.':hits.length?hits.length+'개 결과':'다른 검색어로 찾아보세요.'
+ matches.textContent=!term?'Recent posts':!window.qxText?'Searching titles and topics only':
+  !hits.length?'No results. Try a title, subject or artist.':hits.length===1?'1 result':hits.length+' results'
  results.scrollTop=0;selectResult(0)
 }
 q('#find').onclick=()=>{menuOpen(false);dialog.showModal();input.focus();input.select();search()}
@@ -1074,10 +1078,10 @@ const scoreList=q('#scoreList')
 if(scoreList){
  const query=q('#scoreQuery'),empty=q('#scoreEmpty')
  const buttons=all('.scoreTypes button'),items=all('li',scoreList)
- const normalize=s=>s.normalize('NFKC').toLowerCase().trim()
+ const normalize=s=>s.normalize('NFKC').toLowerCase().replace(/[、,『』・]+/gu,' ').trim()
  const terms=items.map(li=>normalize([
   li.querySelector('strong').textContent,li.querySelector('.scoreBy')?.textContent,
-  li.querySelector('.scoreMarks').textContent,li.dataset.kind,li.dataset.wip==='true'?'WIP':''
+  li.querySelector('.scoreMarks').textContent,li.dataset.aliases||'',li.dataset.kind,li.dataset.wip==='true'?'WIP':''
  ].join(' ')))
  let kind=''
  function apply(){

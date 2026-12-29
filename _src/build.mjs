@@ -149,10 +149,12 @@ function cvMoments(cv){
 }
 function aboutPage(p,items,profiles,cv){
  const dates=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'})
- const events=items.map(post=>({date:post.date,title:post.title,url:post.url,detail:post.subject||post.tag,
+ // pagePosts has already applied the author's order and exclusions.
+ const fixed=new Set(p.order)
+ const events=items.map(post=>({pinned:fixed.has(post.slug),date:post.date,title:post.title,url:post.url,detail:post.subject||post.tag,
   label:dates.format(new Date(post.date+'T12:00:00Z'))}))
  if(p.showPosts)events.push(...cvMoments(cv))
- events.sort((a,b)=>b.date.localeCompare(a.date))
+ events.sort((a,b)=>a.pinned||b.pinned ? Number(!!b.pinned)-Number(!!a.pinned) : b.date.localeCompare(a.date))
  const history=events.map(({date,label,title,url,detail})=>{
   const year=date.length>4?'<span> '+e(date.slice(0,4))+'</span>':''
   const stamp='<time datetime="'+e(date)+'">'+e(label)+year+'</time>'

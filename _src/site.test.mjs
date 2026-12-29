@@ -85,6 +85,11 @@ test('Dates, display aliases, source context and search labels survive a full bu
   assert.match(html,/<footer [^>]*lang="en".*href="locked.html">Locked/)
   assert.match(html,/id="finder" lang="en" aria-label="Search the site"/)
  }
+ home.pages.about.order=['tistory-73','tistory-38']
+ render()
+ const ordered=read('about.html').split('id="archive"')[1].split('</ol>')[0]
+ assert.deepEqual(Array.from(ordered.matchAll(/<li><a [^>]*href="([^"]+)"/g),m=>m[1]).slice(0,3),
+  ['tistory-73.html','tistory-38.html','https://example.org/paper'])
  home.pages.about.showPosts=false
  render()
  assert.doesNotMatch(read('about.html'),/id="archive"/)
