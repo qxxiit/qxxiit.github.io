@@ -10,11 +10,13 @@ const cursors=new Map()
 let counter=0,current=null,entries=[],auth={},tab='all',working=false,loginBusy=false,publishing=false,afterLogin=false
 let dirty=false,timer,checkpoint,previewTimer,noticeTimer,version=0,saving=null
 let startupRequest=0,readingBackup=false
+const articleWindow=window.documentWindow===true
+let opening=null,closing=null,importingFile=false
 function post(action,extra={}){window.webkit.messageHandlers.editor.postMessage(JSON.parse(JSON.stringify({action,...extra})))}
 function api(action,extra={}){
  const id=++counter
  return new Promise((resolve,reject)=>{
-  const request={resolve,reject}
+  const request={action,resolve,reject}
   pending.set(id,request)
   if(action==='list'&&extra.startup){
    startupRequest=id
@@ -80,6 +82,36 @@ librarySort.onchange=()=>{
  draw()
  post('setSort',{sort:librarySort.value})
 }
+function activeDocument(){
+ const key=current?.key||null
+ const title=key?el('title').value.trim()||'제목 없음':''
+ el('openWindow').disabled=el('openTab').disabled=!key
+ post('activeDocument',{key,title})
+}
+function openElsewhere(key,asTab){
+ if(!key||closing||working||publishing||loginBusy||document.querySelector('dialog[open]'))return
+ hideMenus()
+ post('openWindow',{key,tab:!!asTab})
+}
+// A menu command moves the selected document. A modifier-click on a list
+// item instead asks AppKit to focus its owner, without changing this pane.
+window.openSelectedDocument=safeAction(async asTab=>{
+ if(!current||closing||working||publishing||loginBusy||connecting||!el('startup').hidden||
+    importingFile||importingImages||document.querySelector('dialog[open]')||composingFields.has(document.activeElement))return
+ const owner=current
+ working=true;el('desk').inert=true
+ try{
+  hideMenus()
+  properties.commitKeywords()
+  await flush()
+  if(current!==owner||closing)return
+  closeManuscript(asTab?'새 탭으로 옮겼어요.':'새 창으로 옮겼어요.')
+  post('openWindow',{key:owner.key,tab:!!asTab})
+  setSidebar(true);draw()
+ }finally{working=false;el('desk').inert=false}
+})
+el('openWindow').onclick=()=>window.openSelectedDocument(false)
+el('openTab').onclick=()=>window.openSelectedDocument(true)
 function draw(){
  const search=el('search').value.normalize().trim().toLowerCase().split(/\s+/)
  const shown=entries.filter(x=>{
@@ -97,7 +129,11 @@ function draw(){
   b.className='entry'+(current?.key===p.key?' selected':'')
   if(current?.key===p.key)b.setAttribute('aria-current','true')
   b.dataset.entry=p.key
-  b.onclick=()=>switchTo(p.key)
+  b.onclick=e=>e.metaKey?openElsewhere(p.key,e.altKey):switchTo(p.key)
+  b.oncontextmenu=e=>{
+   e.preventDefault()
+   if(!closing&&!working&&!publishing&&!loginBusy)post('documentMenu',{key:p.key})
+  }
   title.textContent=manuscriptTitle(p)||'제목 없음'
   tag.textContent=p.draft?'초안':p.live?'발행됨':'미발행'
   const now=liveScopeOf(p),next=scopeOf(p)
@@ -132,10 +168,42 @@ function drawLibrary(){
   el('resume').onclick=()=>switchTo(recent.key)
  }else el('resume').onclick=null
 }
-async function refresh(startup=false){
- const {items,trash=[],...info}=await api('list',{startup:startup===true})
- el('backupHint').hidden=info.backupAvailable!==false
- entries=items;trashRows=trash;auth=info;connection();drawLibrary()
+// Share one list read per window. If another writer commits while the read
+// is in flight, discard that snapshot and give all callers the newer one.
+let readingList=null,readAgain=false,libraryTimer
+function refresh(startup=false){
+ clearTimeout(libraryTimer)
+ if(readingList){readAgain=true;return readingList}
+ readingList=(async()=>{
+  do{
+   readAgain=false
+   const {items,trash=[],...info}=await api('list',{startup:startup===true})
+   if(readAgain)continue
+   el('backupHint').hidden=info.backupAvailable!==false
+   entries=items;trashRows=trash;auth=info;connection();drawLibrary()
+   trashPanel.refresh()
+  }while(readAgain)
+ })().finally(()=>{readingList=null})
+ return readingList
+}
+window.libraryChanged=({action,key})=>{
+ if(key&&['trash','purgeTrash'].includes(action)){
+  if(opening?.key===key)opening.cancelled=true
+  cursors.delete(key)
+  if(current?.key===key){
+   // No delayed save, history preview or publication may resurrect this copy.
+   if(afterLogin!=='layout')afterLogin=false
+   for(const id of ['confirm','historyDialog','copyAs'])if(el(id).open)el(id).close()
+   document.querySelector('dialog.qxInsert[open]')?.close()
+   closeManuscript('다른 창에서 삭제한 글입니다.')
+   toast('다른 창에서 이 글을 삭제했어요.')
+  }
+ }
+ if(key&&['trash','restoreTrash','purgeTrash'].includes(action))trashPanel.invalidate(key)
+ if(readingList){readAgain=true;return}
+ if(!el('startup').hidden)return
+ clearTimeout(libraryTimer)
+ libraryTimer=setTimeout(()=>refresh().catch(report),100)
 }
 function scope(){
  const next=el('visibility').value,locked=next!=='public',was=liveScopeOf(current)
@@ -442,7 +510,7 @@ function cancelAutosave(){
  clearTimeout(timer);clearTimeout(checkpoint);checkpoint=null
 }
 function autosave(){
- if(!dirty||saving)return
+ if(!dirty||saving||closing)return
  if(composingFields.has(document.activeElement)){
   clearTimeout(timer);timer=setTimeout(autosave,500)
   return
@@ -457,12 +525,15 @@ async function flush(automatic=false){
  // write before taking another snapshot of the current revision.
  while(current&&dirty){
   if(saving){await saving;continue}
+  const owner=current
   const task=async()=>{
    const doc=record(),before=version
    el('saveState').textContent='저장 중…'
    const res=await api('save',{input:doc})
-   if(current.key!==doc.key)return
+   if(current!==owner)return
    Object.assign(current,doc,res,{draft:true})
+   if(readingList)readAgain=true
+   activeDocument()
    if(before===version){
     el('slug').value=current.slug||''
     scope()
@@ -478,7 +549,9 @@ async function flush(automatic=false){
   }
   saving=task()
   try{await saving}
-  catch(error){el('saveState').textContent='저장 실패';throw error}
+  catch(error){
+   if(current===owner){el('saveState').textContent='저장 실패';throw error}
+  }
   finally{saving=null}
   // A slow disk must not turn continuous typing into consecutive writes.
   if(automatic&&dirty){
@@ -487,9 +560,10 @@ async function flush(automatic=false){
   }
  }
 }
-function change(){
+function change(event){
  if(!current)return
  dirty=true;version++
+ if(event?.target===el('title'))activeDocument()
  el('saveState').textContent='편집 중'
  el('saveState').removeAttribute('title')
  clearTimeout(timer);clearTimeout(previewTimer)
@@ -517,7 +591,9 @@ function enterVisual(format,body,doc){
 }
 function closeManuscript(message){
  cancelAutosave();clearTimeout(previewTimer);closeSearch()
- current=original=painted=null;dirty=false;images.clear()
+ current=original=painted=null;dirty=false;images.clear();version++
+ focused=false;el('shell').classList.remove('focused');el('exitFocus').hidden=true
+ visual.load('{"v":1,"children":[]}','rich')
  for(const f of fields)el(f).value=''
  el('preview').replaceChildren();el('visualBody').replaceChildren()
  el('editor').hidden=el('modes').hidden=el('settings').hidden=true
@@ -526,6 +602,7 @@ function closeManuscript(message){
  for(const id of ['saveDoc','exportDoc','showFind','revisions','focus','trashDoc','publish'])el(id).disabled=true
  el('publish').textContent='발행'
  el('saveState').removeAttribute('title');el('saveState').textContent=message
+ activeDocument()
 }
 function show(p){
  cancelAutosave();el('saveState').removeAttribute('title')
@@ -566,29 +643,53 @@ function show(p){
   if(r.top<bounds.top)list.scrollTop+=r.top-bounds.top
   if(r.bottom>bounds.bottom)list.scrollTop+=r.bottom-bounds.bottom
  }
+ activeDocument()
+}
+async function loadDocument(key,imported=null){
+ // Reserve before reading, and keep the old document's ownership until
+ // show() reports the new key. A competing window is focused by AppKit.
+ const request=opening={key,cancelled:false}
+ let reserved=false
+ try{
+  if(key){
+   reserved=await api('claimDocument',{key})
+   if(!reserved||request.cancelled)return false
+  }
+  const p=key?await api('open',{key}):await api('new',{format:imported?.format||'rich'})
+  if(!key){
+   request.key=p.key;reserved=true
+   p.format=imported?.format||'rich'
+   if(imported){
+    // Imported files also start as separate drafts with the new document's scope.
+    Object.assign(p,imported,{visibility:p.visibility,secret:p.secret})
+    Object.assign(p,await api('save',{input:p}))
+   }
+   tab='all';selected('filter','tab',tab);el('search').value='';await refresh()
+  }
+  if(request.cancelled)return false
+  if(current)cursors.set(current.key,{scroll:activePane().scrollTop})
+  try{show(p)}catch(error){
+   if(current===p)closeManuscript('원고를 다시 열어 주세요.')
+   throw error
+  }
+  reserved=false
+  return true
+ }finally{
+  opening=null
+  if(reserved)post('cancelClaim',{key:request.key})
+ }
 }
 const switchTo=safeAction(async (key,imported=null)=>{
- if(working||publishing||loginBusy||document.querySelector('dialog[open]')||key===current?.key&&key)return
+ if(closing||working||publishing||loginBusy||document.querySelector('dialog[open]')||key===current?.key&&key)return
  if(!key&&!imported&&current?.draft&&scopeOf(current)==='private'&&!current.fixed&&(isVisual()?visual.empty:!el('body').value)&&!el('title').value&&!dirty&&!current.rev){
   mode('edit');focusBody();return
  }
- if(current)cursors.set(current.key,{scroll:activePane().scrollTop})
  if(focused)toggleFocus()
  if(importingImages){toast('이미지를 불러오는 중입니다. 잠시 후 다시 시도하세요.');return}
  working=true;el('desk').inert=true
  try{
   await flush()
-  const p=key?await api('open',{key}):await api('new',{format:imported?.format||'rich'})
-  if(!key)p.format=imported?.format||'rich'
-  if(!key&&imported){
-   // Imported files also start as separate drafts with the new document's scope.
-   Object.assign(p,imported,{visibility:p.visibility,secret:p.secret})
-   Object.assign(p,await api('save',{input:p}))
-  }
-  if(!key){
-   tab='all';selected('filter','tab',tab);el('search').value='';await refresh()
-  }
-  show(p)
+  if(!await loadDocument(key,imported))return
  }finally{working=false;el('desk').inert=false}
  if(!key||current.draft){
   const end=!cursors.has(current.key)&&current.draft
@@ -625,6 +726,7 @@ async function connect(kind){
 }
 function confirmPublication(){
  const p=current
+ if(!p||closing)return
  const next=scopeOf(p),was=liveScopeOf(p)
  const expose=mayExpose(p),relock=was==='public'&&p.secret
  el('access').textContent=was&&was!==next?scopeNames[was]+' → '+scopeNames[next]:scopeNames[next]+' 발행'
@@ -650,12 +752,13 @@ function confirmPublication(){
  else if(expose)el('scopeApproval').focus()
 }
 const beginPublish=safeAction(async()=>{
- if(!current||working||loginBusy||publishing||document.querySelector('dialog[open]'))return
+ if(!current||closing||working||loginBusy||publishing||document.querySelector('dialog[open]'))return
  if(importingImages){toast('이미지를 불러오는 중이에요. 잠시 후 발행하세요.');return}
  working=true
  try{
  properties.commitKeywords()
  await flush()
+ if(!current)return
  if(isVisual()?visual.empty:!current.body?.trim()){toast('본문을 먼저 적어 주세요.');focusBody();return}
  if(!current.title?.trim()&&!titleIdea(current.body,current.format||'markdown')){toast('제목을 입력하세요.');el('title').focus();return}
  if(!current.date||el('date').validity?.valid===false){properties.open('date');toast('발행일을 확인하세요.');return}
@@ -672,7 +775,8 @@ const beginPublish=safeAction(async()=>{
 })
 el('publishForm').onsubmit=async ev=>{
  ev.preventDefault()
- if(publishing)return
+ if(publishing||closing||!current)return
+ const owner=current
  if(!el('approvalRow').hidden&&!el('scopeApproval').checked){el('scopeApproval').focus();return}
  const consent=!el('approvalRow').hidden&&el('scopeApproval').checked
  const pass=el('first').value,confirm=el('second').value
@@ -690,16 +794,18 @@ el('publishForm').onsubmit=async ev=>{
    el('title').value=el('confirmTitle').textContent
    change();await flush()
   }
+  if(current!==owner)return
   const res=await api('publish',{key:current.key,rev:current.rev,pass,confirm,
    confirmExposure:consent&&!current.secret,confirmRelock:consent&&current.secret})
+  if(current!==owner)return
   Object.assign(current,res,{fixed:true,draft:false,live:true})
   el('confirm').close()
   openedScope=scopeOf(current);current.liveVisibility=openedScope
   el('visibility').value=openedScope;el('slug').value=current.slug||''
-  el('saveState').textContent='발행됨';scope()
+  el('saveState').textContent='발행됨';scope();activeDocument()
   await showPublished(res,'GitHub에 발행했어요. 사이트에 반영되기까지 잠시 걸립니다.')
  }catch(e){
-  el('result').textContent=e.message;el('setPassword').hidden=!current.secret
+  if(current===owner){el('result').textContent=e.message;el('setPassword').hidden=!current.secret}
  }finally{publishing=false;el('cancel').disabled=el('send').disabled=false}
 }
 function publicationMessage(res,message){
@@ -857,10 +963,10 @@ for(const b of el('language').querySelectorAll('button'))b.onclick=safeAction(as
    const ask=el('copyAs');ask.returnValue=''
    ask.showModal()
    await new Promise(resolve=>ask.addEventListener('close',resolve,{once:true}))
-   if(ask.returnValue!=='ok')return
+   if(ask.returnValue!=='ok'||!current)return
    const doc={title:el('title').value,body:visual.plain,format:next,secret:true}
    await switchTo(null,doc)
-   if(current.format!==next||current.body!==doc.body)return
+   if(current?.format!==next||current.body!==doc.body)return
   }
   const useOriginal=original&&!visual.changed
   writingFormat=next
@@ -1123,10 +1229,13 @@ bodyField.onpaste=e=>{
  else if(!isPlain())pasteLink(e)
 }
 const importFile=safeAction(async file=>{
- if(!file||working||publishing||loginBusy||importingImages||document.querySelector('dialog[open]'))return
+ if(!file||closing||working||publishing||loginBusy||importingFile||importingImages||document.querySelector('dialog[open]'))return
  if(!isWritingFile(file.name)||file.size>24000000)throw Error('24MB 이하의 .txt, .md 또는 .qxxiit 파일을 선택하세요.')
- const doc=fileDraft(file.name,await file.arrayBuffer())
- await switchTo(null,doc)
+ importingFile=true
+ try{
+  const doc=fileDraft(file.name,await file.arrayBuffer())
+  await switchTo(null,doc)
+ }finally{importingFile=false}
 })
 const filesIn=e=>Array.from(e.dataTransfer?.types||[]).includes('Files')
 document.addEventListener('dragover',e=>{
@@ -1172,12 +1281,13 @@ el('exportDoc').onclick=safeAction(async()=>{
 el('saveDoc').onclick=safeAction(()=>flush())
 let prior=null,requestSerial=0
 async function loadRevision(){
+ if(!current)return
  const attempt=++requestSerial,key=current.key
  prior=null;el('restore').disabled=true;el('historyStatus').textContent='불러오는 중…'
  el('oldTitle').textContent=el('oldBody').textContent=''
  try{
   const doc=await api('revision',{key,rev:Number(el('historyList').value)})
-  if(attempt!==requestSerial||!el('historyDialog').open)return
+  if(attempt!==requestSerial||!el('historyDialog').open||current?.key!==key)return
   prior=doc;el('oldTitle').textContent=doc.title||'제목 없음'
   paintManuscript(el('oldBody'),doc.body,doc)
   el('historyPane').scrollTop=0
@@ -1188,10 +1298,13 @@ async function loadRevision(){
 el('revisions').onclick=safeAction(async()=>{
  if(!current||working||importingImages)return
  working=true;el('desk').inert=true
+ const owner=current
  let items
  try{
   await flush()
-  ;({items}=await api('history',{key:current.key}))
+  if(current!==owner)return
+  ;({items}=await api('history',{key:owner.key}))
+  if(current!==owner)return
  }finally{working=false;el('desk').inert=false}
  if(!items.length){toast('아직 이전 버전이 없어요. 다음 저장부터 여기에서 열 수 있어요.');return}
  el('historyList').replaceChildren(...items.map(p=>new Option('v'+p.rev+' · '+new Date(p.updated).toLocaleString('ko-KR')+' · '+(p.title||'제목 없음'),p.rev)))
@@ -1235,7 +1348,7 @@ const trashPanel=(()=>{
  // Serialize the flush, native operation, refresh and any resulting open.
  // Keep the active promise available to the native quit handler throughout.
  function run(action){
-  if(working||loginBusy||publishing||importingImages||layoutBusy||active)return
+  if(closing||working||loginBusy||publishing||importingImages||layoutBusy||active)return
   if(composingFields.has(document.activeElement))return
   working=true
   el('shell').inert=list.inert=search.disabled=el('trashClose').disabled=true
@@ -1316,6 +1429,7 @@ const trashPanel=(()=>{
    if(current)properties.commitKeywords()
    await flush()
    if(move){
+    if(!current)return
     if(current.live&&!auth.connected){
      openLogin('trash')
      el('authText').textContent='발행한 글을 블로그에서 내리려면 GitHub 연결이 필요해요. 연결 후 이동 여부를 다시 확인합니다. '+el('authText').textContent
@@ -1323,7 +1437,7 @@ const trashPanel=(()=>{
    }else{
     search.value='';list.replaceChildren();el('trashEmpty').hidden=true
     reportTo(status,'휴지통을 불러오는 중…');dialog.showModal()
-    await refresh();paint()
+    await refresh()
    }
   })
  }
@@ -1337,10 +1451,9 @@ const trashPanel=(()=>{
   const res=await api(action,request)
   // The command has committed. A failed list refresh must never enable a
   // second deletion or leave the editor bound to a removed manuscript.
-  if(move){
+  if(move&&current?.key===p.key){
    cursors.delete(p.key)
    closeManuscript('휴지통으로 이동함')
-   visual.load('{"v":1,"children":[]}','rich')
   }
   let warning=''
   try{await refresh()}catch{
@@ -1358,10 +1471,7 @@ const trashPanel=(()=>{
    dialog.close()
    tab='all';selected('filter','tab',tab);el('search').value='';draw()
    try{
-    const draft=await api('open',{key:res.key})
-    if(current)cursors.set(current.key,{scroll:activePane().scrollTop})
-    show(draft)
-    toast('이 Mac에 초안으로 복원했어요. 블로그에 올리려면 발행하세요.'+warning)
+    if(await loadDocument(res.key))toast('이 Mac에 초안으로 복원했어요. 블로그에 올리려면 발행하세요.'+warning)
    }catch(error){toast('초안으로 복원했지만 열지 못했어요. '+error.message)}
   }else{
    paint();reportTo(status,'이 Mac에서 원고를 영구 삭제했어요.'+warning,!!warning)
@@ -1393,10 +1503,18 @@ const trashPanel=(()=>{
   if(!dialog.open&&!working&&current)el('fileButton').focus()
  }
  dialog.onclose=()=>{if(!dialog.open&&!working)el('libraryButton').focus()}
- return {confirmMove,get active(){return active}}
+ return {
+  confirmMove,
+  refresh(){if(dialog.open)paint()},
+  invalidate(key){
+   if(choice?.p.key!==key)return
+   choice=null
+   if(ask.open)ask.close()
+  }
+ }
 })()
 function runCommand(action){
- if(!el('startup').hidden||working||document.querySelector('dialog[open]'))return
+ if(closing||!el('startup').hidden||working||document.querySelector('dialog[open]'))return
  if(action==='library'){
   if(focused)toggleFocus()
   setSidebar(true);el('search').focus();el('search').select()
@@ -1417,6 +1535,7 @@ function runCommand(action){
  else if(['importDoc','exportDoc','saveDoc','revisions'].includes(action))el(action).click()
 }
 document.onkeydown=e=>{
+ if(closing){e.preventDefault();return}
  if(e.defaultPrevented||e.isComposing||e.keyCode===229)return
  const key=e.code?.replace(/^(Key|Digit)/,'').toLowerCase()||e.key.toLowerCase()
  if(e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.shiftKey&&key==='s'&&el('layout').open){e.preventDefault();saveLayout();return}
@@ -1460,13 +1579,54 @@ document.onkeydown=e=>{
  const kind=e.shiftKey?{c:'code',m:'math'}[key]:{b:'b',i:'i',k:'link'}[key]
  if(kind){e.preventDefault();formatText(kind)}
 }
-window.finishEditing=()=>{
- if(trashPanel.active){
-  trashPanel.active.then(ok=>ok===false?post('close',{saved:false}):window.finishEditing())
+// A successful window stays frozen until every window has acknowledged the
+// same close attempt. A failed sibling can resume it without losing focus.
+document.addEventListener('cancel',event=>{
+ if(closing){event.preventDefault();event.stopImmediatePropagation()}
+},true)
+window.resumeEditing=token=>{
+ if(!closing||closing.token!==token)return
+ const {blocked,focus}=closing
+ closing=null
+ for(const node of blocked)node.inert=false
+ if(focus?.isConnected)focus.focus({preventScroll:true})
+ if(dirty)timer=setTimeout(autosave,750)
+ if(layoutDirty)queueLayoutSave()
+}
+window.finishEditing=async token=>{
+ if(closing){
+  if(closing.token!==token)post('close',{saved:false,token})
   return
  }
- if(publishing||loginBusy||layoutBusy||working||importingImages){post('close',{saved:false});return}
- flush().then(()=>saveLayout()).then(saved=>post('close',{saved})).catch(()=>post('close',{saved:false}))
+ const focus=document.activeElement
+ const busy=working||publishing||loginBusy||layoutBusy||importingImages||importingFile||
+  layoutComposing||composingFields.has(focus)||document.querySelector('dialog.qxInsert[open]')||
+  [...pending.values()].some(p=>!['save','saveHome','list','revision','demoTemplates'].includes(p.action))
+ if(busy){
+  toast('진행 중인 작업이나 입력을 마친 뒤 다시 닫아 주세요.')
+  post('close',{saved:false,token})
+  return
+ }
+ // Modal dialogs in the top layer escape an inert ancestor.
+ const blocked=[document.body,...document.querySelectorAll('dialog[open]')].filter(node=>!node.inert)
+ const attempt=closing={token,focus,blocked}
+ try{
+  for(const node of blocked)node.inert=true
+  if(current)properties.commitKeywords()
+  await flush()
+  if(closing!==attempt)return
+  if(layoutWriting)await layoutWriting
+  if(closing!==attempt)return
+  const saved=await saveLayout()
+  if(closing!==attempt)return
+  if(!saved||layoutDirty||dirty)throw Error('저장하지 못한 변경이 있어요. 내용을 확인한 뒤 다시 닫아 주세요.')
+  post('close',{saved:true,token})
+ }catch(error){
+  if(closing!==attempt)return
+  window.resumeEditing(token)
+  report(error)
+  post('close',{saved:false,token})
+ }
 }
 let connecting=false
 function startupHelp(message){
@@ -1482,7 +1642,9 @@ window.startEditor=async()=>{
  if(connecting||el('startup').hidden)return
  connecting=true;readingBackup=false
  el('rail').inert=el('top').inert=true
- selected('filter','tab',tab);mode('split')
+ el('shell').classList.toggle('article-window',articleWindow)
+ if(articleWindow)setSidebar(!window.initialDocumentKey)
+ selected('filter','tab',tab);mode(articleWindow?'edit':'split')
  el('saveState').textContent='목록 확인 중…'
  el('startupHelp').hidden=true
  el('startupTitle').textContent='원고를 불러오고 있어요'
@@ -1490,9 +1652,15 @@ window.startEditor=async()=>{
  const warn=setTimeout(()=>startupHelp('처음 실행하거나 앱을 업데이트한 뒤에는 폴더 접근이 필요할 수 있습니다.'),5500)
  try{
   await refresh(true)
+  clearTimeout(warn)
   el('saveState').textContent='이 Mac에 자동 저장'
   el('rail').inert=el('top').inert=false
   el('startup').hidden=true;el('welcome').hidden=false
+  if(window.initialDocumentKey){
+   await switchTo(window.initialDocumentKey)
+   if(!current)setSidebar(true)
+  }
+  post('ready')
  }catch(error){
   connecting=false
   el('saveState').textContent='목록 확인 필요'

@@ -29,18 +29,35 @@ function getText(){
  return loadingText
 }
 const lower=value=>String(value||'').normalize('NFC').toLowerCase()
+const searchWords=query=>lower(query).trim().split(/\s+/).filter(Boolean)
+const titleKey=value=>lower(value).trim().replace(/\s+/g,' ').replace(/[?!！？]+$/u,'')
 function matchPost(p,words){
- const title=lower(p.title),info=lower([p.subject,p.tag,p.summary,p.artist,p.date,p.series,p.part?String(p.part)+'편':'',...(p.keywords||[]).flatMap(t=>[t,'#'+t])].join(' ')),body=lower(window.qxText?.[p.slug]||p.text)
- let score=0,offset=-1
+ if(!words.length)return {p,score:0,offset:-1}
+ const names=[p.title,...(p.aliases||[])],titles=names.map(titleKey)
+ const phrase=titleKey(words.join(' '))
+ if(phrase){
+  const exact=titles.indexOf(phrase)
+  const index=exact>=0?exact:titles.findIndex(t=>t.includes(phrase))
+  if(index>=0)return {p,score:exact>=0?6:5,alias:index?names[index]:'',offset:-1}
+ }
+ const info=lower([p.subject,p.tag,p.artist,p.date,p.series,p.part?String(p.part)+'편':'',...(p.keywords||[]).flatMap(t=>[t,'#'+t])].join(' '))
+ const summary=lower([p.summary,p.altSummary].join(' ')),body=lower(window.qxText?.[p.slug]||p.text)
+ let score=4,offset=-1
  for(const word of words){
-  if(title.includes(word))score+=title===word?18:9
-  else if(info.includes(word))score+=5
-  else if(body.includes(word)){score++;if(offset<0)offset=body.indexOf(word)}
-  else return null
+  if(titles.some(title=>title.includes(word)))continue
+  if(info.includes(word)){score=Math.min(score,3);continue}
+  // Avoid matching "a die" in an unrelated sentence about gradients.
+  const whole=words.length>1&&/^[a-z]{1,3}$/.test(word)?new RegExp('\\b'+word+'\\b'):null
+  if(whole?whole.test(summary):summary.includes(word)){score=Math.min(score,2);continue}
+  const at=whole?body.search(whole):body.indexOf(word)
+  if(at<0)return null
+  score=1
+  if(offset<0)offset=at
  }
  return {p,score,offset}
 }
 function previewText(hit){
+ if(hit.alias)return hit.alias
  const source=window.qxText?.[hit.p.slug]||hit.p.text||''
  const start=Math.max(0,hit.offset-35)
  if(hit.offset<0)return ''
@@ -65,7 +82,7 @@ async function search(){
  if(term&&!window.qxText){results.replaceChildren();matches.textContent=searchEnglish?'Searching…':'공개 글에서 찾고 있어요…';await getText()}
  if(seq!==searchRequest)return
  results.replaceChildren();input.removeAttribute('aria-activedescendant')
- const words=term?term.split(/\s+/):[]
+ const words=searchWords(term)
  const hits=window.catalog.map(p=>matchPost(p,words)).filter(Boolean).sort((a,b)=>b.score-a.score)
  for(const hit of term?hits:hits.slice(0,6)){
   const {p}=hit

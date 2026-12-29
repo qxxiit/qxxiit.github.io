@@ -71,6 +71,7 @@
    </div>
    <div class="studioActions">
     <input id="studioSearch" type="search" placeholder="곡명 또는 아티스트 검색" aria-label="작품 검색">
+    <button type="button" id="studioUpload" hidden>＋ 그림 업로드</button>
     <button id="studioAdd">＋ 악보</button>
    </div>
    <div id="studioEntries" role="group" aria-label="Studio 작품 목록"></div>
@@ -115,5 +116,6 @@
   </section>
  </fieldset>
  <!--PAGES-->
+ <input type="file" accept="image/jpeg,image/png,image/webp" id="studioUploadFile" hidden>
  <div class="end"><output id="layoutStatus" aria-live="polite"></output><button id="layoutSave">Mac에 저장</button><button class="accent" id="layoutPublish">변경 사항 발행</button></div>
 </dialog>

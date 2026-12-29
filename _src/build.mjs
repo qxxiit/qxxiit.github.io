@@ -143,7 +143,10 @@ function buildGallery(config){
   }
   return {...item,img:files.get(item.img)}
  }
- return {...config,art:config.art.map(materialize),music:config.music.map(materialize)}
+ // A standalone illustration links to the published copy everywhere, including
+ // the home carousel and search. Never store this generated path in the draft.
+ const art=config.art.map(materialize).map(a=>a.url?a:{...a,url:studioSrc(a.img)})
+ return {...config,art,music:config.music.map(materialize)}
 }
 const studioSrc=file=>(studioFile.test(file)?'media/':'assets/')+file
 const countLabel=n=>String(n).padStart(2,'0')
@@ -187,6 +190,34 @@ function studioCatalog(studio){
   ...studio.scores.map((item,index)=>({title:item.title,artist:item.artist,url:'studio.html#'+scoreId(item,index,studio.scores),
    tag:'악보 · '+scoreKinds[item.kind],subject:'Studio MuseScore '+(studio.scoreHeading||'')+' '+item.kind+(item.wip?' WIP 작업 중':'')}))
  ]
+}
+// Keep the original Notes, RSS and article titles. Index the alternate labels
+// on their existing public records, never as extra posts in the calendar.
+export function searchCatalog(entries,home,studio){
+ const {playground,research}=home.pages
+ const notes=entries.map(({body,...p})=>{
+  const caption=playground.captions[p.slug]
+  if(caption?.title&&caption.title!==p.title)p.aliases=[caption.title]
+  if(caption?.summary&&caption.summary!==p.summary)p.altSummary=caption.summary
+  p.minutes=readingTime(p.format==='rich'?richText(body):body)
+  return p
+ })
+ const projects=[...research.projects,...playground.projects].map(card=>({...card}))
+ function alias(card,title){
+  if(title!==card.title&&!card.aliases?.includes(title))(card.aliases??=[]).push(title)
+ }
+ const diffusion=projects.find(card=>card.url===base+'where-diffusion-generalizes/')
+ if(diffusion)alias(diffusion,'Where Diffusion Generalizes?')
+ // The CV names projects with a leading bold link. The result for a project
+ // without a card points to the public CV, not a raw Markdown destination.
+ for(const block of lexer.lexer(home.cv)){
+  const lead=block.tokens?.[0],link=lead?.tokens?.[0]
+  if(block.type!=='paragraph'||lead?.type!=='strong'||link?.type!=='link'||!link.text)continue
+  const card=projects.find(item=>item.url===link.href)
+  if(card)alias(card,link.text)
+  else projects.push({title:link.text,tag:'CV',url:'cv.html'})
+ }
+ return [...notes,...projects,...studioCatalog(studio)]
 }
 function studioStrip(studio){
  const local=item=>item.img
@@ -253,7 +284,55 @@ function studioPage(studio,posts,settings,journal,profiles){
 }
 
 
-export function build(local=false,sources){
+// Only inspect public image bytes already present for this build. No image
+// decoders, requests to external URLs, or changes to the source are needed.
+function rasterSize(b){
+ if(!b||b.length<10)return
+ const type=b.toString('ascii',0,4)
+ if(type==='RIFF'&&b.toString('ascii',8,12)==='WEBP'){
+  const chunk=b.toString('ascii',12,16)
+  if(chunk==='VP8X'&&b.length>=30)return [1+b.readUIntLE(24,3),1+b.readUIntLE(27,3)]
+  if(chunk==='VP8L'&&b.length>=25&&b[20]===0x2f){
+   const bits=b.readUInt32LE(21)
+   return [1+(bits&0x3fff),1+((bits>>>14)&0x3fff)]
+  }
+  if(chunk==='VP8 '&&b.length>=30&&b.readUIntBE(23,3)===0x9d012a)return [b.readUInt16LE(26)&0x3fff,b.readUInt16LE(28)&0x3fff]
+ }
+ if(b.length>=24&&b.readUInt32BE(0)===0x89504e47&&b.toString('ascii',12,16)==='IHDR')return [b.readUInt32BE(16),b.readUInt32BE(20)]
+ if(type==='GIF8')return [b.readUInt16LE(6),b.readUInt16LE(8)]
+ if(b.readUInt16BE(0)===0xffd8){
+  // JPEG frame headers can follow variable-length EXIF and profile segments.
+  for(let i=2;i+9<=b.length&&b[i]===0xff;){
+   const marker=b[i+1],size=b.readUInt16BE(i+2)
+   if(size<2||marker===0xda||marker===0xd9)break
+   if(marker>=0xc0&&marker<=0xcf&&![0xc4,0xc8,0xcc].includes(marker))return [b.readUInt16BE(i+7),b.readUInt16BE(i+5)]
+   i+=2+size
+  }
+ }
+ if(b.toString('ascii',4,8)==='ftyp'&&/^avi[fs]$/.test(b.toString('ascii',8,12))){
+  const i=b.indexOf('ispe',12)
+  if(i>=0&&i+16<=b.length)return [b.readUInt32BE(i+8),b.readUInt32BE(i+12)]
+ }
+}
+function localPhoto(name){
+ const file='dist/'+name
+ if(!fs.lstatSync(file,{throwIfNoEntry:false})?.isFile())return
+ const header=Buffer.alloc(30),fd=fs.openSync(file,'r')
+ try{return header.subarray(0,fs.readSync(fd,header))}finally{fs.closeSync(fd)}
+}
+export function reserveImageSizes(html,readPhoto){
+ // All three public manuscript renderers emit this escaped tag prefix.
+ // Leave author sizing styles, unknown images and non-public URLs untouched.
+ return html.replace(/<img loading="lazy" alt="[^"]*" src="([^"]+)"/g,(tag,src)=>{
+  let bytes
+  if(/^\.?\/media\/p\d+-\d+\.webp$/.test(src))bytes=readPhoto(src.replace(/^\.?\//,''))
+  else if(/^data:image\/(?:png|jpeg|gif|webp|avif);base64,/.test(src))bytes=Buffer.from(src.slice(src.indexOf(',')+1),'base64')
+  const [w,h]=rasterSize(bytes)||[]
+  return w>0&&h>0&&w<=65535&&h<=65535?tag+' width="'+w+'" height="'+h+'"':tag
+ })
+}
+
+export function build(local=false,sources,readPhoto=localPhoto){
  // The Mac publisher supplies the authenticated remote snapshot in memory.
  // Read and verify every source before replacing a previous build.
  const posts=sources?Array.from(sources,([slug,bytes])=>parsePost(slug,bytes)):published()
@@ -299,7 +378,7 @@ export function build(local=false,sources){
  const demoJS=fs.readFileSync('assets/demo.mjs','utf8').replace(/^export /gm,'')
  write('app.js','(()=>{'+demoJS+'\n'+js('labs')+'\n'+js('reading-time')+'\n'+js('main')+'\n'+js('reader')+'\n'+js('lightbox')+'})();')
  // A page view only needs metadata. Request the full text on the first search.
- write('catalog.js','window.catalog='+JSON.stringify([...entries,...research,...pages.playground.projects,...studioCatalog(studio)].map(({body,...p})=>body===undefined?p:{...p,minutes:readingTime(p.format==='rich'?richText(body):body)}))+';')
+ write('catalog.js','window.catalog='+JSON.stringify(searchCatalog(entries,home,studio))+';')
  write('search.js','window.qxText='+JSON.stringify(Object.fromEntries(entries.map(p=>[p.slug,p.format==='rich'?richText(p.body):p.format==='text'?plainSearchText(p.body):searchText(p.body)])))+';')
  write('feed.xml',rss(entries))
  // Hash the final bytes including concatenated CSS and generated search data.
@@ -315,7 +394,7 @@ export function build(local=false,sources){
   let top=head(title,active,local,name,post,desc[name]),bottom=foot
   top=versioned(top);bottom=versioned(bottom)
   if(englishPage(name)){top=englishChrome(top);bottom=englishChrome(bottom)}
-  write(name+'.html',top+body+bottom)
+  write(name+'.html',top+reserveImageSizes(body,file=>readPhoto(file,name))+bottom)
  }
  page('cv','CV',cvPage(home),'About')
  const prefs=home.homepage

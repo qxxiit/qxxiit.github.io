@@ -4,6 +4,51 @@ import {readFileSync} from 'node:fs'
 import vm from 'node:vm'
 import {encrypt,decrypt} from './assets/decrypt.mjs'
 import {render} from './render.mjs'
+import {reserveImageSizes} from './build.mjs'
+
+test('Reading progress starts at zero and tracks the remaining distance after reflow',()=>{
+ const source=readFileSync('assets/reader.js','utf8')
+ const code=source.slice(source.indexOf('function readingProgress('),source.indexOf('function articleTools('))
+ const progress=vm.runInNewContext(code+';readingProgress')
+ for(const height of [630,844,900]){
+  assert.equal(progress(0,height,1800,2100),0)
+  assert.equal(progress(-20,height,1800,2100),0)
+  assert.equal(progress((1800-height)/2,height,1800,2100),.5)
+  assert.equal(progress(1800-height-.5,height,1800,2100),1)
+  assert.equal(progress(2100-height,height,1800,2100),1)
+ }
+ assert.equal(progress(0,844,800,844),0)
+ assert.equal(progress(100,844,800,1044),.5)
+ assert.equal(progress(400,844,1644,2000),.5)
+ assert.equal(progress(400,844,2444,2800),.25)
+})
+
+test('Lazy public images get intrinsic sizes in Markdown, plain and rich content without fetching unknown paths',()=>{
+ const vp8=Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA','base64')
+ vp8.writeUInt16LE(2271,26);vp8.writeUInt16LE(2937,28)
+ const vp8l=Buffer.from(vp8);vp8l.write('VP8L',12);vp8l[20]=0x2f;vp8l.writeUInt32LE(199+(299<<14),21)
+ const vp8x=Buffer.from(vp8);vp8x.write('VP8X',12);vp8x.writeUIntLE(599,24,3);vp8x.writeUIntLE(399,27,3)
+ const requests=[]
+ const photo=file=>{requests.push(file);return vp8}
+ const body='![손필기](./media/p72-02.webp)'
+ for(const mode of ['text','markdown']){
+  const html=render(body,false,mode).html
+  assert.equal(reserveImageSizes(html,photo),html.replace('src="./media/p72-02.webp"','src="./media/p72-02.webp" width="2271" height="2937"'))
+ }
+ const rich=JSON.stringify({v:1,children:[{tag:'img',src:'./media/p72-02.webp',alt:'사진',width:60}]})
+ assert.match(reserveImageSizes(render(rich,false,'rich').html,photo),/width="2271" height="2937" style="width:60%/)
+ for(const [bytes,w,h] of [[vp8l,200,300],[vp8x,600,400]]){
+  const src='data:image/webp;base64,'+bytes.toString('base64')
+  assert.ok(reserveImageSizes(render('![photo]('+src+')').html,photo).includes('width="'+w+'" height="'+h+'"'))
+ }
+ for(const file of ['https://example.invalid/p72-02.webp','./media/../x.webp','data:image/webp;base64,AA==']){
+  const html=render('![photo]('+file+')').html
+  assert.equal(reserveImageSizes(html,photo),html)
+ }
+ const locked=render(body,true).html
+ assert.equal(reserveImageSizes(locked,photo),locked)
+ assert.deepEqual(requests,Array(3).fill('media/p72-02.webp'))
+})
 
 test('Locked reader opens only opted-in private articles and forgets content on exit',async()=>{
  const elements={},events={},fetched=[]
@@ -122,4 +167,44 @@ test('Notes deep links and bookmarks reach public posts outside a curated or dis
   if(chosen.length)assert.equal(rows[1],pinned)
   assert.deepEqual(chosen,chosen.length?[pinned]:[])
  }
+})
+
+test('Public search indexes alternate titles once and ranks them above metadata, summaries and body text',async()=>{
+ const {searchCatalog}=await import('./build.mjs')
+ const url='https://qxxiit.github.io/where-diffusion-generalizes/'
+ const study='When Diffusion Locks Onto a Training Example'
+ const demo='Why does a denoiser predict a point in between?'
+ const dice='Value iteration with a die'
+ const captions={denoising:{title:demo,summary:'Move a noisy observation'},dice:{title:dice},withdrawn:{title:'Do not list'}}
+ const home={
+  pages:{playground:{captions,projects:[]},research:{projects:[{title:study,url}]}},
+  cv:'**['+study+']('+url+')**\n\n**[Crimson Echoes](https://example.org/game)** · 2024'
+ }
+ const entries=[
+  {slug:'incidental',title:'Fitting Models',body:'A gradient with a value iteration example.'},
+  {slug:'dice',title:'주사위 게임으로 보는 Value Iteration',body:'demo'},
+  {slug:'denoising',title:'Denoiser가 두 점 사이를 가리키는 이유',body:'demo'}
+ ]
+ const catalog=searchCatalog(entries,home,{art:[],scores:[],music:[]})
+ assert.equal(catalog.length,5)
+ assert.equal(catalog[1].title,entries[1].title)
+ assert.ok(!catalog.some(c=>c.body||c.title==='Do not list'))
+ assert.equal(entries[1].aliases,undefined)
+ const main=readFileSync('assets/main.js','utf8')
+ const code=main.slice(main.indexOf('const lower='),main.indexOf('function selectResult('))
+ const {searchWords,matchPost,previewText}=vm.runInNewContext(code+';({searchWords,matchPost,previewText})',{
+  window:{qxText:Object.fromEntries(entries.map(p=>[p.slug,p.body]))}
+ })
+ const find=(query,rows=catalog)=>rows.map(p=>matchPost(p,searchWords(query))).filter(Boolean).sort((a,b)=>b.score-a.score)
+ assert.deepEqual(find(dice).map(hit=>hit.p.slug),['dice'])
+ assert.equal(find('주사위 게임'.normalize('NFD'))[0].p.slug,'dice')
+ assert.equal(find(demo)[0].p.slug,'denoising')
+ assert.equal(previewText(find('  WHY  does a denoiser  ')[0]),demo)
+ assert.equal(find('noisy observation')[0].p.slug,'denoising')
+ assert.equal(find(study)[0].p.url,url)
+ assert.equal(find('Where Diffusion Generalizes?')[0].p.url,url)
+ assert.equal(find('Crimson Echoes')[0].p.url,'cv.html')
+ const ranked=find(dice,[{text:dice},{summary:dice},{keywords:[dice]},{title:'Guide to '+dice},catalog[1]])
+ assert.deepEqual(ranked.map(hit=>hit.score),[6,5,3,2,1])
+ assert.deepEqual(find('').map(h=>h.p),catalog)
 })

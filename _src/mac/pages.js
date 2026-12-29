@@ -44,6 +44,22 @@ const pagePanel=(()=>{
   el('pageCaptionEdit').hidden=true
   el('pageIntroLabel').hidden=key==='studio'
   el('pageArtHint').hidden=key!=='studio'
+  const gallery=el('pagePreviewArt')
+  gallery.replaceChildren()
+  gallery.hidden=key!=='studio'
+  if(key==='studio'){
+   const pictures=studioPanel.value().art
+   el('pageArtUpload').disabled=pictures.length>=100
+   el('pageArtEdit').disabled=!pictures.length
+   for(const item of pictures){
+    const b=button(title(item),()=>studioPanel.editArt(item),'그림 제목 수정 · '+title(item))
+    if(item.img){
+     const img=node('img');img.alt='';img.loading='lazy';img.src=item.img
+     b.prepend(img)
+    }
+    gallery.append(b)
+   }
+  }
   el('pageShowPosts').checked=page().showPosts
   el('pageSubject').placeholder=key==='notes'?'모든 공개 글':'자동 추가 안 함'
   el('pageSubjectHint').textContent=(key==='notes'?'주제를 비우면 모든 공개 글이 표시돼요.':'주제를 비우면 직접 고른 글만 표시돼요.')+' 고정한 글은 맨 위에 표시됩니다.'
@@ -67,6 +83,8 @@ const pagePanel=(()=>{
   preview.scrollTop=name==='text'?0:Math.max(0,el(name==='cards'?'pagePreviewCards':'pagePreviewPosts').offsetTop-18)
  }
  tabs.forEach(tab=>tab.onclick=()=>select(tab.dataset.panel))
+ el('pageArtUpload').onclick=()=>studioPanel.uploadArt()
+ el('pageArtEdit').onclick=()=>studioPanel.editArt()
  function paintText(){
   el('pagePreviewTitle').textContent=title(page())
   const intro=key==='studio'?el('studioIntro')?.value:key==='about'?[page().name,page().intro].filter(Boolean).join(' · '):page().intro

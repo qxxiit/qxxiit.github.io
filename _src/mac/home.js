@@ -42,7 +42,7 @@ function layoutChanged(message='편집 중 · 자동 저장 대기'){
 }
 function queueLayoutSave(){
  clearTimeout(layoutTimer)
- if(layoutDirty&&!layoutComposing&&!revertLayout)layoutTimer=setTimeout(autosaveLayout,1000)
+ if(!closing&&layoutDirty&&!layoutComposing&&!revertLayout)layoutTimer=setTimeout(autosaveLayout,1000)
 }
 el('layout').addEventListener('compositionstart',()=>{
  layoutComposing=true;clearTimeout(layoutTimer)
@@ -59,7 +59,7 @@ async function writeLayout(publish=false){
  return next
 }
 function autosaveLayout(){
- if(!layoutDirty||layoutComposing||revertLayout)return
+ if(closing||!layoutDirty||layoutComposing||revertLayout)return
  if(layoutBusy||layoutWriting){queueLayoutSave();return}
  const generation=layoutGeneration
  const report=message=>{
@@ -103,10 +103,20 @@ function loadLayout(state){
  paintLayout()
 }
 const showLayout=safeAction(async(studio=false)=>{
- if(working||publishing||loginBusy||layoutBusy||importingImages||el('layout').open)return
+ if(closing||working||publishing||loginBusy||layoutBusy||importingImages)return
+ if(el('layout').open){
+  if(!layoutComposing&&!el('login').open)layoutTab(studio)
+  return
+ }
+ if(document.querySelector('dialog[open]')){
+  toast('열려 있는 창을 닫은 뒤 페이지 편집을 다시 열어 주세요.')
+  return
+ }
  working=true;el('desk').inert=true
  try{
   await flush()
+  // Page settings share one revision. Only the library owns their editor.
+  if(articleWindow){post('manageLayout',{studio:!!studio});return}
   const state=await api('home')
   loadLayout(state);layoutTab(studio)
   layoutStatus(state.draft?'이 Mac에 보관한 초안입니다.':'')
@@ -115,6 +125,7 @@ const showLayout=safeAction(async(studio=false)=>{
   if(studio)el('studioSearch').focus()
  }finally{working=false;el('desk').inert=false}
 })
+window.manageLayout=studio=>showLayout(!!studio)
 el('layoutButton').onclick=()=>showLayout(false)
 el('studioButton').onclick=()=>showLayout(true)
 for(const button of layoutTabs)button.onclick=()=>layoutTab(button.dataset.view)
@@ -258,12 +269,13 @@ const studioPanel=(()=>{
   el('studioTitle').focus();el('studioTitle').select()
  }
  el('cover').oninput=el('cover').onchange=()=>pickCover(config.art[Number(el('cover').value)])
- el('editArtwork').onclick=el('editPortrait').onclick=()=>{
+ function editArt(item=config.art[positions.art]||config.art[0]){
   if(layoutBusy)return
-  layoutTab(true);choose('art',config.art.indexOf(featured))
+  layoutTab(true);choose('art',config.art.indexOf(item))
   if(active())focusTitle()
-  else el('studioAdd').focus()
+  else el('studioUpload').focus()
  }
+ el('editArtwork').onclick=el('editPortrait').onclick=()=>editArt(featured)
  el('studioFeature').onclick=()=>pickCover(active())
  el('studioRename').onclick=focusTitle
  function load(source,cover){
@@ -321,7 +333,9 @@ const studioPanel=(()=>{
   })
   if(!list.childElementCount)list.append(element('p',needle?'일치하는 작품이 없어요.':'첫 작품을 추가해 보세요.'))
   list.scrollTop=scroll
-  el('studioAdd').textContent='＋ '+names[section]
+  el('studioUpload').hidden=section!=='art'
+  el('studioUpload').disabled=config.art.length>=100
+  el('studioAdd').textContent=section==='art'?'링크 추가':'＋ '+names[section]
   el('studioAdd').disabled=entries().length>=100
   search.placeholder=section==='art'?'그림 제목 검색':'곡명 또는 아티스트 검색'
  }
@@ -339,7 +353,8 @@ const studioPanel=(()=>{
   const row=list.querySelector('[aria-pressed=true]')
   if(row)updateRow(row,item,positions[section])
   el('studioClear').disabled=!item.img
-  el('studioPick').textContent=item.img?'사진 바꾸기':'사진 선택'
+  el('studioPick').textContent=item.img?'이미지 바꾸기':'이미지 선택'
+  el('studioURLLabel').textContent=section==='art'&&item.img?'작품 링크 (선택)':links[section]
   const feature=el('studioFeature')
   feature.hidden=section!=='art'
   feature.disabled=!item.img||item===featured
@@ -352,12 +367,11 @@ const studioPanel=(()=>{
   el('studioInspector').scrollTop=0
   el('studioEmpty').hidden=!!item;el('studioForm').hidden=!item
   if(!item){
-   el('studioEmptyHelp').textContent=search.value.trim()?'검색어를 바꿔 보세요.':'왼쪽에서 ＋ '+names[section]+' 버튼을 눌러 추가하세요.'
+   el('studioEmptyHelp').textContent=search.value.trim()?'검색어를 바꿔 보세요.':section==='art'?'그림 업로드를 누르거나 여기에 이미지를 놓으세요.':'왼쪽에서 ＋ '+names[section]+' 버튼을 눌러 추가하세요.'
    return
   }
   el('studioPosition').textContent=names[section]+' '+(index+1)+' / '+entries().length
   el('studioUp').disabled=index===0;el('studioDown').disabled=index===entries().length-1
-  el('studioURLLabel').textContent=links[section]
   el('studioTitleLabel').textContent=names[section]+' 제목'
   el('studioCredits').hidden=section==='art'
   el('studioKindField').hidden=el('studioScoreExtras').hidden=section!=='scores'
@@ -383,7 +397,7 @@ const studioPanel=(()=>{
    }
   }
   el('studioItemHelp').textContent=section==='scores'?'공개할 악보 링크를 넣으세요. 연주 영상은 기존 커버를 선택하거나 직접 연결할 수 있어요.':
-   section==='art'?'섹션 제목은 그림 목록 위에, 그림 제목은 각 작품 아래에 표시됩니다. 사진이 있는 그림은 홈에서도 볼 수 있어요.':'영상 주소를 넣고 썸네일을 선택하세요. 재생 시간은 3:45 또는 1:23:45처럼 입력하세요.'
+   section==='art'?'새 그림은 왼쪽 목록에 끌어다 놓으세요. 이곳에 놓으면 선택한 이미지를 교체합니다. 링크를 비우면 발행한 이미지가 열려요.':'영상 주소를 넣고 썸네일을 선택하세요. 재생 시간은 3:45 또는 1:23:45처럼 입력하세요.'
   sample()
  }
  function draw(){
@@ -503,43 +517,62 @@ const studioPanel=(()=>{
   if(!jpeg.startsWith('data:image/jpeg;')||jpeg.length>2000000)throw Error('사진이 너무 커요. 작은 사진을 선택하세요.')
   return jpeg
  }
- async function importThumb(file){
-  if(!file||layoutBusy||!active()||section==='scores')return
-  const item=active()
+ async function importThumb(file,add=false){
+  if(!file||layoutBusy||closing||!el('layout').open)return
+  if(add&&config.art.length>=100){layoutStatus('그림은 100개까지 등록할 수 있어요.');return}
+  if(!add&&(!active()||section==='scores'))return
+  const item=add?null:active()
   layoutBusy=true;layoutStatus('사진을 줄이고 있어요…')
   try{
    const img=await thumbnail(file)
-   const total=[...config.art,...config.music].reduce((n,x)=>n+(x===item?img.length:x.img.startsWith('data:')?x.img.length:0),0)
+   const total=[...config.art,...config.music].reduce((n,x)=>n+(x!==item&&x.img.startsWith('data:')?x.img.length:0),img.length)
    if(total>8000000)throw Error('Studio 썸네일 용량 한도에 도달했어요. 작은 사진을 선택하세요.')
-   if(item===active())change('img',img)
-  }catch(error){layoutStatus(error.message)}
+   if(add){
+    // Stage only the resized image. Neither a private filename nor its path
+    // should become public as the default title of a newly imported piece.
+    const art={title:'그림 '+(config.art.length+1),img,url:''}
+    config.art.unshift(art)
+    syncCover()
+    layoutTab(true);choose('art',0)
+    layoutChanged('그림을 추가했어요. 제목을 입력한 뒤 변경 사항을 발행하세요.')
+   }else if(item===active())change('img',img)
+  }catch(error){layoutStatus(error.message);return}
   finally{layoutBusy=false;layoutStatus(el('layoutStatus').textContent)}
+  if(add)focusTitle()
  }
- el('studioFile').onchange=()=>{
-  const file=el('studioFile').files[0];el('studioFile').value=''
-  return importThumb(file)
+ function uploadArt(){if(!layoutBusy)el('studioUploadFile').click()}
+ el('studioUpload').onclick=uploadArt
+ for(const [id,add] of [['studioUploadFile',true],['studioFile',false]]){
+  const input=el(id)
+  input.onchange=()=>{
+   const file=input.files[0]
+   input.value=''
+   return importThumb(file,add)
+  }
  }
  const inspector=el('studioInspector')
- const acceptsPhoto=()=>!layoutBusy&&section!=='scores'&&active()
- inspector.ondragover=ev=>{
-  if(!acceptsPhoto()||!Array.from(ev.dataTransfer.types).includes('Files'))return
-  ev.preventDefault();inspector.classList.add('studioDropping')
- }
- inspector.ondragleave=ev=>{
-  if(!inspector.contains(ev.relatedTarget))inspector.classList.remove('studioDropping')
- }
- inspector.ondrop=ev=>{
-  inspector.classList.remove('studioDropping')
-  if(!acceptsPhoto()||!ev.dataTransfer.files.length)return
-  ev.preventDefault()
-  if(ev.dataTransfer.files.length>1){layoutStatus('썸네일은 한 장만 선택하세요.');return}
-  return importThumb(ev.dataTransfer.files[0])
+ const acceptsPhoto=target=>!layoutBusy&&(section==='art'||target!==list&&section==='music'&&active())
+ for(const target of [list,inspector]){
+  target.ondragover=ev=>{
+   if(!acceptsPhoto(target)||!Array.from(ev.dataTransfer.types).includes('Files'))return
+   ev.preventDefault();target.classList.add('studioDropping')
+  }
+  target.ondragleave=ev=>{
+   if(!target.contains(ev.relatedTarget))target.classList.remove('studioDropping')
+  }
+  target.ondrop=ev=>{
+   target.classList.remove('studioDropping')
+   if(!acceptsPhoto(target)||!ev.dataTransfer.files.length)return
+   ev.preventDefault()
+   if(ev.dataTransfer.files.length>1){layoutStatus('이미지는 한 장씩 선택하세요.');return}
+   return importThumb(ev.dataTransfer.files[0],target===list||!active())
+  }
  }
  el('layoutStudio').onpaste=ev=>{
   if(!acceptsPhoto()||ev.clipboardData.getData('text/plain'))return
   const file=ev.clipboardData.files[0]
   if(!file?.type.startsWith('image/'))return
-  ev.preventDefault();return importThumb(file)
+  ev.preventDefault();return importThumb(file,!active())
  }
  function validURL(value){
   try{
@@ -562,12 +595,13 @@ const studioPanel=(()=>{
      return fail(id,names[key]+' '+(i+1)+'번의 '+why)
     }
     if(!item.title.trim())return itemError('studioTitle','제목을 입력하세요.')
-    if(!validURL(item.url.trim()))return itemError('studioURL','링크를 https://로 입력하세요.')
+    if(key==='art'&&!item.img&&!item.url.trim())return itemError('studioPick','이미지를 선택하거나 작품 링크를 입력하세요.')
+    if((key!=='art'||item.url.trim())&&!validURL(item.url.trim()))return itemError('studioURL','링크를 https://로 입력하세요.')
     if(item.video?.trim()&&!validURL(item.video.trim()))return itemError('studioVideo','연주 영상 주소를 확인하세요.')
     if(item.time?.trim()&&!/^(?:\d{1,3}:|(?:\d{1,2}:)[0-5]\d:)[0-5]\d$/.test(item.time.trim()))return itemError('studioTime','재생 시간을 3:45 또는 1:23:45처럼 입력하세요.')
    }
   }
   return true
  }
- return {load,valid,summary,value:()=>config}
+ return {load,valid,summary,value:()=>config,editArt,uploadArt}
 })()

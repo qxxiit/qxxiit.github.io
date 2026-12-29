@@ -45,6 +45,9 @@
   <div class="dropdown"><button id="fileButton" aria-controls="fileMenu" aria-expanded="false">원고 ⌄</button>
    <div id="fileMenu" class="popup" hidden>
     <button id="createDoc">새 글 <kbd>⌘N</kbd></button>
+    <button id="openWindow" disabled title="목록에서 ⌘클릭">새 창에서 열기</button>
+    <button id="openTab" disabled title="목록에서 ⌥⌘클릭">새 탭에서 열기</button>
+    <hr>
     <button id="importDoc">원고 가져오기 <kbd>⌘O</kbd></button>
     <button id="exportDoc" disabled><span id="exportLabel">내보내기</span> <kbd>⇧⌘S</kbd></button>
     <hr>
@@ -73,15 +76,17 @@
      <button id="plainImage" title="이미지 붙여넣기 또는 드래그">＋ 이미지</button>
      <button id="focusQuick" title="집중 모드  ⇧⌘D">집중 모드</button>
      <span class="grow"></span>
-     <input type="hidden" id="visibility" value="private">
-     <div class="switch" role="group" id="accessModes" aria-label="공개 범위">
-      <button type="button" data-scope="public" aria-pressed="false" title="발행하면 누구나 읽을 수 있어요">공개</button>
-      <button type="button" data-scope="protected" aria-pressed="false" title="글마다 비밀번호를 정해 공유해요">보호</button>
-      <button type="button" data-scope="private" aria-pressed="true" class="chosen" title="내 전용 비밀번호로 잠가 모아 볼 수 있어요">비공개</button>
+     <div class="publishOptions">
+      <input type="hidden" id="visibility" value="private">
+      <div class="switch" role="group" id="accessModes" aria-label="공개 범위">
+       <button type="button" data-scope="public" aria-pressed="false" title="발행하면 누구나 읽을 수 있어요">공개</button>
+       <button type="button" data-scope="protected" aria-pressed="false" title="글마다 비밀번호를 정해 공유해요">보호</button>
+       <button type="button" data-scope="private" aria-pressed="true" class="chosen" title="내 전용 비밀번호로 잠가 모아 볼 수 있어요">비공개</button>
+      </div>
+      <button type="button" id="editDate" aria-controls="settings" aria-expanded="false" title="발행일 변경">발행일 <span id="dateValue"></span></button>
+      <button id="details" aria-expanded="false" aria-controls="settings" title="글 속성 열기 또는 닫기  ⇧⌘I" aria-keyshortcuts="Meta+Shift+I">
+       <svg width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none" aria-hidden="true"><path d="M2 4h2m4 0h6M2 12h6m4 0h2"/><circle cx="6" cy="4" r="2"/><circle cx="10" cy="12" r="2"/></svg>글 속성</button>
      </div>
-     <button type="button" id="editDate" aria-controls="settings" aria-expanded="false" title="발행일 변경">발행일 <span id="dateValue"></span></button>
-     <button id="details" aria-expanded="false" aria-controls="settings" title="글 속성 열기 또는 닫기  ⇧⌘I" aria-keyshortcuts="Meta+Shift+I">
-      <svg width="15" height="15" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none" aria-hidden="true"><path d="M2 4h2m4 0h6M2 12h6m4 0h2"/><circle cx="6" cy="4" r="2"/><circle cx="10" cy="12" r="2"/></svg>글 속성</button>
     </div>
     <div id="scopeChange" hidden><span id="changeHint" role="status"></span><button type="button" id="resetScope">원래대로</button></div>
    </div>
@@ -220,6 +225,7 @@
   <section><h3>탐색</h3><dl>
    <dt>보관함 검색</dt><dd><kbd>⇧⌘F</kbd></dd>
    <dt>검색 결과 이동 · 열기</dt><dd><kbd>↑</kbd> <kbd>↓</kbd> <kbd>↵</kbd></dd>
+   <dt>목록에서 새 창 · 새 탭</dt><dd><kbd>⌘클릭</kbd> <kbd>⌥⌘클릭</kbd></dd>
    <dt>본문 찾기</dt><dd><kbd>⌘F</kbd></dd>
    <dt>다음 · 이전 결과</dt><dd><kbd>⌘G</kbd> <kbd>⇧⌘G</kbd></dd>
    <dt>찾아 바꾸기</dt><dd><kbd>⌥⌘F</kbd></dd>

@@ -455,6 +455,7 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    assert.equal(JSON.parse(raw.split('\n')[1]).format,'rich')
    assert.equal(raw.slice(raw.indexOf('\n---\n')+5),body)
    const html=get(slug+'.html').toString()
+   assert.ok(html.includes('src="'+photo.src+'" width="1" height="1"'))
    for(const demo of examples)assert.ok(html.includes('data-kind="'+demo.kind+'"'))
    for(const fragment of ['<strong>한글 문단</strong>','<table','katex','data-kind="DenoiseDemo"','데이터',photo.src])assert.ok(html.includes(fragment),fragment)
    assert.ok(get('search.js').includes('한글 문단'))
@@ -564,6 +565,11 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    assert.equal(exposed.slugFixed,true)
    assert.ok(get(src).includes(doc.body))
    assert.equal(get(image).toString('base64'),doc.images['./'+image])
+   assert.ok(get(slug+'.html').includes('src="./'+image+'" width="1" height="1"'))
+   // Rebuilding the same article reads the image from Git, not its initial upload.
+   const repeated=await publish(key,undefined,exposed.rev)
+   assert.equal(repeated.unchanged,true)
+   assert.ok(get(slug+'.html').includes('src="./'+image+'" width="1" height="1"'))
    assert.ok(!JSON.parse(get('protected-index.json')).includes(oldId))
    absent('sealed/'+oldId+'.bin')
    assert.equal(get('catalog.js').includes(doc.title),true)
@@ -672,6 +678,9 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    assert.equal(head(),previous)
    assert.equal((await send({action:'home'})).config.pages.about.body,input.pages.about.body)
    await send({action:'publishHome',input,rev:draft.rev})
+   // Updating the index after other posts and a layout change must preserve
+   // the image size hints on previously published articles.
+   assert.match(get('rich-manuscript.html').toString(),/<img loading="lazy" [^>]*width="1" height="1"/)
    for(const name of keys){
     const html=get(name+'.html').toString()
     assert.ok(html.includes(input.pages[name].body),name)
@@ -685,7 +694,10 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    assert.ok(get('playground.html').includes('An interactive example'))
    assert.ok(get('playground.html').includes('Adjust the inputs.'))
    assert.ok(get('notes.html').includes(title))
-   for(const name of ['catalog.js','feed.xml','notes.html',slug+'.html','_src/posts/'+slug+'.md']){
+   const indexed=JSON.parse(get('catalog.js').toString().slice('window.catalog='.length,-1)).find(post=>post.slug===slug)
+   assert.equal(indexed.title,title)
+   assert.deepEqual(indexed.aliases,['An interactive example'])
+   for(const name of ['feed.xml','notes.html',slug+'.html','_src/posts/'+slug+'.md']){
     assert.ok(!get(name).includes('An interactive example'),name)
    }
    assert.ok(!get('_src/home.json').includes(hiddenTitle))
@@ -771,22 +783,32 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   })
   await t.test('Studio thumbnails are added once, retained while referenced, and withdrawn only when unused',async()=>{
    const initial=await send({action:'home'})
-   const config=structuredClone(initial.config),picture=config.studio.art[0]
+   const config=structuredClone(initial.config)
    const bytes=Buffer.from(original.images['./media/p12-01.webp'],'base64')
    const file='media/studio-'+createHash('sha256').update(bytes).digest('hex')+'.webp'
-   picture.title='그림 제목 변경'
-   picture.img='data:image/webp;base64,'+bytes.toString('base64')
+   const picture={title:'새 그림',img:'data:image/webp;base64,'+bytes.toString('base64'),url:''}
+   config.studio.art.unshift(picture)
    config.cover=0
    config.studio.music[0].img=picture.img
-   let rev=initial.rev
+   const before=head()
+   const draft=await send({action:'saveHome',input:config,rev:initial.rev})
+   assert.equal(head(),before)
+   absent(file)
+   const reopened=await desk(()=>{},remote)({action:'home'})
+   assert.deepEqual(reopened.config.studio.art[0],picture)
+   assert.deepEqual(reopened.config.studio.art.slice(1),initial.config.studio.art)
+   picture.title='그림 제목 변경'
+   let rev=draft.rev
    const apply=async input=>{rev=(await send({action:'publishHome',input,rev})).rev}
    await apply(config)
    assert.equal((await send({action:'home'})).covers[0],picture.title)
    assert.deepEqual(get(file),bytes)
    for(const name of ['studio.html','index.html']){
     const html=get(name).toString()
-    assert.ok(html.includes(picture.title)&&html.includes(file)&&!html.includes(picture.img),name)
+    assert.ok(html.includes(picture.title)&&html.includes('href="'+file+'"')&&!html.includes(picture.img),name)
    }
+   assert.ok(get('catalog.js').includes(picture.title)&&get('catalog.js').includes(file))
+   assert.equal(JSON.parse(get('_src/home.json')).studio.art[0].url,'')
    const withCV={...initial.config,cv:initial.config.cv+'\n\n[작품](https://qxxiit.github.io/'+file+')'}
    await apply(withCV)
    assert.deepEqual(get(file),bytes)

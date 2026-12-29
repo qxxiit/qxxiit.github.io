@@ -29,7 +29,10 @@ test('Studio accepts optional sections and thumbnails, rejects unsafe URLs, inva
  assert.deepEqual(normalizeStudio(empty),empty)
  const item={title:'교체할 작품',url:'https://example.org/art',img:thumb}
  assert.deepEqual(normalizeStudio({...empty,art:[item]}).art,[item])
+ assert.deepEqual(normalizeStudio({...empty,art:[{title:item.title,img:thumb}]}).art,[{...item,url:''}])
  for(const entry of [
+  {art:[{title:'empty',url:'',img:''}]},{art:[{...item,url:'file:///tmp/private.jpg'}]},
+  {music:[{...item,url:''}]},{scores:[{...item,kind:'piano',url:''}]},
   {musescore:'javascript:alert(1)'},{intro:'x'.repeat(241)},{scores:Array(101).fill(defaultStudio.scores[0])},
   {music:[{...item,time:'4:98'}]},{art:[{...item,img:'../home.json'}]},{art:[{...item,img:'data:image/png;base64,QUJD'}]},
   {art:[{...item,url:'https://owner:pass@example.org/'}]},{art:[{...item,title:' '}]},
@@ -69,6 +72,13 @@ test('Studio build is static, ordered, escaped and free of cover bytes and share
   assert.ok(edited.catalog.includes('studio.html#score-35840069'))
   assert.ok(!edited.catalog.includes('/s/jsJGP5'))
   assert.ok(!edited.catalog.includes(thumb)&&!edited.front.includes(thumb))
+  const solo=pages({...source,art:[{...a,url:''},{...source.art[0],url:''}]},0)
+  for(const html of [solo.front,solo.page]){
+   assert.ok(html.includes('href="'+file+'"')&&html.includes('href="assets/tea.jpg"'))
+   assert.ok(!html.includes('href=""')&&!html.includes(thumb))
+  }
+  assert.ok(solo.catalog.includes(file)&&!solo.catalog.includes(thumb))
+  assert.ok(solo.front.includes('&quot;url&quot;:&quot;'+file+'&quot;'))
   const gallery={...source,art:[{...a,img:''},...source.art,a]}
   const mixed=pages(gallery,5)
   assert.ok(mixed.front.includes('05 / 05')&&mixed.front.includes('data-index="4"'))

@@ -9,7 +9,7 @@ export const music=[
  ['lemon.avif','LEMON MELON COOKIE','TAK feat. 初音ミク','BkqA6Vhjq54','2:44']
 ].map(([img,title,artist,id,time])=>({img,title,artist,url:'https://www.youtube.com/watch?v='+id,time,tag:'Piano cover'}))
 export const research=[
- {title:'Where Diffusion Generalizes?',tag:'CSED490M',url:'https://qxxiit.github.io/where-diffusion-generalizes/',summary:'학습 데이터가 늘어나면 diffusion 모델은 언제부터 새로운 샘플을 만들까?',img:'diffusion.svg'},
+ {title:'When Diffusion Locks Onto a Training Example',tag:'CSED490M',url:'https://qxxiit.github.io/where-diffusion-generalizes/',summary:'As the training set grows, when does a perfect denoiser settle on a single training example?',img:'diffusion.svg'},
  {title:'Rhythm Chart Diffusion',tag:'UGRP 2026',url:'https://github.com/qxxiit/rhythm-chart-diffusion',summary:'곡의 리듬과 멜로디를 4키 채보로 옮기는 discrete diffusion 모델.',img:'rhythm.svg'}
 ]
 
@@ -79,8 +79,12 @@ export function normalizeStudio(value=defaultStudio){
   return items.map((item,index)=>{
    const name=label+' '+(index+1)
    if(!item||typeof item!=='object')studioError(name+'번 항목을 확인하세요.')
-   const title=text(item.title,name+' 제목',160,true),url=address(item.url,name+' 주소')
-   if(key==='art')return {title,url,img:image(item.img,name)}
+   const title=text(item.title,name+' 제목',160,true),url=address(item.url,name+' 주소',key==='art')
+   if(key==='art'){
+    const img=image(item.img,name)
+    if(!img&&!url)studioError(name+' 이미지를 선택하거나 작품 링크를 입력하세요.')
+    return {title,url,img}
+   }
    const artist=text(item.artist,name+' 아티스트',120)
    if(key==='music'){
     const time=text(item.time,name+' 재생 시간',9)

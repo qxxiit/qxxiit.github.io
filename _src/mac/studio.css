@@ -141,7 +141,7 @@ dialog label{font-size:13px;font-weight:580}
 .dropdown{position:relative}
 .popup{position:absolute;top:calc(100% + 6px);left:0;min-width:210px;max-height:min(310px,40vh);overflow:auto;border-radius:12px;padding:5px;background:var(--paper);border:1px solid var(--line);box-shadow:0 8px 24px #2d271c20;z-index:5}
 #blocks{left:auto;right:0;min-width:156px}
-#fileMenu{max-height:min(410px,calc(100vh - 82px))}
+#fileMenu{max-height:calc(100vh - 82px)}
 #trashDoc{color:var(--red)}
 .popup button,#format .popup button{display:flex;justify-content:space-between;width:100%;text-align:left;gap:18px;padding:7px 10px;font-weight:450}
 .popup button:hover:not(:disabled),.dropdown>[aria-expanded=true]{background:var(--soft)}
@@ -235,6 +235,7 @@ dialog label{font-size:13px;font-weight:580}
 #title{margin-bottom:12px}
 #title::placeholder,#body::placeholder{color:var(--muted);opacity:.76}
 #paper .metadata{gap:7px;min-height:30px;flex-wrap:wrap}
+.publishOptions{display:contents}
 #language{flex:none}
 #language button{font-size:12px;padding:4px 12px}
 #plainImage,#focusQuick,#textSizeUp,#textSizeDown{padding:4px 7px;color:var(--muted);font-size:12px;white-space:nowrap}
@@ -272,6 +273,32 @@ dialog label{font-size:13px;font-weight:580}
  #top #copy,#top #view{padding-inline:4px}
 }
 
+/* Keep the two groups of controls together in a narrow manuscript window. */
+@container (max-width:750px){
+ #shell.article-window #top{min-height:48px;padding:7px 10px}
+ #shell.article-window #paper{padding:9px 16px}
+ #shell.article-window #title{font-size:21px;margin-bottom:6px}
+ #shell.article-window .metadata{gap:5px}
+ #shell.article-window .metadata>.grow{display:none}
+ #shell.article-window .publishOptions{display:flex;flex:1 0 100%;align-items:center;flex-wrap:wrap;gap:inherit}
+ #shell.article-window :is(#details,#focusQuick){margin-left:auto}
+ #shell.article-window #format{flex-wrap:wrap;margin-inline:10px;row-gap:0}
+ #shell.article-window #panes[data-mode=split] :is(#body,#preview,#visualBody){padding:14px 12px 60px}
+}
+/* With the sidebar reopened a 600 pt window leaves 365 pt for the desk. */
+@container (max-width:560px){
+ #top,#bottom,.welcomeActions{flex-wrap:wrap}
+ #top button,#modes{flex-shrink:0}
+ #modes{order:1}
+ #copy,#view{order:2}
+ #shell.article-window #paper{padding-inline:10px}
+ #shell.article-window :is(#language button,#accessModes button,#autoMath,#plainImage,#focusQuick,#details,#editDate){padding-inline:4px}
+ #format button{padding:3px 5px}
+ #bottom #scope{flex-basis:100%;max-width:none}
+ #welcome{padding:18px 12px;max-width:100%;overflow:auto}
+ #resume{max-width:100%}
+}
+
 /* Studio collection and item editor */
 .layoutHeading,#layoutStudio .studioActions,#studioTrash{display:flex;align-items:center;gap:8px}
 .layoutHeading h2{margin-right:8px!important}
@@ -288,7 +315,9 @@ dialog label{font-size:13px;font-weight:580}
 #studioDetails summary{font-weight:600;cursor:pointer;padding:1px 2px 12px;font-size:13px}
 #studioDetails summary::marker{color:var(--red)}
 #layoutStudio #studioSearch{margin:0;flex:1;padding-block:6px;font-size:13px}
-#studioAdd{color:var(--red);font-weight:620;background:var(--accent-soft,#f6e8e2);white-space:nowrap}
+#studioAdd,#studioUpload{color:var(--red);font-weight:620;background:var(--accent-soft,#f6e8e2);white-space:nowrap}
+#studioUpload:not([hidden]),#studioUpload:not([hidden])+#studioAdd{padding-inline:7px;font-size:12px}
+#studioUpload:not([hidden])+#studioAdd{color:var(--muted);background:none}
 #studioGroups button{padding:6px 5px}
 #studioEntries{flex:1;overflow:auto;padding-inline:3px;min-height:104px;scroll-padding-block:5px}
 #layoutStudio .studioRow{display:flex;align-items:center;text-align:left;gap:12px;width:100%;padding:9px 10px;min-height:60px;justify-content:flex-start;border-radius:9px}
@@ -324,8 +353,8 @@ dialog label{font-size:13px;font-weight:580}
  #search{padding-block:7px;margin-bottom:8px}
  #libraryCount{padding-block:5px}
  #items{padding-bottom:6px}
- .entry{padding:6px 8px}
- .entry strong{line-height:1.38}
+ .entry{padding:4px 8px}
+ .entry strong{line-height:1.35}
  .entry small{gap:4px;margin-top:3px;line-height:1.35}
  .entry small span{white-space:nowrap}
  #layout{padding-block:12px}
@@ -336,7 +365,7 @@ dialog label{font-size:13px;font-weight:580}
  #studioThumb{height:75px}
 }
 
-#studioInspector.studioDropping{box-shadow:inset 0 0 0 2px var(--red);background:var(--accent-soft,#f6e8e2)}
+#studioInspector.studioDropping,#studioEntries.studioDropping{box-shadow:inset 0 0 0 2px var(--red);background:var(--accent-soft,#f6e8e2)}
 
 /* The artwork title, section heading and home cover are separate choices. */
 .coverPicker,.layoutPair>label,#studioInspector .studioSample>div{min-width:0}

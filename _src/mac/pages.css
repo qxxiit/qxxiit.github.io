@@ -20,7 +20,7 @@
 #pageFields .pagePair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 #pageFields button{font-size:12px;padding:5px 9px;border-color:var(--line);background:var(--paper);white-space:nowrap}
 #pageFields button:hover:not(:disabled){color:var(--red);border-color:currentColor}
-#pageFields :is(#pageCardAdd,#pageLinkApply){background:var(--accent-soft,#f6e8e2);border-color:transparent;color:var(--red);font-weight:620}
+#pageFields :is(#pageCardAdd,#pageLinkApply,#pageArtUpload){background:var(--accent-soft,#f6e8e2);border-color:transparent;color:var(--red);font-weight:620}
 #pageFormat{gap:3px}
 #pageFormat button{padding:4px 7px}
 #pageFormat :is(i,b){font-family:Georgia,serif;font-size:15px;line-height:1.1}
@@ -49,6 +49,9 @@
 #pagePreview #pagePreviewBody :is(h1,h2,h3){margin:22px 0 8px;font-size:20px}
 #pagePreview :is(#pagePreviewBody,#pagePreviewIntro,#pagePreviewCards,#pagePreviewPosts):empty{display:none}
 #pagePreviewCards,#pagePreviewPosts{margin-top:24px}
+#pagePreviewArt:not([hidden]){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:18px}
+#pagePreviewArt button{display:block;text-align:left;overflow-wrap:anywhere;font-size:13px;padding:0;border:0}
+#pagePreviewArt img{display:block;width:100%;aspect-ratio:4/5;object-fit:cover;border-radius:6px;margin-bottom:6px}
 #pagePreviewCards button{display:flex;gap:15px;text-align:left;justify-content:flex-start;padding:15px 0;border:none;border-bottom:1px solid var(--line);border-radius:0;width:100%;overflow-wrap:anywhere}
 #pagePreviewCards img{width:28%;aspect-ratio:1.4;object-fit:cover;border-radius:5px}
 #pagePreviewCards button>span>span{display:block;color:var(--muted)}

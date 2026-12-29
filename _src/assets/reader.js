@@ -135,6 +135,7 @@ if(q('#entries')){
   course.replaceChildren(course.options[0],...tags.map(t=>new Option(t,t)))
  }
  if([...course.options].some(o=>o.value===params.get('course')))course.value=params.get('course')
+ const relevance=new Option('관련도순','relevance')
  if(['short','old'].includes(params.get('sort')))order.value=params.get('sort')
  let keyword=params.get('keyword')||'',series=params.get('series')||''
  const bySeries=seriesOptions(articles)
@@ -165,7 +166,6 @@ if(q('#entries')){
    b.append(make('span','',n));b.dataset.group=name
    b.onclick=()=>{topic=name;date='';course.value='';filter()};filters.append(b)
   }
-  sortRows()
  }
  // Deep links from a series or a keyword are visible and removable, including on mobile.
  const refinements=make('div','noteRefinements')
@@ -178,7 +178,7 @@ if(q('#entries')){
   opt.value=name;seriesBox.append(opt)
  }
  seriesBox.hidden=!seriesNames.length;seriesBox.value=series
- seriesBox.onchange=()=>{series=seriesBox.value;order.value='recent';sortRows();filter()}
+ seriesBox.onchange=()=>{series=seriesBox.value;order.value='recent';filter()}
  const clearAll=make('button','clearNotes','필터 초기화')
  const copyView=make('button','shareNotes','검색 링크 복사')
  let alertId
@@ -193,28 +193,39 @@ if(q('#entries')){
  const clear=make('button','','필터 지우기')
  clear.onclick=clearAll.onclick=()=>{
   topic=date=searchBox.value=course.value=keyword=series=seriesBox.value=''
-  onlySaved=false;order.value='recent';sortRows();filter()
+  onlySaved=false;order.value='recent';filter()
  };none.append(emptyText,clear);list.after(none)
  const identify=a=>postAt(a.getAttribute('href'))||{
   title:a.querySelector('.rowtitle')?.textContent,tag:a.querySelector('.meta span')?.textContent,
   slug:a.getAttribute('href').replace(/\.html$/,''),minutes:Infinity
  }
- function sortRows(){
+ function sortRows(scores){
   const sequence=rows.slice()
   order.querySelector('option[value="recent"]').textContent=series?'회차순':!expanded&&list.dataset.ordered==='true'?'기본 순서':'최신순'
   if(series&&order.value==='recent')sequence.sort((a,b)=>compareParts(identify(a),identify(b)))
   if(order.value==='old')sequence.sort((a,b)=>(identify(a).created||identify(a).date).localeCompare(identify(b).created||identify(b).date))
   if(order.value==='short')sequence.sort((a,b)=>mins(identify(a))-mins(identify(b)))
+  if(order.value==='relevance')sequence.sort((a,b)=>scores.get(b)-scores.get(a))
   list.replaceChildren(...sequence)
  }
  let sequence=0
  async function filter(){
   const seq=++sequence
   setScope()
-  const words=lower(searchBox.value.trim()).split(/\s+/).filter(Boolean)
+  const words=searchWords(searchBox.value)
+  const defaultOrder=words.length&&!series?'relevance':'recent'
+  if(words.length&&!relevance.parentNode){
+   const chosenOrder=seq===1&&['recent','relevance'].includes(params.get('sort'))?params.get('sort'):null
+   const prior=order.value
+   order.prepend(relevance)
+   order.value=chosenOrder||(prior==='recent'?defaultOrder:prior)
+  }else if(!words.length&&relevance.parentNode){
+   if(order.value==='relevance')order.value='recent'
+   relevance.remove()
+  }
   if(words.length&&!window.qxText){output.textContent='검색 중';await getText()}
   if(seq!==sequence)return
-  const saved=savedSlugs()
+  const saved=savedSlugs(),scores=new Map()
   favorites.setAttribute('aria-pressed',String(onlySaved))
   favorites.textContent='책갈피'+(saved.size?' '+saved.size:'')
   if(openSaved)openSaved.textContent=favorites.textContent
@@ -222,6 +233,7 @@ if(q('#entries')){
   for(const a of rows){
    const p=identify(a);if(!p)continue
    const match=matchPost(p,words)
+   scores.set(a,match?.score||0)
    a.hidden=!!((series&&seriesKey(series)!==seriesKey(p.series))||(keyword&&!isTag(p,keyword))||(date&&p.date!==date)||(course.value&&course.value!==p.tag)||(topic&&topic!==p.subject)||(onlySaved&&!saved.has(p.slug))||!match)
    a.querySelector('.excerpt')?.remove()
    if(!a.hidden){
@@ -230,6 +242,7 @@ if(q('#entries')){
     if(snippet||p.summary)a.append(make('p','excerpt',snippet||p.summary))
    }
   }
+  sortRows(scores)
   day.hidden=!date
   tagChip.hidden=!keyword
   const filtered=!!(topic||date||course.value||words.length||series||keyword||onlySaved||order.value!=='recent')
@@ -242,13 +255,13 @@ if(q('#entries')){
   emptyText.textContent=onlySaved&&!saved.size?'공개 글에서 책갈피를 누르면 이 브라우저에서 다시 볼 수 있어요. ':words.length&&!window.qxText?'본문을 불러오지 못했어요. ':'조건에 맞는 글이 없어요. '
   none.hidden=count>0;output.textContent=count+'편'
   const query=new URLSearchParams()
-  for(const [k,v] of Object.entries({topic,date,series,keyword,course:course.value,q:searchBox.value.trim(),sort:order.value==='recent'?'':order.value,saved:onlySaved?'1':''}))if(v)query.set(k,v)
+  for(const [k,v] of Object.entries({topic,date,series,keyword,course:course.value,q:searchBox.value.trim(),sort:order.value===defaultOrder?'':order.value,saved:onlySaved?'1':''}))if(v)query.set(k,v)
   if(/^https?:$/.test(location.protocol))history.replaceState(null,'',location.pathname+(query.size?'?'+query:''))
  }
  searchBox.oninput=filter
  course.onchange=()=>{topic='';date='';filter()}
  favorites.onclick=()=>{onlySaved=!onlySaved;filter()}
- order.onchange=()=>{sortRows();filter()}
+ order.onchange=filter
  window.addEventListener('pageshow',ev=>{if(ev.persisted)filter()})
  window.addEventListener('storage',ev=>{if(ev.key==='qx-saved')filter()})
  filter()
@@ -341,6 +354,14 @@ function outlineLabel(h){
  for(const img of all('img',clean))img.replaceWith(img.alt?.trim()||'그림')
  return clean.textContent.trim()||'소제목'
 }
+// Track scrolling from the top of the page until the last line comes into
+// view. If the whole article fits, fall back to the page's remaining travel.
+function readingProgress(y,viewport,bodyEnd,pageHeight){
+ if(y<=0||pageHeight<=viewport)return 0
+ const end=bodyEnd>viewport?Math.min(bodyEnd,pageHeight):pageHeight
+ const travel=end-viewport
+ return y>=travel-1?1:y/travel
+}
 function articleTools(post){
  const reader=q('.reading'),meta=q('.reading article>.meta'),box=q('.reading .prose'),aside=q('.reading>aside')
  const edit=meta.querySelector('a')
@@ -394,15 +415,14 @@ function articleTools(post){
  let active=-1,queued=false
  function update(){
   queued=false
-  const bounds=box.getBoundingClientRect()
-  const ratio=Math.max(0,Math.min(1,(innerHeight-bounds.top)/Math.max(1,bounds.height)))
+  const ratio=readingProgress(scrollY,innerHeight,box.getBoundingClientRect().bottom+scrollY,document.documentElement.scrollHeight)
   fill.style.transform='scaleX('+ratio+')'
   const text=Math.round(100*ratio)+'%'
   if(percent.textContent!==text||open.textContent==='목차'){percent.textContent=text;open.textContent='목차 · '+text}
   top.hidden=scrollY<380
   let n=0
   for(let j=0;j<heads.length;j++)if(heads[j].getBoundingClientRect().top<=Math.min(150,innerHeight*.26))n=j
-  if(scrollY+innerHeight>=document.documentElement.scrollHeight-2)n=heads.length-1
+  if(ratio===1)n=heads.length-1
   if(!heads.length)return
   const moved=active!==n
   if(moved)for(const group of [anchors,links]){group[active]?.removeAttribute('aria-current');group[n]?.setAttribute('aria-current','location')}
@@ -413,8 +433,11 @@ function articleTools(post){
  }
  const schedule=()=>{if(!queued){queued=true;requestAnimationFrame(update)}}
  window.addEventListener('scroll',schedule,{passive:true})
+ window.addEventListener('pageshow',schedule)
  window.addEventListener('resize',()=>{active=-1;all('.chapter[aria-current]').forEach(a=>a.removeAttribute('aria-current'));schedule()})
- new ResizeObserver(schedule).observe(box)
+ const observer=new ResizeObserver(schedule)
+ observer.observe(box)
+ observer.observe(document.body)
  update()
 }
 if(current&&q('.reading'))articleTools(current)

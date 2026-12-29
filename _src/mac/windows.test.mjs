@@ -1,0 +1,185 @@
+import {readFileSync} from 'node:fs'
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import vm from 'node:vm'
+
+// Exercise the same two scripts as WebKit. The fake native bridge responds
+// only when the test tells it to, so stale saves and opens are deterministic.
+const source=['studio.js','home.js'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')).join('\n')
+const turn=()=>new Promise(resolve=>setImmediate(resolve))
+const doc=key=>({key,title:'Test '+key,format:'rich',body:'{"v":1,"children":[]}',draft:true,secret:true,visibility:'private',rev:1})
+const noop=()=>{}
+function element(id){
+ const classes=new Set()
+ return {
+  id,hidden:true,open:false,disabled:false,value:'',textContent:'',options:[],children:[],dataset:{},
+  addEventListener:noop,getAttribute:()=>null,setAttribute:noop,removeAttribute:noop,focus:noop,
+  style:{setProperty:noop},setSelectionRange:noop,isConnected:true,scrollTop:0,scrollHeight:0,contains:()=>false,
+  append(...nodes){this.children.push(...nodes)},replaceChildren(...nodes){this.children=nodes},
+  querySelector:()=>null,querySelectorAll:()=>[],
+  classList:{toggle:(key,on)=>on?classes.add(key):classes.delete(key),remove:key=>classes.delete(key),contains:key=>classes.has(key)},
+  close(){this.open=false;this.onclose?.()},showModal(){this.open=true}
+ }
+}
+async function editor(initialDocumentKey='A'){
+ const calls=[],nodes=new Map()
+ function get(id){
+  if(!nodes.has(id))nodes.set(id,element(id))
+  return nodes.get(id)
+ }
+ const visual={load(s){this.value=s},text:'body',body(){return this.value},expanded(){return this.value},focus:noop,changed:false}
+ get('startup').hidden=false
+ const win={webkit:{messageHandlers:{editor:{postMessage:m=>calls.push(m)}}},addEventListener:noop,documentWindow:true,initialDocumentKey}
+ const document={
+  body:get('wrapper'),getElementById:get,createElement:element,activeElement:get('title'),addEventListener:noop,
+  querySelector:()=>null,querySelectorAll:()=>[...nodes.values()].filter(x=>x.open)
+ }
+ // Trigger the editor's own save actions directly instead of wall-clock timers.
+ vm.runInNewContext(source,{
+  window:win,document,setTimeout:noop,clearTimeout:noop,createVisual:()=>visual,Option:class{},
+  readingTime:()=>1,titleIdea:()=>'',composingFields:new WeakSet(),qxAutoButton:noop,
+  qxMarkdownMath:()=>({reset:noop}),sortManuscripts:a=>a,manuscriptTitle:p=>p.title,migratedSource:()=>false
+ })
+ const count=name=>calls.filter(m=>m.action===name).length
+ function last(name){
+  const call=calls.findLast(m=>m.action===name)
+  assert.ok(call,'Missing '+name+' '+get('toast').textContent)
+  return call
+ }
+ const respond=(name,value,ok=true)=>win.receive({ok,id:last(name).id,value,error:ok?null:'failure'})
+ const title=value=>{const target=get('title');target.value=value;target.oninput({target})}
+ const row=key=>get('items').children.find(r=>r.dataset.entry===key)
+ const start=win.startEditor()
+ respond('list',{items:[doc('A'),doc('B')]})
+ if(initialDocumentKey){
+  await turn()
+  assert.equal(last('claimDocument').key,initialDocumentKey)
+  respond('claimDocument',true)
+  await turn()
+  respond('open',doc(initialDocumentKey))
+ }
+ await start
+ assert.ok(last('ready'))
+ return {calls,win,get,count,last,respond,title,row}
+}
+
+test('Document windows start in edit mode, keep the sidebar in empty tabs, and delegate shared settings',async()=>{
+ const {win,get,last,row,count}=await editor()
+ assert.equal(last('activeDocument').key,'A')
+ assert.ok(get('shell').classList.contains('article-window'))
+ assert.ok(get('shell').classList.contains('collapsed'))
+ assert.equal(get('panes').dataset.mode,'edit')
+ row('B').onclick({metaKey:true})
+ assert.equal(last('openWindow').key,'B')
+ assert.equal(last('openWindow').tab,false)
+ row('B').onclick({metaKey:true,altKey:true})
+ assert.equal(last('openWindow').tab,true)
+ row('B').oncontextmenu({preventDefault:noop})
+ assert.equal(last('documentMenu').key,'B')
+ await win.manageLayout(true)
+ assert.equal(last('manageLayout').studio,true)
+ assert.equal(count('home'),0)
+ const blank=await editor(null)
+ assert.ok(!blank.get('shell').classList.contains('collapsed'))
+ assert.equal(blank.count('claimDocument'),0)
+ assert.equal(blank.count('new'),0)
+})
+
+test('Denied, failed, and stale opens each leave the original document intact',async()=>{
+ const {get,row,respond,last,count,win}=await editor()
+ const denied=row('B').onclick({})
+ await turn();respond('claimDocument',false);await denied
+ assert.equal(count('open'),1)
+ assert.equal(last('activeDocument').key,'A')
+ const failed=row('B').onclick({})
+ await turn();respond('claimDocument',true);await turn();respond('open',null,false);await failed
+ assert.equal(last('cancelClaim').key,'B')
+ const raced=row('B').onclick({})
+ await turn();respond('claimDocument',true);await turn()
+ win.libraryChanged({action:'trash',key:'B'})
+ respond('open',doc('B'));await raced
+ assert.equal(count('cancelClaim'),2)
+ assert.equal(last('activeDocument').key,'A')
+ assert.equal(get('title').value,'Test A')
+})
+
+test('An outdated list never overwrites a newer refresh or edits in a different window',async()=>{
+ const {get,respond,win,title,count}=await editor()
+ title('edited locally')
+ const refresh=get('openTrash').onclick()
+ await turn()
+ win.libraryChanged({action:'save',key:'B'})
+ win.libraryChanged({action:'save',key:'B'})
+ respond('save',{rev:2});await turn()
+ win.libraryChanged({action:'save',key:'B'})
+ win.libraryChanged({action:'trash',key:'B'})
+ respond('list',{items:[]});await turn()
+ assert.equal(get('items').children.length,2)
+ respond('list',{items:[doc('A')]});await refresh
+ assert.equal(count('list'),3)
+ assert.equal(get('items').children.length,1)
+ assert.equal(get('title').value,'edited locally')
+})
+
+test('Close waits for the latest revision and keeps all dialogs inert until the matching resume',async()=>{
+ const {get,respond,last,win,title}=await editor()
+ title('first')
+ assert.equal(last('activeDocument').title,'first')
+ const background=get('saveDoc').onclick()
+ assert.equal(last('save').input.rev,1)
+ title('latest')
+ get('layout').open=true
+ const close=win.finishEditing('first')
+ assert.equal(get('wrapper').inert,true)
+ assert.equal(get('layout').inert,true)
+ respond('save',{rev:2});await turn()
+ assert.equal(last('save').input.rev,2)
+ assert.equal(last('save').input.title,'latest')
+ respond('save',{rev:3})
+ await background;await close
+ assert.equal(last('close').saved,true)
+ assert.equal(last('close').token,'first')
+ win.resumeEditing('different')
+ assert.equal(get('wrapper').inert,true)
+ win.resumeEditing('first')
+ assert.equal(get('wrapper').inert,false)
+ assert.equal(get('layout').inert,false)
+})
+
+test('Save failure aborts closing, and a late reply cannot reopen a trashed document',async()=>{
+ const {get,respond,last,win,title,count}=await editor()
+ title('reject save')
+ const close=win.finishEditing('failed')
+ respond('save',null,false);await close
+ assert.equal(last('close').saved,false)
+ assert.equal(get('wrapper').inert,false)
+ const writing=get('saveDoc').onclick()
+ assert.equal(count('save'),2)
+ win.libraryChanged({action:'trash',key:'A'})
+ respond('save',{rev:5});await writing
+ assert.equal(last('activeDocument').key,null)
+ assert.equal(get('title').value,'')
+ assert.equal(get('openWindow').disabled,true)
+ assert.equal(get('openTab').disabled,true)
+})
+
+test('Move releases ownership immediately before the new tab request, only after a successful save',async()=>{
+ const {calls,get,last,count,respond,title}=await editor(null)
+ const opening=get('new').onclick()
+ await turn();respond('new',doc('C'));await turn()
+ respond('list',{items:[doc('C')]});await opening
+ assert.equal(last('activeDocument').key,'C')
+ assert.ok(!get('openWindow').disabled)
+ title('Moving')
+ const failed=get('openWindow').onclick()
+ respond('save',null,false);await failed
+ assert.equal(get('title').value,'Moving')
+ assert.equal(count('openWindow'),0)
+ const move=get('openTab').onclick()
+ respond('save',{rev:2});await move
+ assert.equal(last('activeDocument').key,null)
+ assert.equal(last('openWindow').key,'C')
+ assert.equal(last('openWindow').tab,true)
+ assert.deepEqual(calls.slice(-2).map(c=>c.action),['activeDocument','openWindow'])
+ assert.equal(get('shell').classList.contains('collapsed'),false)
+})

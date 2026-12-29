@@ -270,7 +270,7 @@ function publicSource(repo,name,post){
  }
  return Buffer.from('---\n'+JSON.stringify({...original,...meta})+'\n---\n'+body)
 }
-function publicFiles(repo,p,key,layout){
+function publicFiles(repo,p,key,layout,photos){
  const withdraw=!layout&&!p&&slugOk(key)
  const out=path.join(repo.tmp,'builder')
  const sources=new Map()
@@ -321,8 +321,18 @@ function publicFiles(repo,p,key,layout){
   targets=[key+'.html',...publicNames]
   if(key==='csed232-lecture-8')targets.push(oldLecture)
  }
+ // Only target pages will replace their HTML. Keep unrelated pages' image
+ // dimensions intact without fetching every Git image on every publication.
+ const headers=new Map()
+ function readPhoto(file,page){
+  if(!targets.includes(page+'.html')||!allowedPhoto.test('./'+file))return
+  if(photos?.has(file))return photos.get(file)
+  if(!repo.entries.has(file))return
+  if(!headers.has(file))headers.set(file,Buffer.from(repo.read(file).subarray(0,30)))
+  return headers.get(file)
+ }
  const cwd=process.cwd()
- try{process.chdir(out);build(false,sources)}finally{process.chdir(cwd)}
+ try{process.chdir(out);build(false,sources,readPhoto)}finally{process.chdir(cwd)}
  // Updating the public catalog or search data changes their URL on every page.
  // Only refresh those references in non-target pages, preserving other edits.
  const refs=/\b(?:src="catalog|data-search="search)\.js\?v=[a-f0-9]{12}"/g
@@ -540,7 +550,7 @@ export async function publish({key,post,secret,expected,kind,pass,confirm,slug},
    }
   }
   const files=publicFiles(repo,{title,date,tag,subject,summary,body,...storedFormat(post),...publishPostOptions(post),
-   ...(created?{created:date+created.slice(10)}:{}),...(post.originalId?{originalId:post.originalId}:{})},slug)
+   ...(created?{created:date+created.slice(10)}:{}),...(post.originalId?{originalId:post.originalId}:{})},slug,null,photos)
   if(from){
    ids.delete(from.id);files.set(from.name,null)
    files.set('protected-index.json',indexBytes(ids))

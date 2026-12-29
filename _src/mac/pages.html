@@ -14,7 +14,13 @@
      <label>홈의 이름 옆 문구<input id="pageByline" maxlength="160"></label>
      <label>CV 소속<input id="pageAffiliation" maxlength="160"></label>
     </div>
-    <p class="pageHint" id="pageArtHint">소개 문장과 작품은 작품 관리 화면에서 수정할 수 있어요.</p>
+    <div id="pageArtHint" hidden>
+     <div class="pageBar">
+      <button type="button" id="pageArtUpload">＋ 그림 업로드</button>
+      <button type="button" id="pageArtEdit">그림 제목 수정</button>
+     </div>
+     <p class="pageHint">오른쪽 그림을 눌러 제목과 이미지를 바꿀 수 있어요. 소개와 다른 작품은 작품 관리에서 수정하세요.</p>
+    </div>
     <div class="pageBar">
      <label for="pageBody">본문</label><span class="grow"></span>
      <div role="group" aria-label="본문 서식" id="pageFormat">
@@ -90,6 +96,7 @@
   <h3 id="pagePreviewTitle"></h3>
   <p id="pagePreviewIntro"></p>
   <article id="pagePreviewBody" class="prose"></article>
+  <div id="pagePreviewArt" hidden></div>
   <div id="pagePreviewCards"></div>
   <div id="pagePreviewPosts"></div>
  </section>
