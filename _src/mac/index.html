@@ -106,6 +106,16 @@
       </button>
      </div>
      <div class="propertyScroll">
+      <details id="postLinks">
+       <summary><span>이 글을 언급한 글</span> <span id="mentionCount">…</span></summary>
+       <div id="mentions"></div>
+       <div class="propertyPair">
+        <label><span>먼저 읽기</span><select id="readBefore"></select></label>
+        <label><span>이어 읽기</span><select id="readNext"></select></label>
+       </div>
+       <p class="propertyHelp">본문에서 [[를 입력하면 글과 소제목을 찾을 수 있어요. ⌘클릭으로 새 창에서 여세요.</p>
+       <p class="propertyHelp propertyAlert" role="status" id="linkIssues" hidden></p>
+      </details>
       <div class="propertyPair">
        <div>
         <div class="propertyLabel"><label for="date">발행일</label><button type="button" id="dateToday" title="한국 시간 기준 오늘로 변경">오늘</button></div>
@@ -138,8 +148,9 @@
        <textarea id="summary" rows="3" aria-describedby="summaryCount" placeholder="글을 소개하는 문장을 적어 보세요."></textarea>
       </div>
       <div id="addressField">
-       <label for="slug"><span>글 주소</span><input id="slug" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="my-first-note" aria-describedby="slugNote"></label>
+       <label for="slug"><span>글 주소</span><input id="slug" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="my-first-note" aria-describedby="slugNote slugImpact"></label>
        <p class="propertyHelp" id="slugNote"></p>
+       <div id="slugImpact" class="linkImpact" hidden></div>
       </div>
       <div class="propertyOptions">
        <label id="tocField"><input id="showToc" type="checkbox" checked>목차 표시</label>
@@ -183,7 +194,7 @@
     <textarea id="body" placeholder="여기서부터 바로 쓰세요." spellcheck="false" autocorrect="off" autocapitalize="off" aria-label="Markdown 본문"></textarea>
     <article class="prose" id="preview" aria-label="미리보기" tabindex="0"></article>
    </div>
-   <div id="bottom"><span id="scope"></span><button id="textSizeDown" aria-label="본문 글자 축소" title="작게  ⌘−">가−</button><button id="textSizeUp" aria-label="본문 글자 확대" title="크게  ⌘+">가＋</button><span class="grow"></span><span id="length"></span><select id="outline" aria-label="목차로 이동" hidden></select></div>
+   <div id="bottom"><span id="scope"></span><button id="textSizeDown" aria-label="본문 글자 축소" title="작게  ⌘−">가−</button><button id="textSizeUp" aria-label="본문 글자 확대" title="크게  ⌘+">가＋</button><span class="grow"></span><span id="length"></span><button id="showLinks" type="button" aria-controls="postLinks" title="이 글을 언급한 글"><span>글 연결</span> <span id="linkCount">…</span></button><select id="outline" aria-label="목차로 이동" hidden></select></div>
    </div>
   </div>
   <div id="startup" role="status">
@@ -200,6 +211,15 @@
  </section>
 </div>
 <!--LAYOUT-->
+<div id="postPicker" hidden>
+ <div id="postOptions" role="listbox" aria-label="글 또는 소제목 찾기"></div>
+ <div class="pickerHelp">↑ ↓ 이동 · ↵ 삽입 · # 소제목 · Esc 닫기</div>
+</div>
+<dialog id="linkWarning" aria-labelledby="linkWarningTitle">
+ <h2 id="linkWarningTitle">공개 범위를 바꿀까요?</h2>
+ <div id="scopeImpact" class="linkImpact"></div>
+ <form method="dialog" class="end"><button value="cancel" autofocus>취소</button><button value="ok" class="accent">초안에 적용</button></form>
+</dialog>
 <dialog id="trashDialog" aria-labelledby="trashHeading" aria-describedby="trashHelp">
  <header><h2 id="trashHeading">휴지통</h2><button id="trashClose">닫기</button></header>
  <p id="trashHelp">복원한 글은 이 Mac에 초안으로 열려요. 블로그에 다시 올리려면 별도로 발행하세요.</p>
@@ -208,11 +228,12 @@
  <p id="trashEmpty" hidden></p>
  <output id="trashStatus" role="status"></output>
 </dialog>
-<dialog id="trashConfirm" aria-labelledby="trashQuestion" aria-describedby="trashTitle trashImpact trashNote">
+<dialog id="trashConfirm" aria-labelledby="trashQuestion" aria-describedby="trashTitle trashImpact trashNote trashLinks">
  <div id="trashScope" class="eyebrow"></div>
  <h2 id="trashQuestion"></h2>
  <section><strong id="trashTitle"></strong><code id="trashUrl" hidden></code></section>
  <p id="trashImpact"></p><p id="trashNote"></p>
+ <div id="trashLinks" class="linkImpact" hidden></div>
  <label id="trashGuard"><input type="checkbox" id="trashApproval"><span id="trashApprovalText"></span></label>
  <output id="trashResult" role="status"></output>
  <div class="end"><button id="trashCancel" autofocus>취소</button><button id="trashApply" class="accent" disabled></button></div>
@@ -238,6 +259,8 @@
   <section><h3>서식 편집 · Markdown</h3><dl>
    <dt>굵게 · 기울임</dt><dd><kbd>⌘B</kbd> <kbd>⌘I</kbd></dd>
    <dt>링크</dt><dd><kbd>⌘K</kbd></dd>
+   <dt>글 또는 소제목 찾기</dt><dd><kbd>[[</kbd></dd>
+   <dt>연결한 글 열기</dt><dd><kbd>⌘클릭</kbd></dd>
    <dt>글꼴 찾기</dt><dd><kbd>⌘T</kbd></dd>
    <dt>수식 · 코드</dt><dd><kbd>⇧⌘M</kbd> <kbd>⇧⌘C</kbd></dd>
    <dt>LaTeX 자동 변환</dt><dd><kbd>space</kbd> 또는 <kbd>tab</kbd></dd>
@@ -272,6 +295,7 @@
  <form id="publishForm" autocomplete="off">
  <div class="eyebrow" id="access"></div><h2 id="confirmTitle"></h2><p id="confirmDate"></p>
  <p id="titleNotice" hidden>본문 첫 줄에서 가져온 제목입니다. 본문은 그대로 유지됩니다.</p><p id="reason"></p>
+ <div id="publishLinks" class="linkImpact" hidden></div>
  <label id="approvalRow" hidden><input id="scopeApproval" type="checkbox"><span id="approvalText"></span></label>
  <div id="setPassword">
   <label><span id="passLabel">이 글의 비밀번호</span><input id="first" type="password" autocomplete="new-password" maxlength="256" placeholder="길고 추측하기 어려운 비밀번호"></label>

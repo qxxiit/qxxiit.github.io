@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {readPost,published,build,slugOk} from './build.mjs'
 import {titleIdea,checkRichManuscript} from './mac/writing.mjs'
+import {postHeadings} from './assets/post-links.mjs'
 import {validateRich} from './assets/rich.mjs'
 const dir='.private/'
 const file=s=>dir+s+'.json'
@@ -45,7 +46,11 @@ export function save(p,publish=false){
  if(published){
   const existing=readPost(slug)
   // Older browser clients omit options they cannot edit.
-  for(const key of ['keywords','series','part','showToc','showHits'])if(Object.hasOwn(existing,key))meta[key]=existing[key]
+  for(const key of ['keywords','series','part','showToc','showHits','postId','readBefore','readNext','headingRefs','headingSeq'])if(Object.hasOwn(existing,key))meta[key]=existing[key]
+  if(existing.headingRefs||existing.body!==body){
+   meta.headingRefs=postHeadings({...meta,body,headingRefs:existing.headingRefs||postHeadings(existing)})
+   meta.headingSeq=meta.headingRefs.reduce((n,h)=>Math.max(n,+h.id.slice(1)),existing.headingSeq||postHeadings(existing).length)
+  }
   if(existing.originalId)meta.originalId=existing.originalId
   if(existing.created)meta.created=date+existing.created.slice(10)
  }
@@ -96,8 +101,8 @@ export function push(slug){
  const files=exportSite('..')
  const paths=[target,...files.map(f=>'../'+f)]
  git('add','--',...paths)
- git('commit','--only','-m','Publish '+slug,'--',...paths)
- }else if(git('log','-1','--format=%s')!=='Publish '+slug||git('rev-parse','HEAD^')!==upstream)throw Error()
+ git('commit','--only','-m','Publish article','--',...paths)
+ }else if(git('log','-1','--format=%s')!=='Publish article'||!git('diff','--name-only','HEAD^','HEAD','--',target)||git('rev-parse','HEAD^')!==upstream)throw Error()
  git('push','origin','HEAD:master')
  }catch{throw Error('Git 전송 실패. 인증, 미전송 변경, 스테이징 또는 원격 기록을 확인하세요. 로컬 글은 저장됐습니다.')}
 }

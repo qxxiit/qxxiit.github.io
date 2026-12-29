@@ -4,10 +4,12 @@ import {randomBytes,randomUUID} from 'node:crypto'
 import {createInterface} from 'node:readline'
 import {pathToFileURL} from 'node:url'
 import {readSource} from '../post-source.mjs'
-import {published,slugOk} from '../build.mjs'
+import {published,slugOk,postIdentity,archiveReading} from '../build.mjs'
+import {postHeadings,postReferences,localPostTargets} from '../assets/post-links.mjs'
+import {render} from '../render.mjs'
 import {storeFor} from '../access-store.mjs'
 import {normalizeHome} from '../home.mjs'
-import {titleIdea,migratedSource,normalizePostOptions} from './writing.mjs'
+import {titleIdea,migratedSource,normalizePostOptions,readingOptions} from './writing.mjs'
 import {validateRich} from '../assets/rich.mjs'
 import {loginInfo,login,oid,publish,publishHome,publishLocked,withdrawPost,stop,checkPlacements,dropPlacement} from './publisher.mjs'
 
@@ -44,14 +46,23 @@ function lockedTarget(p){
  return (p.visibility==='private'?'s':'p')+randomBytes(12).toString('hex')
 }
 function status(p){
- const {visibility,liveVisibility,secret,slug,slugFixed,rev,link,group,requiresExposureConsent}=p
- return {visibility,liveVisibility,secret,slug,slugFixed,rev,link,group,requiresExposureConsent,updated:p.updated,...normalizePostOptions(p)}
+ const {visibility,liveVisibility,secret,slug,liveSlug,postId,slugFixed,rev,link,group,requiresExposureConsent}=p
+ return {visibility,liveVisibility,secret,slug,liveSlug,postId,slugFixed,rev,link,group,requiresExposureConsent,updated:p.updated,...normalizePostOptions(p),...readingOptions(p)}
 }
 function description(p){
  const {tag='',subject='',summary='',date=''}=p
  return {tag,subject,summary,date}
 }
 const publicCard=({title,slug,subject='',tag='',date='',summary=''})=>({title,slug,subject,tag,date,summary})
+function refreshHeadings(p){
+ p.headingRefs=postHeadings(p)
+ p.headingSeq=p.headingRefs.reduce((n,h)=>Math.max(n,Number(h.id.slice(1))),p.headingSeq||0)
+}
+function connections(p){
+ const view=p.body&&p.format!=='text'?render(p.body,false,p.format):undefined
+ const legacy=localPostTargets(p,view).map(({slug,heading})=>({slug,heading,kind:'url'}))
+ return {headings:postHeadings(p,view),refs:[...postReferences(p,view),...legacy]}
+}
 // Each native request runs in its own Node process. Keep the version check,
 // remote write and local acknowledgement inside a single document lock.
 async function withLock(key,work){
@@ -171,13 +182,13 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
  }
  const profileInfo=()=>fs.existsSync(profile)?read(profile):{}
  const file=k=>docs+k+'.json'
- const url=p=>p.liveVisibility==='public'?'https://qxxiit.github.io/'+p.slug+'.html':'https://qxxiit.github.io/locked.html#'+p.liveId
+ const url=p=>p.liveVisibility==='public'?'https://qxxiit.github.io/'+p.liveSlug+'.html':'https://qxxiit.github.io/locked.html#'+p.liveId
  const photos=key=>base+'photos-'+key+'.json'
- function unpinLocal(slug,unpin){
+ function unpinLocal(slug,unpin,replacement){
   const home=homeState()
   // Keep unrelated layout edits. Acknowledge a changed home version
   // only when the editor and the publisher started with the same one.
-  const changed=dropPlacement(home.config,slug)
+  const changed=dropPlacement(home.config,slug,replacement)
   const sync=unpin&&home.version===unpin.before
   if(sync||changed)write(layoutFile,{...home,version:sync?unpin.after:home.version,rev:home.rev+1})
  }
@@ -206,7 +217,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
    const source=basePosts.get(key)
    const {slug,title,subject,date,tag,summary,body,created,originalId,format}=source
    p={key,slug,title,subject,date,tag,summary,body,created,originalId,format:knownFormat(format),secret:false,fixed:true,live:true,
-    ...normalizePostOptions(source),version:oid(readSource(slug))}
+    postId:postIdentity(source),headingRefs:source.headingRefs,headingSeq:source.headingSeq,...readingOptions({...archiveReading(source),...source}),...normalizePostOptions(source),version:oid(readSource(slug))}
   }else if(hidden.has(key)){
    const row=hidden.get(key)
    p={key,title:row.title,date:row.date,secret:true,group:row.group,slug:'',fixed:true,live:false}
@@ -222,6 +233,12 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   Object.assign(p,{visibility,liveVisibility,liveId,group:labelFor(visibility),
    slugFixed:!!p.slugFixed||basePosts.has(key)||liveVisibility==='public',
    requiresExposureConsent:!p.secret&&liveVisibility!=='public'&&!!(p.requiresExposureConsent||liveId||hidden.has(key))})
+  // A draft URL is freely editable. Only the acknowledged URL identifies
+  // the remote source until its replacement succeeds.
+  p.liveSlug=liveVisibility==='public'?(p.liveSlug||p.publishedCard?.slug||p.slug):''
+  const oldSlug=p.liveSlug||(p.slugFixed?p.slug:'')
+  p.postId=postIdentity({postId:p.postId,key,slug:oldSlug||undefined})
+  Object.assign(p,readingOptions(fromDisk?{...archiveReading(p),...p}:p))
   p.lockId=lockedTarget(p)
   if(withImages){
    for(const f of fields)if(p[f]==null)p[f]=''
@@ -229,43 +246,65 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
    if(hidden.has(key)&&!p.images)p.images=store.readDraft(key).images
    if(!hidden.has(key)){
     p.images??={}
-    const source=basePosts.get(key)
+    const source=basePosts.get('a-'+p.liveSlug)??basePosts.get(key)
     if(source)for(const [ref]of source.body.matchAll(/\.\/media\/p\d+-\d+\.webp/g)){
      if(!p.images[ref]&&fs.existsSync('../'+ref))p.images[ref]=fs.readFileSync('../'+ref).toString('base64')
     }
    }
    if(!p.slug&&!p.slugFixed)p.slug='post-'+randomBytes(5).toString('hex')
+   refreshHeadings(p)
   }
   return {...p,...normalizePostOptions(p),link:p.live?url(p):null,prepared:!!hidden.get(key)?.ready}
  }
- function list(withPublication=false,trash=trashRecords()){
-  const keys=new Set([...basePosts.keys(),...hidden.keys(),...fs.readdirSync(docs).filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5)).filter(idOK)])
+ function list(withPublication=false,trash=trashRecords(),links=false){
+  const drafts=new Set(fs.readdirSync(docs).filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5)).filter(idOK))
+  const keys=new Set([...basePosts.keys(),...hidden.keys(),...drafts])
   for(const row of trash){
    keys.delete(row.key)
-   if(row.alias)keys.delete(row.alias)
+   if(row.alias&&!drafts.has(row.alias)&&!row.postId)keys.delete(row.alias)
   }
   const rows=[...keys].map(k=>{
    const p=data(k,false,undefined,true),{key,title,live,draft,body,format,prepared}=p
    const suggestedTitle=title?.trim()?'':titleIdea(body,format||'markdown')
+   if(links){
+    // Never load a sealed body, attachments or a backup's photos to build
+    // the picker. Live references can differ from a pending local edit.
+    const {headings,refs}=connections(p)
+    const isPublic=p.liveVisibility==='public'
+    const source=isPublic&&p.draft&&basePosts.get('a-'+p.liveSlug)
+    const snapshot=source&&!p.publishedRefs&&postIdentity(source)===p.postId?connections({...archiveReading(source),...source}):null
+    const liveRefs=!isPublic?[]:!p.draft?refs:p.publishedRefs??snapshot?.refs??[]
+    const liveHeadings=!isPublic?[]:!p.draft?headings:p.publishedHeadings??snapshot?.headings??[]
+    return {key,postId:p.postId,title:title||suggestedTitle,slug:p.slug,headings,refs,public:isPublic,liveSlug:p.liveSlug,liveRefs,liveHeadings,updated:p.updated,date:p.date}
+   }
    return {...status(p),...description(p),key,title,live,draft,rev:p.rev||0,suggestedTitle,prepared,
     ...(withPublication?{publishedCard:p.publishedCard,version:p.version}:{})}
   })
-  // When a checkout catches up to a post first published by this Mac,
-  // prefer the existing local manuscript to a second a-<slug> entry.
-  const known=new Set(rows.filter(p=>p.slugFixed&&!p.key.startsWith('a-')).map(p=>'a-'+p.slug))
-  return rows.filter(p=>!known.has(p.key)).sort((a,b)=>(b.updated||0)-(a.updated||0)||String(b.date).localeCompare(String(a.date)))
+  // After a rename, an old checkout can contain either URL (or both).
+  // Suppress aliases by identity so unrelated drafts with the same slug
+  // never shadow another manuscript.
+  const known=new Set([...trash,...rows.filter(p=>drafts.has(p.key))].map(p=>p.postId))
+  return rows.filter(p=>drafts.has(p.key)||!basePosts.has(p.key)||!known.has(p.postId))
+   .sort((a,b)=>(b.updated||0)-(a.updated||0)||String(b.date).localeCompare(String(a.date)))
+ }
+ function linkIndex(){
+  const rows=list(false,trashRecords(),true)
+  const ids=new Map(rows.filter(row=>row.liveSlug).map(row=>[row.liveSlug,row.postId]))
+  for(const row of rows)if(row.slug&&!ids.has(row.slug))ids.set(row.slug,row.postId)
+  const resolve=refs=>refs.map(ref=>ref.slug?{id:ids.get(ref.slug),heading:ref.heading,kind:ref.kind}:ref).filter(ref=>ref.id)
+  return rows.map(({postId:id,date,updated,refs,liveRefs,...row})=>({...row,id,refs:resolve(refs),liveRefs:resolve(liveRefs)}))
  }
  function publicCards(){
   // A pending privacy change does not withdraw the live article. Keep
   // existing placements usable without revealing the pending revision.
   return list(true).filter(p=>p.liveVisibility==='public').map(p=>{
    if(!p.secret&&!p.draft)return publicCard(p)
-   if(p.publishedCard?.slug===p.slug)return publicCard(p.publishedCard)
+   if(p.publishedCard?.slug===p.liveSlug)return publicCard(p.publishedCard)
    // An older editor may not have saved the last published metadata.
    // Show only the fixed public address when the checkout is out of date.
-   const base=basePosts.get('a-'+p.slug)
-   if(base&&oid(readSource(p.slug))===p.version)return publicCard(base)
-   return publicCard({slug:p.slug,title:p.slug})
+   const base=basePosts.get('a-'+p.liveSlug)
+   if(base&&oid(readSource(p.liveSlug))===p.version)return publicCard(base)
+   return publicCard({slug:p.liveSlug,title:p.liveSlug})
   }).sort((a,b)=>b.date.localeCompare(a.date))
  }
  async function trashCommand({action,key,rev,confirm,expectedVersion}){
@@ -286,9 +325,9 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
     if(!fs.existsSync(file(key)))write(file(key),doc)
     if(p.live){
      const result=withdrawPost(p,profileInfo().kind,send,fixture,pending)
-     if(p.liveVisibility==='public')unpinLocal(p.slug,result.unpin)
+     if(p.liveVisibility==='public')unpinLocal(p.liveSlug,result.unpin)
     }
-    const alias=p.slugFixed&&slugOk(p.slug)?'a-'+p.slug:undefined
+    const alias=p.slugFixed&&slugOk(p.liveSlug||p.slug)?'a-'+(p.liveSlug||p.slug):undefined
     const suggestedTitle=p.title?.trim()?'':titleIdea(p.body,p.format||'markdown')
     write(marker,{...status(p),...description(p),key,alias,title:p.title,suggestedTitle,
      live:!!p.live,draft:!!p.draft,deletedAt:Date.now(),rev:rev+1})
@@ -307,9 +346,9 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
    // Restoring a draft must never republish a locked or unpublished edit.
    // The next explicit publication rechecks both address and exposure.
    const exposure=p.requiresExposureConsent||(!p.secret&&p.liveVisibility&&p.liveVisibility!=='public')
-   delete p.prepared;delete p.images;delete p.publishedCard
+   delete p.prepared;delete p.images;delete p.publishedCard;delete p.publishedRefs;delete p.publishedHeadings
    Object.assign(p,{rev:rev+1,updated:Date.now(),draft:true,live:false,link:null,version:null,
-    liveId:null,liveVisibility:null,requiresExposureConsent:!!exposure})
+    liveId:null,liveSlug:'',liveVisibility:null,requiresExposureConsent:!!exposure})
    write(file(key),p)
    pending.clear()
    fs.unlinkSync(marker)
@@ -327,15 +366,20 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   fs.rmSync(photos(key),{force:true})
   pending.clear()
   fs.rmSync(file(key),{force:true})
-  if(basePosts.has(row.alias)||hidden.has(key)||basePosts.has(key)||/^[ps]\d\d$/.test(key)){
-   write(marker,{key,alias:row.alias,rev,purged:true})
+  if(row.alias||hidden.has(key)||basePosts.has(key)||/^[ps]\d\d$/.test(key)){
+   write(marker,{key,alias:row.alias,postId:row.postId,rev,purged:true})
   }else fs.unlinkSync(marker)
   return {key}
  }
  function save(input){
   const before=data(input.key,hidden.has(input.key)&&!fs.existsSync(file(input.key)))
   const p={...before}
-  if(before.liveVisibility==='public'&&!before.draft)p.publishedCard=publicCard(before)
+  if(before.liveVisibility==='public'&&!before.draft){
+   p.publishedCard=publicCard(before)
+   const {headings,refs}=connections(before)
+   p.publishedRefs=refs
+   p.publishedHeadings=headings
+  }
   if((input.rev||0)!==(p.rev||0))stop('다른 창에서 이 글이 바뀌었습니다. 원고를 복사한 뒤 다시 열어 주세요.')
   // Legacy requests have a boolean only. They can still create locked
   // drafts but cannot silently unlock an existing protected manuscript.
@@ -349,17 +393,22 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
    p.format=input.format
   }
   for(const f of fields){
-   if(f==='slug'&&p.slugFixed)continue
+   if(f==='slug'&&p.slugFixed&&p.secret)continue
    if(typeof input[f]!=='string')stop('글 입력값을 확인하세요.')
    p[f]=input[f]
   }
   // Partial writes from older editors must not reset newer display options.
-  try{Object.assign(p,normalizePostOptions({...before,...input}))}
+  try{Object.assign(p,normalizePostOptions({...before,...input}),readingOptions({...before,...input}))}
   catch(error){stop(error.message)}
   if(Buffer.byteLength(p.body)>24000000)stop('본문이 24MB를 넘었습니다. 이미지를 줄여 주세요.')
   if(p.format==='rich'){
    try{validateRich(p.body)}catch{stop('원고 서식을 확인하세요. 기존 초안은 그대로 유지됩니다.')}
   }
+  // Derive section identity from the previous trusted snapshot, including
+  // old manuscripts which don't yet have explicit section metadata.
+  if(!before.headingRefs&&before.body)refreshHeadings(before)
+  p.headingRefs=before.headingRefs;p.headingSeq=before.headingSeq
+  refreshHeadings(p)
   if(p.secret&&p.liveVisibility==='public'&&!hidden.has(p.key)&&!fs.existsSync(photos(p.key))){
    // Preserve the previous attachments locally before the public files are
    // withdrawn, even if the author later pulls the latest public checkout.
@@ -370,15 +419,15 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   p.draft=true;p.rev=(p.rev||0)+1;p.updated=Date.now()
   snapshot(before,file(p.key))
   write(file(p.key),p)
-  return status(p)
+  return {...status(p),headingRefs:p.headingRefs,headingSeq:p.headingSeq}
  }
  function acknowledge(p,result,pending){
-  delete p.images;delete p.prepared;delete p.publishedCard
+  delete p.images;delete p.prepared;delete p.publishedCard;delete p.publishedRefs;delete p.publishedHeadings
   Object.assign(p,{version:result.version,link:result.link,fixed:true,live:true,draft:false,rev:(p.rev||0)+1,updated:Date.now(),
-   liveVisibility:p.visibility,liveId:p.secret?result.key:null,slugFixed:!!p.slugFixed||!p.secret,requiresExposureConsent:false})
+   liveVisibility:p.visibility,liveSlug:p.secret?'':p.slug,liveId:p.secret?result.key:null,slugFixed:!!p.slugFixed||!p.secret,requiresExposureConsent:false})
   write(file(p.key),p)
   pending.clear()
-  return {key:p.key,...status(p),liveId:p.liveId,version:p.version}
+  return {key:p.key,...status(p),liveId:p.liveId,version:p.version,headingRefs:p.headingRefs,headingSeq:p.headingSeq}
  }
  async function publishBatch(input){
   if(!Array.isArray(input)||!input.length||input.length>hidden.size||
@@ -398,7 +447,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
     // addresses or visibility supplied by the batch dialog.
     return {key:p.lockId,localKey:key,pass,confirm,pending:receipt(key),load:()=>{
      const post=data(key,true)
-     if(migratedSource(post))post.format='markdown'
+     if(migratedSource(post)){post.format='markdown';refreshHeadings(post)}
      posts.set(key,post)
      return post
     }}
@@ -410,6 +459,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
  }
  async function handle({action,key,input,kind,pass,confirm,rev,format,confirmExposure,confirmRelock}){
   if(action==='demoTemplates')return demoTemplates()
+  if(action==='linkIndex')return linkIndex()
   if(action==='list'){
    const records=trashRecords()
    const trash=records.filter(p=>!p.purged).sort((a,b)=>b.deletedAt-a.deletedAt)
@@ -448,6 +498,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   if(action==='new'){
    const key='n'+randomBytes(12).toString('hex')
    const post={key,date:date(),format:knownFormat(format),title:'',subject:'Notes',summary:'',tag:'Notes',slug:'post-'+key.slice(1,11),secret:true,visibility:'private',body:format==='rich'?blankRich:'',updated:Date.now(),draft:true}
+   post.postId='w'+randomBytes(12).toString('hex')
    write(file(key),post);return data(key,true)
   }
   if(action==='open')return data(key,true)
@@ -476,20 +527,19 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
    if((p.rev||0)!==(rev||0))stop('글이 바뀌었습니다. 먼저 다시 열어 주세요.')
    const connection=profileInfo().kind
    if(!fixture&&!connection)stop('GitHub 로그인 후 발행할 수 있어요.')
-   if(!p.secret&&(!slugOk(p.slug)||(!p.slugFixed&&basePosts.has('a-'+p.slug))))stop('글 주소가 이미 있거나 사용할 수 없습니다.')
+   if(!p.secret&&(!slugOk(p.slug)||list().some(row=>row.key!==key&&row.liveSlug===p.slug)))stop('글 주소가 이미 있거나 사용할 수 없습니다.')
    if(p.requiresExposureConsent&&confirmExposure!==true)stop('잠긴 원고를 공개하려면 제목과 본문, 사진의 공개에 동의해 주세요.')
    const withdrawing=p.secret&&p.liveVisibility==='public'
+   const renaming=!p.secret&&p.liveVisibility==='public'&&p.liveSlug!==p.slug
    if(withdrawing&&confirmRelock!==true)stop('이미 공개된 글은 Git 기록에 남습니다. 공개 중단을 확인하세요.')
-   if(migratedSource(p))p.format='markdown'
+   if(migratedSource(p)){p.format='markdown';refreshHeadings(p)}
    const pending=receipt(key)
    const commit=async()=>{
     const result=await publish({key,post:p,secret:p.secret,expected:p.version,slug:p.slug,kind:connection,pass,confirm},send,fixture,pending)
-    if(withdrawing){
-     unpinLocal(p.slug,result.unpin)
-    }
+    if(withdrawing||renaming)unpinLocal(p.liveSlug,result.unpin,renaming?p.slug:undefined)
     return {...acknowledge(p,result,pending),unchanged:result.unchanged}
    }
-   return withdrawing?withLock('home',commit):commit()
+   return withdrawing||renaming?withLock('home',commit):commit()
   }
   stop('알 수 없는 요청입니다.')
  }

@@ -29,11 +29,11 @@ test('Public excerpts prefer author summaries and skip formatting, headings and 
 })
 test('Imported study notes use display copy only for the original slug and title',()=>{
  const previews=[
-  ['tistory-73','Final Exam Note (Lec8-16)',/미니맥스.*Transformer/],
-  ['tistory-72','Final Exam Note',/전산신호처리.*8~15강/],
-  ['tistory-44','Chebyshev Inequality (& Hoeffding), ideas about RL',/Chebyshev.*Hoeffding/],
-  ['tistory-50','Fitting Models',/Momentum.*AdamW.*Muon/],
-  ['tistory-55','Markov Decision Process',/정책 평가.*가치 반복/]
+  ['tistory-73','Final Exam Note (Lec8-16)',/게임에서의 의사결정.*신경망/],
+  ['tistory-72','Final Exam Note',/연속 신호.*신호 변환/],
+  ['tistory-44','Chebyshev Inequality (& Hoeffding), ideas about RL',/신뢰도.*확률 부등식/],
+  ['tistory-50','Fitting Models',/optimizers.*Muon/],
+  ['tistory-55','Markov Decision Process',/주사위.*누적 보상/]
  ]
  for(const [slug,title,topics] of previews){
   const post={slug,title,summary:' ',body:'A different opening.'}
@@ -68,6 +68,39 @@ test('Excerpts select a clean sentence, preferring an explicit takeaway over the
  assert.equal(rich([...noise,{tag:'p',children:['Compare ',{tag:'em',children:['two means.']},' Another idea.']}]),'Compare two means.')
  assert.equal(articleSummary({body:'## Heading\n\n~~~js\nconsole.log(1)\n~~~\n\n|a|b|\n|--|--|\n|1|2|'}),'')
  assert.equal(articleSummary({body:'가'.repeat(241)}),'가'.repeat(239)+'…')
+})
+test('Math cannot supply a partial excerpt through Markdown, rich or plain text',()=>{
+ const clean='두 추정량의 오차를 비교한다.'
+ for(const format of ['text','markdown','rich']){
+  for(const math of ['\\begin{gather*}\nx_i = 2.\n\\end{gather*}','\\text{e.g. mean}을 쓴다.',
+   '$x_i\n+ y_j$를 대입한다.','\\[x + y.\\]','\\(\\lambda_i \\in \\R\\)','x_i = 3.']){
+   const doc=text=>format==='rich'?JSON.stringify({v:1,children:[{tag:'p',children:[text]}]}):text
+   assert.equal(articleSummary({format,body:doc(math)}),'',format+' '+math)
+   assert.equal(articleSummary({format,body:doc(math+'\n\n'+clean)}),clean,format+' '+math)
+  }
+ }
+})
+test('A table of contents never becomes a description or a prefix to the first sentence',()=>{
+ const lead='두 방법의 계산 비용을 비교한다.'
+ for(const outline of ['# Contents\n### A\n### B','I. Sampling\nII. Aliasing\nIII. Recovery',
+  '1. 가설 2. 검정 3. 결론','목차\n- 개요\n- 실험','[Intro](#intro)\n[Results](#results)',
+  '**Momentum**\n**Adam**\n**SGD**','Sampling · Aliasing · Recovery','목차\n\n설계\n\n실험',
+  '개요, 구현, 결과','1. Subtyping vs. Subclassing']){
+  for(const format of ['text','markdown']){
+   assert.equal(articleSummary({format,body:outline}),'',format+' '+outline)
+   assert.equal(articleSummary({format,body:outline+'\n\n'+lead}),lead,format+' '+outline)
+  }
+ }
+ const rich=children=>articleSummary({format:'rich',body:JSON.stringify({v:1,children})})
+ const contents=[{tag:'h2',children:['목차']},{tag:'ol',children:['Intro','Results'].map((name,i)=>
+  ({tag:'li',children:[{tag:'a',href:'#s'+i,children:[name]}]}))}]
+ assert.equal(rich(contents),'')
+ assert.equal(rich([...contents,{tag:'p',children:[lead]}]),lead)
+ for(const format of ['text','markdown']){
+  assert.equal(articleSummary({format,body:'이번 주의 목표는 세 가지다:\n공부, 합주, 운동.'}),'이번 주의 목표는 세 가지다: 공부, 합주, 운동.')
+  assert.equal(articleSummary({format,body:'We study\nthe mean\nof a sample.'}),'We study the mean of a sample.')
+  assert.equal(articleSummary({format,body:'측정값을\n여러 번 더해\n평균을 구한다.'}),'측정값을 여러 번 더해 평균을 구한다.')
+ }
 })
 test('Markdown, math, tables, code, safe URLs and callouts',()=>{
  const {html,toc}=render('## 제목\n\n:::definition[T]\n$x^2$와 **설명**\n:::\n\n| a | b |\n| --- | --- |\n| c | d |\n\n```python\nprint("$x$")\n```\n\n<script>alert(1)</script>\n\n[a](javascript:alert(1))\n\n![이미지](data:image/png;base64,aGk=)')

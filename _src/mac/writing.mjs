@@ -13,8 +13,14 @@ export function titleIdea(body='',format='text'){
  if(format==='rich'){
   try{
    const doc=validateRich(body)
+   // A link's visible label can come from a newer local-only edit.
+   // Never promote cached labels to a public fallback title.
+   function withoutLinks(node){
+    if(node.tag==='a'&&node.href?.startsWith('#qx-'))return ' '
+    return node.children?{...node,children:node.children.map(withoutLinks)}:node
+   }
    for(const child of doc.children.slice(0,40)){
-    const line=titleIdea(richText({v:1,children:[child]}),'text')
+    const line=titleIdea(richText({v:1,children:[withoutLinks(child)]}),'text')
     if(line)return line
    }
    return ''
@@ -26,9 +32,10 @@ export function titleIdea(body='',format='text'){
   if(!line||/^!\[[^\]]*\]\(/.test(line)||/data:image\/|attachment:[a-f0-9]{12}/i.test(line))continue
   if(format!=='text'){
    if(/^(\$\$|~~~|:::|<\w+Demo|---$)/.test(line)||line.startsWith('\x60\x60\x60'))continue
+   if(line.includes('#qx-'))continue
    line=line.replace(/^#{1,6}\s+|^>\s+/,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/\*\*([^*]+)\*\*/g,'$1')
   }
-  const trimmed=line.replace(/\s+/g,' ').trim()
+  const trimmed=line.replace(/\[\[w[a-f0-9]{24}(?:#s[1-9]\d{0,5})?\]\]/g,' ').replace(/\s+/g,' ').trim()
   if(!trimmed)continue
   const points=Array.from(trimmed.slice(0,112))
   return points.length>48?points.slice(0,47).join('').trimEnd()+'…':trimmed
@@ -111,21 +118,38 @@ export function publishPostOptions(source){
   ...(!showToc?{showToc}:{}),...(!showHits?{showHits}:{})}
 }
 
+// Connections survive a portable copy, but the copy must get its own identity.
+const readingKeys=['readBefore','readNext']
+export function readingOptions(source,compact=false){
+ const result={}
+ for(const key of readingKeys){
+  const ref=source[key]
+  if(ref==null){if(!compact)result[key]=null;continue}
+  const {id,heading=''}=ref
+  if(typeof id!=='string'||!/^w[a-f0-9]{24}$/.test(id)||typeof heading!=='string'||
+     (heading!==''&&!/^s[1-9]\d{0,5}$/.test(heading))||Object.keys(ref).some(k=>!['id','heading'].includes(k))){
+   throw Error('먼저 읽기와 이어 읽기에서 글과 소제목을 다시 선택하세요.')
+  }
+  result[key]={id,heading}
+ }
+ return result
+}
+
 function richFileFields(doc){
  const keys=['v','format','title','body','date','tag','subject','summary']
- if(doc?.v!==1||doc.format!=='rich'||Object.keys(doc).some(k=>!keys.includes(k)&&!postOptionKeys.includes(k))||
+ if(doc?.v!==1||doc.format!=='rich'||Object.keys(doc).some(k=>!keys.includes(k)&&!postOptionKeys.includes(k)&&!readingKeys.includes(k))||
     !keys.slice(2).every(k=>typeof doc[k]==='string'&&!doc[k].includes('\0'))){
   throw Error('지원하지 않는 원고 파일입니다. 형식과 버전을 확인하세요.')
  }
  const {format,title,body,date,tag,subject,summary}=doc
  const time=Date.parse(date+'T12:00:00Z')
  if(date&&(!/^\d{4}-\d\d-\d\d$/.test(date)||!Number.isFinite(time)||new Date(time).toISOString().slice(0,10)!==date))throw Error('원고의 작성일을 확인하세요.')
- return {format,title,body,date,tag,subject,summary,...publishPostOptions(doc)}
+ return {format,title,body,date,tag,subject,summary,...publishPostOptions(doc),...readingOptions(doc,true)}
 }
 
 export function portableRichFile(source){
  const {title='',body,subject='',tag='',summary='',date='',images={}}=source
- const file={v:1,format:'rich',title,body,subject,tag,summary,date,...publishPostOptions(source)}
+ const file={v:1,format:'rich',title,body,subject,tag,summary,date,...publishPostOptions(source),...readingOptions(source,true)}
  richFileFields(file)
  const limit=24000000,encoder=new TextEncoder()
  let total=0

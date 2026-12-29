@@ -6,7 +6,7 @@ import path from 'node:path'
 import {createServer} from 'node:http'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
-import {build} from './build.mjs'
+import {build,postIdentity} from './build.mjs'
 import {normalizeHome,cvPage} from './home.mjs'
 import {defaultStudio} from './archive.mjs'
 
@@ -29,8 +29,8 @@ function fixture(t,withFigures=false){
  home.pages.playground.hidden=[];home.pages.playground.subject='Playground'
  home.pages.playground.captions={denoising:{title:'Prediction between two points',summary:'A demo.'}}
  const sources=new Map()
- function add(slug,subject,title,body='Test body'){
-  const meta={date:'2026-11-12',title,tag:'Notes',subject}
+ function add(slug,subject,title,body='Test body',extra={}){
+  const meta={date:'2026-11-12',title,tag:'Notes',subject,...extra}
   sources.set(slug,'---\n'+JSON.stringify(meta)+'\n---\n\n'+body)
  }
  add('tistory-38','Life','블로그 스킨 가이드')
@@ -42,7 +42,14 @@ function fixture(t,withFigures=false){
    fs.copyFileSync('../media/'+file,path.join(root,'media',file))
    return '![그림 '+(i+1)+'](./media/'+file+')\n\n*출처: CSED342 강의자료 (Hwanjo Yu)*'
   })
-  add('tistory-55','AI','Markov Decision Process',figures.join('\n\n')+'\n\n$V(s)$\n\n*An author caption.*')
+  for(const originalId of [57,58,59]){
+   const article={originalId,title:'Example '+originalId,subject:'AI',date:'2025-01-01'}
+   sources.set('tistory-'+originalId,'---\n'+JSON.stringify(article)+'\n---\nExample text.')
+  }
+  const id=postIdentity({slug:'tistory-72'})
+  const meta={title:'Related reading',subject:'Example',date:'2025-01-01',readNext:{id,heading:'s1'}}
+  sources.set('related','---\n'+JSON.stringify(meta)+'\n---\nSee [['+id+'#s1]].')
+  add('tistory-55','AI','Markov Decision Process',figures.join('\n\n')+'\n\n$V(s)$\n\n*An author caption.*',{originalId:55})
  }
  add('tistory-73','AI','Custom author title')
  add('denoising','Playground','Denoiser','<DenoiseDemo />')
@@ -156,8 +163,26 @@ function checks(){
    check(home('#results a')?.textContent.includes('恋愛裁判'),'global music alias')
    search.value='informal opening'
    await search.oninput()
-   check(home('#results .snippet')?.textContent.includes('샘플링'),'body result uses note summary')
+   check(home('#results .snippet')?.textContent.includes('연속 신호'),'body result uses note summary')
    home('#finder').close()
+   const related=await page('related',width)
+   const a=related('.prose .post-link'),sheet=related('dialog.postPreview')
+   check(a?.getAttribute('href')==='tistory-72.html#s1','section link')
+   check(related('.readingPath a')?.textContent.includes('이어 읽기'),'manual reading order')
+   a.focus()
+   if(width<=650)a.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1}))
+   else{
+    a.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}))
+    check(!related('[role=tooltip].postPreview').hidden,'hover preview')
+    a.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}))
+   }
+   check(sheet?.open&&sheet.textContent.includes('연속 신호')&&sheet.textContent.includes('Lecture 8'),'preview text '+width)
+   check(sheet.querySelector('a').href===a.href,'preview link')
+   check(sheet.getBoundingClientRect().right<=width&&sheet.getBoundingClientRect().left>=0,'preview width')
+   sheet.querySelector('button').click()
+   check(!sheet.open,'close preview')
+   const dest=await page('tistory-72',width)
+   check(dest('#s1')&&dest('.articleConnections li a')?.getAttribute('href')==='related.html','backlink')
    const studio=await page('studio',width)
    for(const [query,title] of [['연애재판','恋愛裁判'],['renai saiban','恋愛裁判'],['コネクト','Connect'],['요네즈 켄시','IRIS OUT'],['타분','たぶん']]){
     const box=studio('#scoreQuery')
@@ -165,8 +190,13 @@ function checks(){
     check(studio('#scoreList li:not([hidden]) strong')?.textContent===title,query)
    }
    const mdp=await page('tistory-55',width)
+   check(mdp('.readingPath a')?.getAttribute('href')==='tistory-57.html','first article in reading order')
    const diagram=mdp('.prose img')
    check(diagram.width>width*0.45&&diagram.width<=width&&diagram.height>0,'responsive MDP figure '+width)
+   const middle=await page('tistory-57',width)
+   const links=[...middle('.articleConnections').querySelectorAll('a')]
+   check(links.map(a=>a.getAttribute('href')).join(',')==='tistory-55.html,tistory-58.html','paired navigation without duplicates')
+   check(links.every(a=>a.offsetHeight>=44),'reading order target size')
    const labs=await page('playground',width)
    check(labs('.labThumb').clientWidth>30,'thumbnail')
    const demo=await page('dice-game',width)

@@ -380,3 +380,30 @@ html[lang=en] .name span{line-height:1.35}
 }
 .cvContacts{display:flex;flex-wrap:wrap;column-gap:18px;margin-top:4px}
 @media(max-width:650px){.cvContacts a{display:inline-flex;align-items:center;min-height:44px}}
+
+/* Author-selected paths and incoming links belong to the article, outside its outline. */
+.reading .articleConnections{margin-top:48px;padding-top:18px;border-top:1px solid var(--line);font-size:15px}
+.articleConnections+.morePosts{margin-top:24px}
+.articleConnections .post-link{display:flex;gap:16px;align-items:baseline;min-height:44px;padding:10px 0;overflow-wrap:anywhere}
+.articleConnections strong{font-weight:570;min-width:0}
+.articleConnections small,.articleConnections h2{flex:none;color:var(--muted);font:500 14px/1.6 var(--sans);letter-spacing:normal}
+.articleConnections .readingPath+h2{margin-top:22px}
+.articleConnections ul{margin:2px 0 0;padding:0;list-style:none}
+.articleConnections li+li{border-top:1px solid var(--line)}
+.articleConnections a:focus-visible{color:var(--red)}
+.reading .prose a.post-link{text-decoration-style:dotted}
+.reading .prose a.post-link:is(:focus-visible,:hover){text-decoration-style:solid}
+.postPreview{width:min(360px,calc(100vw - 24px));margin:auto;padding:16px;font:15px/1.55 var(--sans);overflow-wrap:anywhere}
+.postPreview[role=tooltip]{position:fixed;z-index:12;background:var(--paper);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 24px #0002}
+.previewContent{overflow:auto;max-height:35dvh;overscroll-behavior:contain}
+.postPreview p{margin:6px 0 0;font-size:14px;color:var(--muted)}
+.postPreview small{display:block;margin-top:10px;font-size:12px;color:var(--muted)}
+dialog.postPreview{max-height:90dvh;width:min(430px,92vw)}
+dialog.postPreview .previewContent{max-height:calc(88dvh - 100px)}
+.previewActions{display:flex;align-items:center;justify-content:space-between;margin-top:14px;border-top:1px solid var(--line);padding-top:6px}
+.previewActions :is(a,button){display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}
+.previewActions a{color:var(--red);font-weight:600}
+@media(max-width:480px){
+ .articleConnections .readingPath .post-link{flex-direction:column;gap:2px}
+}
+@media print{.postPreview,.articleConnections{display:none!important}}

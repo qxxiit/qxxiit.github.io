@@ -3,18 +3,23 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import {manuscriptGroups,manuscriptTitle,sortManuscripts} from './sort.js'
+import * as linkHelpers from '../assets/post-links.mjs'
+import {insideCode} from './typing.js'
 
-// Exercise the same two scripts as WebKit. The fake native bridge responds
+// Exercise the same scripts as WebKit. The fake native bridge responds
 // only when the test tells it to, so stale saves and opens are deterministic.
-const source=['studio.js','home.js'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')).join('\n')
+const source=['link-editor.js','studio.js','home.js'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')
+ .replace(/^import .*$/gm,'').replace(/^export /gm,'')).join('\n')
 const turn=()=>new Promise(resolve=>setImmediate(resolve))
 const doc=key=>({key,title:'Test '+key,format:'rich',body:'{"v":1,"children":[]}',draft:true,secret:true,visibility:'private',rev:1})
 const noop=()=>{}
 function element(id){
- const classes=new Set()
+ const classes=new Set(),listeners=new Map()
  return {
   id,hidden:true,open:false,disabled:false,value:'',textContent:'',options:[],children:[],dataset:{},
-  addEventListener:noop,getAttribute:()=>null,setAttribute:noop,removeAttribute:noop,focus:noop,
+  addEventListener(name,fn){listeners.set(name,[...(listeners.get(name)||[]),fn])},
+  fire(name,event={}){for(const fn of listeners.get(name)||[])fn({target:this,preventDefault:noop,stopImmediatePropagation:noop,...event})},
+  getAttribute:()=>null,setAttribute:noop,removeAttribute:noop,focus:noop,scrollIntoView:noop,
   style:{setProperty:noop},setSelectionRange:noop,isConnected:true,scrollTop:0,scrollHeight:0,contains:()=>false,
   append(...nodes){this.children.push(...nodes)},replaceChildren(...nodes){this.children=nodes},
   querySelector:()=>null,querySelectorAll:()=>[],
@@ -22,7 +27,7 @@ function element(id){
   close(){this.open=false;this.onclose?.()},showModal(){this.open=true}
  }
 }
-async function editor(initialDocumentKey='A',{initialGrouped=false,items=[doc('A'),doc('B')]}={}){
+async function editor(initialDocumentKey='A',{initialGrouped=false,items=[doc('A'),doc('B')],opened}={}){
  const calls=[],nodes=new Map()
  function get(id){
   if(!nodes.has(id))nodes.set(id,element(id))
@@ -38,6 +43,7 @@ async function editor(initialDocumentKey='A',{initialGrouped=false,items=[doc('A
  // Trigger the editor's own save actions directly instead of wall-clock timers.
  vm.runInNewContext(source,{
   window:win,document,setTimeout:noop,clearTimeout:noop,createVisual:()=>visual,Option:class{},
+  innerHeight:585,innerWidth:910,insideCode,...linkHelpers,
   readingTime:()=>1,titleIdea:()=>'',composingFields:new WeakSet(),qxAutoButton:noop,
   qxMarkdownMath:()=>({reset:noop}),sortManuscripts,manuscriptGroups,manuscriptTitle,migratedSource:()=>false
  })
@@ -57,12 +63,50 @@ async function editor(initialDocumentKey='A',{initialGrouped=false,items=[doc('A
   assert.equal(last('claimDocument').key,initialDocumentKey)
   respond('claimDocument',true)
   await turn()
-  respond('open',doc(initialDocumentKey))
+  respond('open',opened||doc(initialDocumentKey))
  }
  await start
  assert.ok(last('ready'))
- return {calls,win,get,count,last,respond,title,row}
+ return {calls,win,get,count,last,respond,title,row,visual,document}
 }
+
+test('Rich completion honors composition, arrows, Escape, and Command-click in the document window',async()=>{
+ const {get,respond,count,last,document,visual,win}=await editor()
+ const id='w'+'b'.repeat(24),heading={id:'s5',text:'벡터',anchor:'s2'}
+ respond('linkIndex',[{id,key:'B',title:'선형대수',headings:[heading],public:true,refs:[],liveRefs:[]}])
+ await turn()
+ assert.equal(count('save'),0)
+ const paper=document.activeElement=get('visualBody')
+ paper.contains=()=>true
+ const anchor={nodeType:3,parentElement:{closest:()=>null},data:'위의 [[선형'}
+ anchor.length=anchor.data.length
+ const range={
+  startContainer:anchor,startOffset:anchor.length,cloneRange(){return this},
+  setStart(node,from){assert.equal(node,anchor);assert.equal(from,3)},
+  getBoundingClientRect:()=>({top:86,bottom:110,left:42})
+ }
+ win.getSelection=()=>({isCollapsed:true,rangeCount:1,getRangeAt:()=>range})
+ let inserted
+ visual.select=r=>assert.equal(r,range)
+ visual.insert=nodes=>{inserted=nodes[0]}
+ paper.fire('input')
+ assert.equal(get('postPicker').hidden,false)
+ assert.equal(get('postOptions').children.length,2)
+ paper.fire('keydown',{key:'Enter',isComposing:true})
+ assert.equal(inserted,undefined)
+ paper.fire('keydown',{key:'Escape'})
+ assert.ok(get('postPicker').hidden)
+ paper.fire('input')
+ paper.fire('keydown',{key:'ArrowDown'})
+ paper.fire('keydown',{key:'Enter'})
+ assert.equal(inserted.href,'#qx-'+id+'-s5')
+ const target={closest:()=>({getAttribute:()=>inserted.href})}
+ paper.fire('click',{target,metaKey:true})
+ assert.equal(last('openWindow').key,'B')
+ get('preview').fire('click',{target,metaKey:true,altKey:true})
+ assert.equal(last('openWindow').tab,true)
+ assert.equal(count('save'),0)
+})
 
 test('Category mode retains folds across searches, skips folded rows and delegates opens without saving',async()=>{
  const items=[{...doc('A'),tag:'Life'},{...doc('B'),tag:'Life'},doc('C')]
@@ -222,4 +266,25 @@ test('Move releases ownership immediately before the new tab request, only after
  assert.equal(last('openWindow').tab,true)
  assert.deepEqual(calls.slice(-2).map(c=>c.action),['activeDocument','openWindow'])
  assert.equal(get('shell').classList.contains('collapsed'),false)
+})
+
+test('Show the affected posts before GitHub login. Continuing from that dialog never deletes anything',async()=>{
+ const id='w'+'a'.repeat(24)
+ const opened={...doc('A'),postId:id,live:true,slug:'one',liveSlug:'one',draft:false,secret:false,visibility:'public',liveVisibility:'public'}
+ const {get,respond,count}=await editor('A',{opened})
+ const links=[{id:'w'+'b'.repeat(24),key:'B',title:'Public mention',public:true,headings:[],refs:[],liveRefs:[{id,kind:'inline',heading:''}]}]
+ respond('linkIndex',links)
+ await turn()
+ const request=get('trashDoc').onclick()
+ await turn()
+ respond('linkIndex',links)
+ await request
+ assert.ok(get('trashConfirm').open)
+ assert.equal(get('trashLinks').hidden,false)
+ assert.equal(get('trashLinks').children[1].children[0].children[0].textContent,'Public mention')
+ assert.equal(get('trashApply').textContent,'GitHub 연결하기 ↗')
+ assert.equal(get('trashGuard').hidden,true)
+ get('trashApply').onclick()
+ assert.ok(get('login').open)
+ assert.equal(count('trash'),0)
 })

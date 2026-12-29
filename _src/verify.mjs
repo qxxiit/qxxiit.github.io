@@ -2,13 +2,13 @@
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {build,published} from './build.mjs'
+import {build,published,publicGraph} from './build.mjs'
 import {richText} from './assets/rich.mjs'
 import {readingTime} from './assets/reading-time.js'
 import {loadHome,pagePosts} from './home.mjs'
 
 const read=p=>fs.readFileSync(p,'utf8')
-const entries=published()
+const {entries}=publicGraph(published())
 assert.equal(new Set(entries.map(x=>x.slug)).size,entries.length)
 const home=loadHome()
 assert.ok(!home.pin||entries.some(p=>p.slug===home.pin),'Pinned article must be public')

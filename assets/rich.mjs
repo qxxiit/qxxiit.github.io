@@ -27,7 +27,7 @@ const richRemote=/^https?:\/\/[^\s"'<>\\]+$/i
 const richAttachment=/^attachment:[a-f0-9]{12}$/
 const richLocal=/^\.\/media\/p\d+-\d+\.webp$/
 const richData=/^data:image\/(?:png|jpeg|gif|webp|avif);base64,[A-Za-z0-9+/]+={0,2}$/
-const richHref=v=>typeof v==='string'&&(richRemote.test(v)||/^(?:mailto:|#|\.?\/(?!\/))[^\s"'<>\\]*$/i.test(v))
+const richHref=v=>typeof v==='string'&&(richRemote.test(v)||/^(?:mailto:|#|\.?\/(?!\/)|[a-z0-9][a-z0-9-]*\.html(?=[?#]|$))[^\s"'<>\\]*$/i.test(v))
 const richError=()=>{throw Error('원고의 문단, 서식 또는 첨부 파일을 확인하세요.')}
 export function validateRich(body){
  let doc=body

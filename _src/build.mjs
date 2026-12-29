@@ -6,11 +6,43 @@ import {esc as e,render,plainSearchText} from './render.mjs'
 import {loadHome,cvPage,activityBlock,rss,pagePosts} from './home.mjs'
 import {normalizeStudio} from './archive.mjs'
 import {richText} from './assets/rich.mjs'
+import {postHeadings,postReferences,parsePostHref,postLinkHref,localPostTarget} from './assets/post-links.mjs'
+import {articleConnections} from './assets/link-ui.mjs'
 import {articleSummary} from './assets/excerpts.mjs'
 import {Marked} from './vendor/marked.mjs'
 import {readingTime} from './assets/reading-time.js'
 import {icon as i} from './assets/visuals.mjs'
 export {articleSummary}
+
+function linkError(code='POST_LINK_INVALID'){
+ const message=code==='POST_LINK_PRIVATE'?'공개되지 않은 글로 연결됩니다. 링크를 지우거나 대상 글을 먼저 공개해 주세요.':
+  code==='POST_LINK_SECTION'?'연결한 소제목이 없습니다. 소제목을 다시 선택해 주세요.':'글 링크를 확인해 주세요. 목록에서 연결할 글을 다시 선택하세요.'
+ throw Object.assign(Error(message),{code,forEditor:true})
+}
+export function postIdentity(p){
+ if(p.postId!=null){
+  if(!/^w[a-f0-9]{24}$/.test(p.postId))linkError()
+  return p.postId
+ }
+ if(!p.slug&&!p.key)linkError()
+ return 'w'+createHash('sha256').update('qxxiit-post-v1:'+(p.slug||p.key)).digest('hex').slice(0,24)
+}
+// Approved reading paths for the imported notes. Bind by original identity,
+// so a later occupant of a retired URL cannot inherit the old article's links.
+// The editor may override either side independently, including explicit null.
+const archivePaths=[[47,56],[55,57,58,59],[45,50]]
+const archiveId=n=>postIdentity({slug:'tistory-'+n})
+export function archiveReading(p){
+ for(const path of archivePaths){
+  const i=path.indexOf(p.originalId)
+  if(i<0||postIdentity(p)!==archiveId(p.originalId))continue
+  const reading={}
+  if(i>0)reading.readBefore={id:archiveId(path[i-1]),heading:''}
+  if(i+1<path.length)reading.readNext={id:archiveId(path[i+1]),heading:''}
+  return reading
+ }
+ return {}
+}
 export const slugOk=s=>typeof s==='string'&&/^[a-z0-9][a-z0-9-]{0,79}$/.test(s)&&!['index','notes','research','playground','studio','about','editor','locked','passwords','cv','404'].includes(s)
 function parsePost(slug,bytes){
  if(!slugOk(slug))throw Error('잘못된 주소')
@@ -50,7 +82,8 @@ const descriptions={
  about:'컴퓨터과학을 공부하고 피아노를 치고 그림을 그리는 문정현의 소개.',
  locked:'비밀번호로 잠긴 글을 여세요.'
 }
-const searchText=body=>body.replace(/!\[[^\]]*\]\([^)]+\)/g,' ').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/data:image\/[^)\s]+/gi,' ').replace(/^[#> |*-]+/gm,'').replace(/\s+/g,' ').normalize('NFC').trim()
+const searchText=body=>body.replace(/^ {0,3}\[[^\]\n]+\]:[ \t]*\S+.*$/gm,' ').replace(/!\[[^\]]*\]\([^)]+\)/g,' ').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/data:image\/[^)\s]+/gi,' ').replace(/^[#> |*-]+/gm,'').replace(/\s+/g,' ').normalize('NFC').trim()
+const indexedBody=p=>p.format==='rich'?richText(p.body):p.format==='text'?plainSearchText(p.body):searchText(p.body)
 const lexer=new Marked({gfm:true})
 const socialImage='<meta property="og:image" content="'+base+'assets/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="qxxiit">'
 function metadata(name,title,post,description){
@@ -290,6 +323,7 @@ function studioCatalog(studio){
 export function searchCatalog(entries,home,studio){
  const {playground,research}=home.pages
  const notes=entries.map(({body,...p})=>{
+  if(p.slug==='tistory-33')p.hasScoreArchive=true
   const caption=playground.captions[p.slug]
   if(caption?.title&&caption.title!==p.title)p.aliases=[caption.title,...(p.aliases||[])]
   if(p.slug==='denoising'&&caption?.title){
@@ -430,15 +464,145 @@ export function reserveImageSizes(html,readPhoto){
  })
 }
 
+// Build the graph exclusively from the public snapshot. No lookups of drafts,
+// vault entries or editor indexes, including when reporting a missing target.
+export function publicGraph(posts){
+ const byId=new Map(),bySlug=new Map()
+ for(const p of posts){
+  if(p.secret||p.draft||p.visibility&&p.visibility!=='public')linkError('POST_LINK_PRIVATE')
+  const id=postIdentity(p)
+  if(byId.has(id)||bySlug.has(p.slug))linkError()
+  const view=render(p.body,false,p.format)
+  const row={p,view,title:displayPost(p).title,headings:postHeadings(p,view),incoming:new Set()}
+  byId.set(id,row);bySlug.set(p.slug,row)
+ }
+ function target(ref){
+  if(typeof ref.id!=='string'||ref.heading!=null&&typeof ref.heading!=='string'||!parsePostHref(postLinkHref(ref)))linkError()
+  const to=byId.get(ref.id)
+  if(!to)linkError('POST_LINK_PRIVATE')
+  const section=ref.heading&&to.headings.find(h=>h.id===ref.heading)
+  if(ref.heading&&!section)linkError('POST_LINK_SECTION')
+  return {to,section}
+ }
+ const label=({to,section})=>[to.title,section?.text].filter(Boolean).join(' › ')
+ const card=({to,section})=>({title:to.title,url:to.p.url+(section?'#'+section.anchor:''),summary:to.entry.summary,headingTitle:section?.text})
+ const token=/\[\[(w[a-f0-9]{24})(?:#(s[1-9]\d{0,5}))?\]\]/g
+ const reserved=/#qx-|\bw[a-f0-9]{24}\b|\[\[/i
+ const invalidText=text=>reserved.test(text)||/(?:^|[\s(/])(?:locked\.html[?#]|sealed\/|\.private\/|protected-index\.json)/i.test(text)
+ function replaceRich(body,describe){
+  const doc=JSON.parse(body)
+  function visit(node){
+   if(typeof node==='string')return
+   if(node.tag==='a'&&node.href?.startsWith('#qx-')){
+    const ref=parsePostHref(node.href)
+    if(!ref)linkError()
+    node.children=[describe(target(ref))]
+   }else node.children?.forEach(visit)
+  }
+  doc.children.forEach(visit)
+  return JSON.stringify(doc)
+ }
+ // Compute current, public section names before following any incoming edge.
+ // A link inside a section name contributes only the post title to the
+ // destination label. That also bounds cycles between two headings.
+ for(const {p,headings} of byId.values()){
+  if(!headings.length)continue
+  if(p.format==='rich'&&p.body.includes('#qx-')){
+   const {toc}=render(replaceRich(p.body,d=>d.to.title),false,'rich')
+   for(const h of headings)h.text=toc.find(t=>t.id===h.anchor)?.text||''
+  }else if(p.format!=='rich'){
+   for(const h of headings)h.text=h.text.replace(token,(_,id,heading)=>target({id,heading}).to.title)
+  }
+ }
+ for(const row of byId.values()){
+  const {p,view}=row
+  for(const ref of postReferences({...archiveReading(p),...p},view)){
+   const dest=target(ref)
+   if(dest.to!==row)dest.to.incoming.add(row)
+   if(ref.kind!=='inline'){
+    if(dest.to===row)linkError()
+    row[ref.kind]=dest
+   }
+  }
+  // Only public, current labels are used for metadata, search and the TOC.
+  // A stale rich-text child can still contain a title from an old draft.
+  let body=p.body
+  if(p.format==='rich'&&body.includes('#qx-')){
+   body=replaceRich(body,label)
+   row.view=render(body,false,'rich')
+  }else if(p.format!=='rich'&&p.format!=='text'){
+   const describe=(_,id,heading)=>label(target({id,heading}))
+   body=body.replace(token,describe).replace(/\[[^\]\n]*\]\((#qx-[^)]*)\)/g,(_,href)=>{
+    const ref=parsePostHref(href)
+    if(!ref)linkError()
+    return label(target(ref))
+   })
+   for(const item of view.toc)item.text=item.text.replace(token,describe)
+  }
+  // Newly added editor fields must opt in to the public catalog.
+  const entry={body}
+  for(const key of ['slug','url','title','date','created','format','tag','subject','summary','keywords','series','part','showToc','showHits','aliases','originalId']){
+   if(Object.hasOwn(p,key))entry[key]=p[key]
+  }
+  entry.summary=articleSummary(entry)
+  const {body:ignored,...meta}=entry
+  if(invalidText(JSON.stringify(meta)))linkError()
+  const text=indexedBody(entry)
+  if(/#qx-|\bw[a-f0-9]{24}\b/i.test(text))linkError()
+  for(const [,url] of text.matchAll(/(?:^|[\s(<])((?:https?:\/\/[^\s/]+\/|\.?\/)[a-z0-9-]+\.html)(?=[\s/?#)>]|$)/gi)){
+   const dest=localPostTarget(url)
+   if(dest&&!bySlug.has(dest.slug))linkError('POST_LINK_PRIVATE')
+  }
+  row.entry=entry
+ }
+ for(const row of byId.values()){
+  const {view}=row
+  for(const [,url] of view.html.matchAll(/<img\b[^>]*? src="([^"]+)"/g)){
+   const dest=localPostTarget(url)
+   if(dest&&!bySlug.has(dest.slug))linkError('POST_LINK_PRIVATE')
+  }
+  view.html=view.html.replace(/<a\b[^>]*? href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g,(original,encoded,inner)=>{
+   const href=encoded.replaceAll('&amp;','&')
+   const ref=parsePostHref(href),direct=localPostTarget(href)
+   if(!ref&&!direct)return original
+   let dest
+   if(ref)dest=target(ref)
+   else{
+    const to=bySlug.get(direct.slug)
+    if(!to)linkError('POST_LINK_PRIVATE')
+    if(row!==to)to.incoming.add(row)
+    dest={to,section:to.headings.find(h=>h.anchor===direct.heading)}
+   }
+   const preview=card(dest),title=label(dest)
+   return '<a class="post-link" href="'+(ref?e(preview.url):encoded)+'" data-preview-title="'+e(title)+'" data-preview-summary="'+e(preview.summary)+'">'+(ref?e(title):inner)+'</a>'
+  })
+  // Do not interpret literal [[examples]] inside code as unfinished links.
+  if(invalidText(view.html.replace(/<code\b[^>]*>[\s\S]*?<\/code>/g,''))||
+     /#qx-|\bw[a-f0-9]{24}\b/i.test(view.html)||view.toc.some(h=>invalidText(h.text)))linkError()
+ }
+ for(const row of byId.values()){
+  // Keep all links for validation, but don't duplicate the same article
+  // directly below a reciprocal reading path.
+  const adjacent=new Set([row.before?.to,row.next?.to])
+  row.view.connections=articleConnections({
+   before:row.before&&card(row.before),next:row.next&&card(row.next),
+   backlinks:[...row.incoming].filter(to=>!adjacent.has(to)).map(to=>card({to}))
+  })
+ }
+ return {entries:[...bySlug.values()].map(row=>row.entry),view:slug=>bySlug.get(slug).view}
+}
+
 export function build(local=false,sources,readPhoto=localPhoto){
  // The Mac publisher supplies the authenticated remote snapshot in memory.
  // Read and verify every source before replacing a previous build.
  const posts=sources?Array.from(sources,([slug,bytes])=>parsePost(slug,bytes)):published()
+ posts.sort((a,b)=>(b.created||b.date).localeCompare(a.created||a.date))
+ const {entries,view}=publicGraph(posts)
  fs.rmSync('dist',{recursive:true,force:true});fs.mkdirSync('dist')
  fs.cpSync('assets','dist/assets',{recursive:true})
  fs.appendFileSync('dist/assets/main.css','\n'+fs.readFileSync('assets/experience.css','utf8'))
  for(const f of ['experience.css','reader.js','reading-time.js','lightbox.js'])fs.rmSync('dist/assets/'+f)
- for(const f of ['main.js','visuals.mjs','excerpts.mjs'])fs.rmSync('dist/assets/'+f)
+ for(const f of ['main.js','visuals.mjs','excerpts.mjs','post-links.mjs','link-ui.mjs'])fs.rmSync('dist/assets/'+f)
  fs.cpSync('vendor','dist/vendor',{recursive:true})
  fs.copyFileSync('render.mjs','dist/render.mjs')
  if(fs.existsSync('../media'))fs.cpSync('../media','dist/media',{recursive:true,filter:path=>!studioFile.test(path.split('/').pop())})
@@ -456,8 +620,6 @@ export function build(local=false,sources,readPhoto=localPhoto){
  }
  const ids=fs.existsSync('dist/sealed')?fs.readdirSync('dist/sealed').filter(f=>/^(owner|[ps](?:\d{2}|[a-f0-9]{24})|n[a-f0-9]{24})\.bin$/.test(f)).map(f=>f.slice(0,-4)).sort():[]
  fs.writeFileSync('dist/protected-index.json',JSON.stringify(ids))
- posts.sort((a,b)=>(b.created||b.date).localeCompare(a.created||a.date))
- const entries=posts.map(p=>({...p,summary:articleSummary(p)}))
  const listed=entries.map(displayPost)
  const home=loadHome()
  const studio=buildGallery(home.studio||normalizeStudio())
@@ -478,7 +640,7 @@ export function build(local=false,sources,readPhoto=localPhoto){
  write('app.js','(()=>{'+demoJS+'\n'+js('labs')+'\n'+js('reading-time')+'\n'+js('main')+'\n'+js('reader')+'\n'+js('lightbox')+'})();')
  // A page view only needs metadata. Request the full text on the first search.
  write('catalog.js','window.catalog='+JSON.stringify(searchCatalog(listed,home,studio))+';')
- write('search.js','window.qxText='+JSON.stringify(Object.fromEntries(entries.map(p=>[p.slug,p.format==='rich'?richText(p.body):p.format==='text'?plainSearchText(p.body):searchText(p.body)])))+';')
+ write('search.js','window.qxText='+JSON.stringify(Object.fromEntries(entries.map(p=>[p.slug,indexedBody(p)])))+';')
  write('feed.xml',rss(entries))
  // Hash the final bytes including concatenated CSS and generated search data.
  const revisions=new Map()
@@ -489,6 +651,13 @@ export function build(local=false,sources,readPhoto=localPhoto){
   })
  const urls=[]
  function page(name,title,body,active=title,post){
+  if(!post){
+   for(const [,url] of body.matchAll(/<(?:a|img)\b[^>]*? (?:href|src)="([^"]+)"/g)){
+    const dest=localPostTarget(url)
+    if(dest&&!posts.some(p=>p.slug===dest.slug))linkError('POST_LINK_PRIVATE')
+   }
+   if(/#qx-|\bw[a-f0-9]{24}\b|locked\.html[?#]/i.test(body))linkError()
+  }
   urls.push(base+(name==='index'?'':name+'.html'))
   let top=head(title,active,local,name,post,desc[name]),bottom=foot
   top=versioned(top);bottom=versioned(bottom)
@@ -514,8 +683,8 @@ export function build(local=false,sources,readPhoto=localPhoto){
  page('studio',pages.studio.title,studioPage(studio,posts,pages.studio,group('studio'),prefs),'Studio')
  page('about',pages.about.title,aboutPage(pages.about,group('about'),prefs,home.cv),'About')
  for(const p of listed){
- const {html,toc}=render(p.body,false,p.format)
- page(p.slug,p.title,`<div class="reading"><article${p.showHits===false?' data-hits="off"':''}>${more('notes.html','Notes')}<h1>${e(p.title)}</h1><div class="meta">${p.tag?e(p.tag)+' · ':''}${e(p.date)} ${local?link('editor.html?slug='+p.slug,'수정'):''}</div>${archiveNote(p)}<div class="prose">${publicProse(p.slug,html)}</div></article><aside${p.showToc===false?' hidden':''}><small>CONTENTS</small>${toc.filter(x=>p.format==='rich'||x.depth<=3).map(x=>link('#'+x.id,e(x.text))).join('')}</aside></div>`,nav.includes(p.subject)?p.subject:'Notes',p)
+ const {html,toc,connections}=view(p.slug)
+ page(p.slug,p.title,`<div class="reading"><article${p.showHits===false?' data-hits="off"':''}>${more('notes.html','Notes')}<h1>${e(p.title)}</h1><div class="meta">${p.tag?e(p.tag)+' · ':''}${e(p.date)} ${local?link('editor.html?slug='+p.slug,'수정'):''}</div>${archiveNote(p)}<div class="prose">${publicProse(p.slug,html)}</div>${connections}</article><aside${p.showToc===false?' hidden':''}><small>CONTENTS</small>${toc.filter(x=>p.format==='rich'||x.depth<=3).map(x=>link('#'+x.id,e(x.text))).join('')}</aside></div>`,nav.includes(p.subject)?p.subject:'Notes',p)
  }
  write('sitemap.xml','<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+urls.map(url=>'<url><loc>'+e(url)+'</loc></url>').join('\n')+'\n</urlset>\n')
  write('robots.txt','User-agent: *\nAllow: /\nSitemap: '+base+'sitemap.xml\n')

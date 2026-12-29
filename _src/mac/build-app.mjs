@@ -32,18 +32,18 @@ try{
  for(const file of ['mac/index.html','mac/studio.css','assets/main.css','assets/mark.svg','vendor'])copy(file,path.join(ui,path.basename(file)))
  for(const file of ['post-source.mjs','mac/engine.mjs','mac/publisher.mjs','mac/writing.mjs','home.mjs','assets','vendor','build.mjs','archive.mjs','render.mjs','access-store.mjs','locked-fragment.html','package.json'])copy(file,path.join(engine,file))
  fs.writeFileSync(path.join(ui,'index.html'),read('mac/index.html').replace('<!--LAYOUT-->',read('mac/home-fragment.html').replace('<!--PAGES-->',read('mac/pages.html'))+read('mac/migrate.html')).replace('<button id="layoutButton">','<button id="migrationButton">잠긴 글 이전 <span class="chevron">›</span></button><button id="layoutButton">'))
- fs.appendFileSync(path.join(ui,'studio.css'),'\n'+['mac/migrate.css','mac/visual.css','mac/insert.css','mac/properties.css','mac/pages.css'].map(read).join('\n'))
+ fs.appendFileSync(path.join(ui,'studio.css'),'\n'+['mac/migrate.css','mac/visual.css','mac/insert.css','mac/properties.css','mac/link-editor.css','mac/pages.css'].map(read).join('\n'))
  for(const img of ['tea.jpg','light.jpg','violet.jpg','pink.jpg','will.avif','lemon.avif','diffusion.svg','rhythm.svg'])copy('assets/'+img,path.join(ui,img))
  const script=[
  '"use strict";(()=>{',
  'const Marked=(()=>{'+read('vendor/marked.mjs').split('export{')[0]+';return D})();',
  'const katex=(()=>{'+read('vendor/katex.mjs').split('export default')[0]+';return Xt.exports})();',
- ...['assets/charts.mjs','assets/demo.mjs','assets/rich.mjs','render.mjs','assets/excerpts.mjs','assets/labs.js','assets/reading-time.js','mac/writing.mjs','mac/typing.js','mac/auto-math.js','mac/insert.js','mac/visual.js','mac/sort.js','mac/studio.js','mac/pages.js','mac/home.js','mac/migrate.js','mac/secondary-language.js','mac/editor-labels.js','mac/language.js'].map(f=>read(f).replace(/^import .*$/gm,'').replace(/^export /gm,'')),
+ ...['assets/charts.mjs','assets/demo.mjs','assets/rich.mjs','render.mjs','assets/post-links.mjs','assets/excerpts.mjs','assets/labs.js','assets/reading-time.js','mac/writing.mjs','mac/typing.js','mac/auto-math.js','mac/insert.js','mac/visual.js','mac/sort.js','mac/link-editor.js','mac/studio.js','mac/pages.js','mac/home.js','mac/migrate.js','mac/secondary-language.js','mac/editor-labels.js','mac/language.js'].map(f=>read(f).replace(/^import .*$/gm,'').replace(/^export /gm,'')),
  '})();'].join('\n')
  fs.writeFileSync(path.join(ui,'bundle.js'),script)
  run(process.execPath,'--check',path.join(ui,'bundle.js'))
  const esc=v=>v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
- const info={CFBundleExecutable:'QxxiitEditor',CFBundleName:'Qxxiit Editor',CFBundleDisplayName:'Qxxiit Editor',CFBundleIdentifier:'io.github.qxxiit.editor',CFBundleVersion:'23',CFBundleShortVersionString:'2.10.1',NSDocumentsFolderUsageDescription:'블로그 원고와 티스토리 백업을 읽고 편집한 초안을 이 Mac에 저장합니다.',CFBundlePackageType:'APPL',CFBundleIconFile:'Qxxiit.icns',LSMinimumSystemVersion:'14.0',NSPrincipalClass:'NSApplication',WorkspacePath:process.cwd()}
+ const info={CFBundleExecutable:'QxxiitEditor',CFBundleName:'Qxxiit Editor',CFBundleDisplayName:'Qxxiit Editor',CFBundleIdentifier:'io.github.qxxiit.editor',CFBundleVersion:'24',CFBundleShortVersionString:'2.11.0',NSDocumentsFolderUsageDescription:'블로그 원고와 티스토리 백업을 읽고 편집한 초안을 이 Mac에 저장합니다.',CFBundlePackageType:'APPL',CFBundleIconFile:'Qxxiit.icns',LSMinimumSystemVersion:'14.0',NSPrincipalClass:'NSApplication',WorkspacePath:process.cwd()}
  info.EditorFaces=richFonts.map(f=>['system-ui','monospace','serif','sans-serif'].includes(f)?'':f).join('|')
  fs.writeFileSync(path.join(root,'Info.plist'),'<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>'+Object.entries(info).map(([k,v])=>'<key>'+k+'</key><string>'+esc(v)+'</string>').join('')+'<key>NSHighResolutionCapable</key><true/></dict></plist>')
  run('/usr/bin/codesign','--force','--sign','-','--timestamp=none',path.dirname(root))

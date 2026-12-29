@@ -201,6 +201,12 @@ test('Public search indexes alternate titles once and ranks them above metadata,
  assert.equal(find(demo)[0].p.slug,'denoising')
  assert.equal(previewText(find('  WHY  does a denoiser  ')[0]),demo)
  assert.equal(find('noisy observation')[0].p.slug,'denoising')
+ // Even a body search cannot reintroduce rejected math or a table of contents.
+ const mathOnly={slug:'equation',title:'Example',text:'\\lambda_i \\in \\R',summary:''}
+ const hit=find('lambda',[mathOnly])[0]
+ assert.equal(hit.score,1)
+ assert.equal(previewText(hit),'')
+ assert.equal(previewText({...hit,p:{...mathOnly,summary:'A clean description.'}}),'A clean description.')
  assert.equal(find(study)[0].p.url,url)
  assert.equal(find('Where Diffusion Generalizes?')[0].p.url,url)
  assert.equal(find('Crimson Echoes')[0].p.url,'cv.html')

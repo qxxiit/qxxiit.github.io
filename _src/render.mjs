@@ -49,9 +49,12 @@ function tableBreaks(tokens){
  })
 }
 function outlineText(tokens){
- return tokens.map(t=>t.type==='image'?t.text:t.tokens?outlineText(t.tokens):t.text??t.tex??t.raw).join('')
+ return tokens.map(t=>{
+  if(t.type==='link'&&t.href.startsWith('#qx-'))return '[['+t.href.slice(4).replace('-','#')+']]'
+  return t.type==='image'?t.text:t.tokens?outlineText(t.tokens):t.text??t.tex??t.raw
+ }).join('')
 }
-const safe=(s,image=false)=> /^(https?:\/\/|\.?\/(?!\/)|#)/i.test(s)||(!image&&/^mailto:/i.test(s))||(image&&/^data:image\/(png|jpeg|webp|gif|avif);base64,[\w+/=]+$/i.test(s))
+const safe=(s,image=false)=> /^(https?:\/\/|\.?\/(?!\/)|#)/i.test(s)||(!image&&/^(?:mailto:|[a-z0-9][a-z0-9-]*\.html(?:[?#]|$))/i.test(s))||(image&&/^data:image\/(png|jpeg|webp|gif|avif);base64,[\w+/=]+$/i.test(s))
 function paint(s){
  return s.split(/(#[^\n]*|\/\/[^\n]*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\b(?:class|let|return|if|else|def|import|from|function|const|int|for|in|while|True|False|None|async|await|break|continue|auto|void|double)\b|\b\d+\.?\d*\b)/g).map((x,i)=>i%2?'<span class="'+(/^(#|\/\/)/.test(x)?'comment':/^['"]/.test(x)?'str':'kw')+'">'+esc(x)+'</span>':esc(x)).join('')
 }
@@ -72,7 +75,7 @@ function renderPlainText(source,locked){
  }
  return {html:html+esc(source.slice(start))+'</div>',toc:[]}
 }
-export function render(source,locked=false,format='markdown',editing=false){
+export function render(source,locked=false,format='markdown',editing=false,localPreview=false){
  if(format==='rich')return renderRich(source,locked,editing,esc,math)
  if(format==='text')return renderPlainText(source,locked||editing)
  const toc=[],references=new Map()
@@ -120,6 +123,13 @@ export function render(source,locked=false,format='markdown',editing=false){
   const text=s.slice(2,end)
   if(/[\n*\x60]|[\\\s]$/.test(text))return
   return {type:'strong',raw:s.slice(0,end+2),text,tokens:this.lexer.inlineTokens(text)}
+ }},
+ {name:'postReference',level:'inline',start:s=>s.indexOf('[['),tokenizer(s){
+  const m=/^\[\[(w[a-f0-9]{24})(?:#(s[1-9]\d{0,5}))?\]\]/.exec(s)
+  if(m)return {type:'postReference',raw:m[0],id:m[1],heading:m[2]}
+ },renderer(t){
+  if(locked&&!editing&&!localPreview)return '글 링크'
+  return '<a href="#qx-'+t.id+(t.heading?'-'+t.heading:'')+'" rel="noopener">'+esc(t.raw)+'</a>'
  }},
  {name:'equationReference',level:'inline',start:s=>s.indexOf('\\eqref{'),tokenizer(s){
   const m=/^\\eqref\{([\w:.-]+)\}/.exec(s)

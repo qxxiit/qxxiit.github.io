@@ -312,15 +312,19 @@ function addReaderActions(post,box,note){
  const index=series.indexOf(post)
  const via=post.series?'notes.html?series='+encodeURIComponent(post.series):'notes.html?course='+encodeURIComponent(post.tag)+'&sort=old'
  const group=make('section','morePosts'),label=go(via,(post.series||post.tag)+'  ·  '+(index+1)+' / '+series.length+'   전체 보기 →','seriesHead')
- const pair=make('div','adjacent');group.append(label,pair)
+ const pair=make('div','adjacent');group.append(label)
+ const connections=q('.reading article>.articleConnections')
+ const manual=new Set(all('.reading article>.articleConnections .readingPath a').map(a=>a.getAttribute('href').split('#')[0]))
  for(const step of [-1,1]){
   const p=series[index+step]
-  if(!p)continue
+  if(!p||manual.has(p.url))continue
   const a=go(p.url,'',step<0?'older':'newer')
   a.append(make('small','',step<0?'← 이전 글':'다음 글 →'),make('strong','',p.title))
   pair.append(a)
  }
- box.after(group)
+ if(pair.childElementCount)group.append(pair)
+ const end=connections||box
+ end.after(group)
 }
 function hitBadge(post){
  if(post.showHits===false||q('.reading article[data-hits="off"]'))return
@@ -495,7 +499,95 @@ if(scoreList){
  window.addEventListener('hashchange',reveal)
  window.addEventListener('pageshow',reveal)
 }
-if(current?.slug==='tistory-33'&&window.catalog.some(p=>p.url?.startsWith('studio.html#score-'))){
+if(current?.hasScoreArchive&&window.catalog.some(p=>p.url?.startsWith('studio.html#score-'))){
  const original=q('.reading article>.prose')
  original?.before(go('studio.html#scores','Studio에서 악보 검색 ↗','studioBrowse'))
 }
+
+// Keep actual anchors for navigation, copying URLs and opening another tab.
+// All preview text is already on the page; hovering never loads a destination.
+function postPreviews(links){
+ if(!links.length)return
+ const tip=make('div','postPreview'),sheet=make('dialog','postPreview')
+ const title=make('strong'),summary=make('p'),content=make('div','previewContent')
+ const hint=make('small','','Space 미리보기 · Enter 글 열기')
+ const actions=make('div','previewActions'),close=make('button','','닫기'),open=go('','글 열기 →')
+ tip.setAttribute('role','tooltip');tip.hidden=true
+ title.id='previewTitle';summary.id='previewSummary'
+ content.append(title,summary)
+ sheet.setAttribute('aria-labelledby',title.id)
+ sheet.setAttribute('aria-describedby',summary.id)
+ actions.append(close,open);sheet.append(actions)
+ document.body.append(tip,sheet)
+ const compact=matchMedia('(max-width:650px), (hover:none)')
+ let active=null,leaving,showing=false
+ function hide(){
+  clearTimeout(leaving)
+  tip.hidden=true;active=null
+ }
+ function leave(){
+  clearTimeout(leaving)
+  leaving=setTimeout(()=>{if(!active?.matches(':focus-visible'))hide()},180)
+ }
+ function place(){
+  if(!active)return
+  const r=active.getBoundingClientRect(),box=tip.getBoundingClientRect()
+  if(r.bottom<0||r.top>innerHeight)return hide()
+  const below=r.bottom+8,above=r.top-box.height-8
+  const y=below+box.height<=innerHeight-12||above<12?below:above
+  tip.style.left=Math.max(12,Math.min(r.left,document.documentElement.clientWidth-box.width-12))+'px'
+  tip.style.top=Math.max(12,Math.min(y,innerHeight-box.height-12))+'px'
+ }
+ function show(a,modal=false){
+  if(showing)return
+  hide()
+  title.textContent=a.dataset.previewTitle
+  summary.textContent=a.dataset.previewSummary||''
+  summary.hidden=!summary.textContent
+  if(modal){
+   showing=true
+   open.href=a.href
+   sheet.prepend(content)
+   sheet.showModal()
+  }else{
+   active=a
+   hint.hidden=!a.matches(':focus-visible')
+   tip.replaceChildren(content,hint)
+   tip.hidden=false
+   place()
+  }
+  content.scrollTop=0
+ }
+ for(const a of links){
+  a.setAttribute('aria-description',[a.dataset.previewSummary,'스페이스 바로 미리보기'].filter(Boolean).join(' '))
+  a.setAttribute('aria-keyshortcuts','Space')
+  a.onpointerenter=ev=>{if(ev.pointerType==='mouse')show(a)}
+  a.onpointerleave=leave
+  a.onfocus=()=>{if(a.matches(':focus-visible'))show(a)}
+  a.onblur=()=>{if(active===a)hide()}
+  a.onkeydown=ev=>{
+   if(ev.key!==' '||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey||!sheet.showModal)return
+   ev.preventDefault();show(a,true)
+  }
+  a.onclick=ev=>{
+   if(ev.button!==0||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey||!sheet.showModal)return
+   if(ev.pointerType==='touch'||ev.pointerType==='pen'||(ev.detail&&compact.matches)){
+    ev.preventDefault();show(a,true)
+   }else hide()
+  }
+ }
+ tip.onpointerenter=()=>clearTimeout(leaving)
+ tip.onpointerleave=leave
+ close.onclick=open.onclick=()=>sheet.close()
+ sheet.onclose=()=>{showing=false}
+ sheet.onclick=ev=>{
+  if(ev.target!==sheet)return
+  const r=sheet.getBoundingClientRect()
+  if(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom)sheet.close()
+ }
+ document.addEventListener('keydown',ev=>{if(ev.key==='Escape')hide()})
+ window.addEventListener('scroll',place,{capture:true,passive:true})
+ window.addEventListener('resize',place)
+ window.addEventListener('pagehide',()=>{hide();if(sheet.open)sheet.close()})
+}
+if(current&&q('.reading'))postPreviews(all('.reading article a.post-link[data-preview-title][href]'))

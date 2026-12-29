@@ -246,6 +246,7 @@ function refresh(startup=false){
    el('backupHint').hidden=info.backupAvailable!==false
    entries=items;trashRows=trash;auth=info;connection();drawLibrary()
    trashPanel.refresh()
+   postEditor.refresh()
   }while(readAgain)
  })().finally(()=>{readingList=null})
  return readingList
@@ -257,7 +258,7 @@ window.libraryChanged=({action,key})=>{
   if(current?.key===key){
    // No delayed save, history preview or publication may resurrect this copy.
    if(afterLogin!=='layout')afterLogin=false
-   for(const id of ['confirm','historyDialog','copyAs'])if(el(id).open)el(id).close()
+   for(const id of ['confirm','historyDialog','copyAs','linkWarning'])if(el(id).open)el(id).close()
    document.querySelector('dialog.qxInsert[open]')?.close()
    closeManuscript('다른 창에서 삭제한 글입니다.')
    toast('다른 창에서 이 글을 삭제했어요.')
@@ -282,7 +283,8 @@ function scope(){
   next==='protected'?'글별 비밀번호로 잠금 · 링크로 공유':'공개 발행 시 누구나 읽을 수 있어요.'
  el('scope').title=el('scope').textContent
  el('publish').textContent=transition?scopeNames[next]+'로 발행':locked?'비밀번호 설정 및 발행':current.live?'수정 발행':'발행'
- el('slug').disabled=!!current.slugFixed
+ el('slug').disabled=locked
+ postEditor.sync()
  properties.sync()
  el('view').hidden=el('copy').hidden=!current.link
  for(const button of [el('copy'),el('view')])button.title=was?'현재 발행된 '+scopeNames[was]+' 글의 링크':''
@@ -415,11 +417,11 @@ const properties=(()=>{
  }
  function addressProblem(){
   const slug=el('slug').value
-  if(el('visibility').value!=='public'||current?.slugFixed)return ''
+  if(el('visibility').value!=='public')return ''
   if(!slug)return '발행할 때 사용할 주소를 입력하세요.'
   if(!/^[a-z0-9][a-z0-9-]{0,79}$/.test(slug))return '영문 소문자, 숫자, 하이픈으로 80자까지 입력하세요. 첫 글자는 영문이나 숫자여야 해요.'
   if(['index','notes','research','playground','studio','about','editor','locked','passwords','cv','404'].includes(slug)||
-     entries.some(p=>p.key!==current?.key&&liveScopeOf(p)==='public'&&p.slug===slug))return '이미 사용 중인 주소예요. 다른 주소를 입력하세요.'
+     entries.some(p=>p.key!==current?.key&&liveScopeOf(p)==='public'&&(p.liveSlug||p.slug)===slug))return '이미 사용 중인 주소예요. 다른 주소를 입력하세요.'
   return ''
  }
  // Use the same source format and display copy as the site generator.
@@ -435,7 +437,8 @@ const properties=(()=>{
   el('summaryCount').textContent=size(summary)+'자'
   el('fillSummary').hidden=!!summary
   const issue=addressProblem()
-  el('slugNote').textContent=issue||(current.slugFixed?'기존 링크를 유지하려고 주소를 고정했어요.':'영문 소문자와 숫자, 하이픈을 쓸 수 있어요.')
+  el('slugNote').textContent=issue||'영문 소문자와 숫자, 하이픈을 쓸 수 있어요.'
+  postEditor.slugImpact()
   el('slugNote').classList.toggle('propertyAlert',!!issue)
   el('slug').setAttribute('aria-invalid',String(!!issue))
   el('publicInfo').textContent=locked?'글 속성도 본문과 함께 암호화돼요. 잠긴 글은 조회수를 집계하지 않아요.':
@@ -452,7 +455,7 @@ const properties=(()=>{
   el('summary').focus();el('summary').select();refreshPreview();change()
  }
  el('slug').addEventListener('paste',e=>{
-  if(el('slug').disabled)return
+  if(el('slug').disabled||el('slug').readOnly)return
   const match=e.clipboardData?.getData('text/plain').trim().match(/^https?:\/\/qxxiit\.github\.io\/([a-z0-9-]+)\.html(?:[?#].*)?$/i)
   if(match){e.preventDefault();el('slug').value=match[1].toLowerCase();change();refreshPreview()}
  })
@@ -531,7 +534,7 @@ function expand(text){
 }
 function paintManuscript(box,text,doc,local=false){
  try{
-  box.innerHTML=render(text,true,local?writingFormat:doc.format).html
+  box.innerHTML=render(text,true,local?writingFormat:doc.format,false,true).html
   for(const img of box.querySelectorAll('img[data-private]')){
    const ref=img.dataset.private
    if(local&&images.has(ref))img.src=images.get(ref)
@@ -544,6 +547,7 @@ function paintManuscript(box,text,doc,local=false){
    }
    img.removeAttribute('data-private')
   }
+  postEditor.decorate(box)
   hydrate(box)
  }catch{box.textContent='원고에 표시할 수 없는 부분이 있어요. 서식을 확인하세요.'}
 }
@@ -571,7 +575,7 @@ function preview(){
 function record(){
  const data=Object.fromEntries(fields.filter(k=>k!=='body').map(k=>[k,el(k).value]))
  const content=isVisual()?(original&&!visual.changed?original:{format:'rich',body:visual.expanded()}):{format:writingFormat,body:expand(el('body').value)}
- return {...data,...content,...properties.values(),key:current.key,rev:current.rev,visibility:el('visibility').value,secret:el('visibility').value!=='public'}
+ return {...data,...content,...properties.values(),...postEditor.values(),key:current.key,rev:current.rev,visibility:el('visibility').value,secret:el('visibility').value!=='public'}
 }
 function cancelAutosave(){
  clearTimeout(timer);clearTimeout(checkpoint);checkpoint=null
@@ -659,6 +663,7 @@ function enterVisual(format,body,doc){
 function closeManuscript(message){
  cancelAutosave();clearTimeout(previewTimer);closeSearch()
  current=original=painted=null;dirty=false;images.clear();version++
+ postEditor.reset(null)
  focused=false;el('shell').classList.remove('focused');el('exitFocus').hidden=true
  visual.load('{"v":1,"children":[]}','rich')
  for(const f of fields)el(f).value=''
@@ -674,6 +679,7 @@ function closeManuscript(message){
 function show(p){
  cancelAutosave();el('saveState').removeAttribute('title')
  clearTimeout(previewTimer);current=p;dirty=false
+ postEditor.reset(p)
  painted=null;hideMenus();closeSearch()
  images.clear();el('preview').replaceChildren()
  try{
@@ -785,9 +791,10 @@ async function connect(kind){
   auth.connected=res.connected
   connection();el('login').close();toast('GitHub에 연결했습니다.')
   if(afterLogin==='layout')layoutStatus('GitHub 연결을 마쳤어요. 변경 사항 발행을 선택하세요.')
-  else if(afterLogin==='trash')trashPanel.confirmMove()
-  else if(afterLogin)confirmPublication()
+  else if(afterLogin==='trash')await trashPanel.confirmMove()
+  else if(afterLogin&&await postEditor.beforePublication())confirmPublication()
  }catch(error){
+  if(!el('login').open){report(error);return}
   el('loginState').textContent=error.message;el('methods').hidden=false
  }finally{loginBusy=false;el('back').disabled=false;el('device').hidden=true;el('device').textContent=''}
 }
@@ -837,6 +844,7 @@ const beginPublish=safeAction(async()=>{
  }
  const issue=properties.addressProblem()
  if(issue){properties.open('slug');toast(issue);return}
+ if(!await postEditor.beforePublication())return
  if(!auth.connected)openLogin(true)
  else confirmPublication()
  }finally{working=false}
@@ -973,15 +981,20 @@ el('search').onkeydown=el('items').onkeydown=async e=>{
 }
 for(const id of ['preview','oldBody'])el(id).onclick=e=>{if(e.target.closest('a'))e.preventDefault()}
 for(const f of fields)el(f).oninput=change
-function chooseScope(next){
+const chooseScope=safeAction(async next=>{
  if(!current||working||publishing||!Object.hasOwn(scopeNames,next)||next===el('visibility').value)return
+ if(el('visibility').value==='public'&&next!=='public'){
+  working=true
+  try{if(!await postEditor.beforeLock())return}
+  finally{working=false}
+ }
  el('visibility').value=next
- if(next==='public'&&!el('slug').value&&!current.slugFixed){
+ if(next==='public'&&!el('slug').value){
   const bytes=crypto.getRandomValues(new Uint8Array(6))
   el('slug').value='post-'+Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('')
  }
  scope();change()
-}
+})
 for(const b of el('accessModes').querySelectorAll('button'))b.onclick=()=>chooseScope(b.dataset.scope)
 el('resetScope').onclick=()=>chooseScope(liveScopeOf(current)||openedScope)
 el('visibility').onchange=()=>{scope();change()}
@@ -993,7 +1006,9 @@ const autoMath=qxAutoButton(el('autoMath'),window.initialAutoMath!==false,enable
  toast(enabled?'자동 수식 켜짐 · LaTeX 뒤에 Space 또는 Tab을 누르세요.':'자동 수식 꺼짐 · 수식은 ⇧⌘M으로 넣을 수 있어요.')
 })
 const markdownMath=qxMarkdownMath(autoMath,replaceSelection)
+const postEditor=createPostEditor()
 const visual=createVisual({autoMath,paper:el('visualBody'),bar:el('visualBar'),notify:toast,onChange:change,
+ describeLink:postEditor.describe,
  onFiles:files=>files?addImages([...files]).catch(report):el('pick').click()})
 let focused=false,previousMode='split',importingImages=false
 const menuTrigger='.dropdown > [aria-controls]'
@@ -1418,7 +1433,7 @@ el('restore').onclick=safeAction(async()=>{
   toast('잠긴 버전은 공개되지 않게 잠금 초안으로 복원합니다.')
  }
  for(const f of fields)if(f!=='slug')doc[f]=prior[f]||''
- for(const f of ['keywords','series','part','showToc','showHits'])doc[f]=prior[f]
+ for(const f of ['keywords','series','part','showToc','showHits','readBefore','readNext'])doc[f]=prior[f]
  el('historyDialog').close()
  show(doc);change();await flush()
  toast('이전 버전을 초안으로 저장했어요.')
@@ -1489,7 +1504,11 @@ const trashPanel=(()=>{
  }
  function confirm(action,p){
   const purge=action==='purgeTrash',live=!purge&&liveScopeOf(p)
-  choice={action,p}
+  el('trashLinks').hidden=purge
+  // Show the affected posts before asking the author to sign in. This
+  // choice can only start login. It cannot authorize any later deletion.
+  const needsLogin=!!live&&!auth.connected
+  choice={action,p,needsLogin}
   el('trashScope').textContent=purge?'휴지통 · '+label(p):live?'현재 블로그 · '+scopeNames[live]:scopeNames[scopeOf(p)]+' · 미발행'
   el('trashQuestion').textContent=purge?'이 Mac에서 영구 삭제할까요?':live?'블로그에서 내리고 휴지통으로 옮길까요?':'휴지통으로 옮길까요?'
   el('trashTitle').textContent=title(p)
@@ -1502,14 +1521,15 @@ const trashPanel=(()=>{
    live?(live==='public'?'공개했던 제목과 본문은 Git 기록에 남습니다. ':'암호화된 발행본은 Git 기록에 남습니다. ')+
     '휴지통에서 복원하면 이 Mac에 초안으로만 돌아와요. 블로그에 다시 올리려면 별도로 발행하세요.':
    '사이드바의 휴지통에서 언제든 초안으로 복원할 수 있어요.'
-  el('trashGuard').hidden=!purge&&!live
+  if(needsLogin)el('trashImpact').textContent='발행한 글을 블로그에서 내리려면 GitHub 연결이 필요해요. 연결 후 이동 여부를 다시 확인합니다.'
+  el('trashGuard').hidden=needsLogin||!purge&&!live
   el('trashApprovalText').textContent=purge?'이 Mac에서 삭제한 원고를 복구할 수 없음을 확인했어요.':'현재 발행된 글을 블로그에서도 내릴게요.'
   approval.checked=false;enable()
-  apply.textContent=purge?'영구 삭제':live?'블로그에서 내리고 이동':'휴지통으로 이동'
+  apply.textContent=needsLogin?'GitHub 연결하기 ↗':purge?'영구 삭제':live?'블로그에서 내리고 이동':'휴지통으로 이동'
   reportTo(result,'');ask.showModal()
  }
- function confirmMove(){
-  if(!current)return
+ async function confirmMove(){
+  if(!current||!await postEditor.beforeMove())return
   const row=entries.find(p=>p.key===current.key)
   confirm('trash',{key:current.key,rev:current.rev??0,version:current.version,title:current.title,
    suggestedTitle:row?.suggestedTitle,link:current.link,live:current.live,liveVisibility:liveScopeOf(current),visibility:scopeOf(current)})
@@ -1522,11 +1542,7 @@ const trashPanel=(()=>{
    if(current)properties.commitKeywords()
    await flush()
    if(move){
-    if(!current)return
-    if(current.live&&!auth.connected){
-     openLogin('trash')
-     el('authText').textContent='발행한 글을 블로그에서 내리려면 GitHub 연결이 필요해요. 연결 후 이동 여부를 다시 확인합니다. '+el('authText').textContent
-    }else confirmMove()
+    await confirmMove()
    }else{
     search.value='';list.replaceChildren();el('trashEmpty').hidden=true
     reportTo(status,'휴지통을 불러오는 중…');dialog.showModal()
@@ -1581,7 +1597,12 @@ const trashPanel=(()=>{
  approval.onchange=enable
  apply.onclick=()=>{
   if(!choice||apply.disabled||!ask.open)return
-  const {action,p}=choice
+  const {action,p,needsLogin}=choice
+  if(needsLogin){
+   ask.close()
+   if(current?.key===p.key)openLogin('trash')
+   return
+  }
   return run(()=>mutate(action,p))
  }
  ask.oncancel=dialog.oncancel=e=>{if(active)e.preventDefault()}
@@ -1593,7 +1614,7 @@ const trashPanel=(()=>{
  ask.onclose=()=>{
   if(ask.open)return
   choice=null
-  if(!dialog.open&&!working&&current)el('fileButton').focus()
+  if(!dialog.open&&!el('login').open&&!working&&current)el('fileButton').focus()
  }
  dialog.onclose=()=>{if(!dialog.open&&!working)el('libraryButton').focus()}
  return {
@@ -1694,7 +1715,7 @@ window.finishEditing=async token=>{
  const focus=document.activeElement
  const busy=working||publishing||loginBusy||layoutBusy||importingImages||importingFile||
   layoutComposing||composingFields.has(focus)||document.querySelector('dialog.qxInsert[open]')||
-  [...pending.values()].some(p=>!['save','saveHome','list','revision','demoTemplates'].includes(p.action))
+  [...pending.values()].some(p=>!['save','saveHome','list','revision','demoTemplates','linkIndex'].includes(p.action))
  if(busy){
   toast('진행 중인 작업이나 입력을 마친 뒤 다시 닫아 주세요.')
   post('close',{saved:false,token})

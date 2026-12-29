@@ -1,0 +1,34 @@
+/* Internal links, alongside the manuscript and in the publish dialogs. */
+#bottom #showLinks{flex:none;padding:3px 7px;white-space:nowrap;font:550 12px var(--sans);color:var(--red)}
+#showLinks:hover,#settings #postLinks[open] summary{background:var(--accent-soft)}
+#linkCount,#mentionCount{font-variant-numeric:tabular-nums}
+#postLinks{margin-bottom:14px;border-bottom:1px solid var(--line);padding-bottom:10px}
+#postLinks summary{cursor:pointer;font-weight:600;padding:6px 8px;border-radius:6px}
+#postLinks summary:focus-visible{outline:2px solid var(--red)}
+#mentionCount{color:var(--red);margin-left:3px}
+#postLinks .propertyPair{display:flex;flex-direction:column;gap:6px}
+#postLinks select{display:block;width:100%;min-width:0;padding:7px;background:var(--field);border:1px solid var(--line);font-size:12px;text-overflow:ellipsis}
+#mentions,.impactList{max-height:18vh;overflow:auto;font:12px/1.45 var(--sans);margin:7px 0;color:var(--muted)}
+.mentionRow{display:block;font:12px/1.5 var(--sans);text-align:start;padding:4px 6px;width:100%;color:var(--ink);overflow-wrap:anywhere}
+.mentionRow strong,.mentionRow small,#linkIssues>span{display:block}
+.mentionRow small{font-size:11px;color:var(--muted)}
+#mentions button:focus-visible{outline-offset:-2px}
+#linkIssues>span{overflow-wrap:anywhere}
+.linkImpact{font:12px/1.55 var(--sans);margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;color:var(--ink);background:var(--field)}
+.linkImpact>strong,#visualBody a[href^="#qx-"],#preview a[href^="#qx-"]{color:var(--red)}
+:is(#visualBody,#preview) a[href^="#qx-"]{text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+:is(#visualBody,#preview) a.lostLink{text-decoration-style:wavy}
+#postPicker{position:fixed;z-index:15;width:min(360px,100vw - 16px);background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px #241b151f;padding:4px;font:13px/1.5 var(--sans)}
+#postOptions{max-height:214px;overflow:auto;overscroll-behavior:contain;padding:3px}
+#postOptions [role=option]{display:flex;align-items:baseline;gap:12px;justify-content:space-between;padding:6px 8px;border-radius:6px;cursor:pointer}
+#postOptions [aria-selected=true]{color:var(--red);background:var(--accent-soft)}
+#postOptions [aria-selected=false]:hover{background:var(--soft)}
+#postOptions :is(span,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+#postOptions small{max-width:44%;color:var(--muted);font-size:11px;flex:none}
+#postPicker .pickerHelp{font-size:11px;color:var(--muted);border-top:1px solid var(--line);padding:5px 8px 2px}
+@container (max-width:750px){
+ #bottom{padding-inline:10px;gap:3px}
+ #bottom #scope{min-width:0;margin-right:0}
+ #bottom #length{white-space:nowrap}
+ #bottom #outline{max-width:90px}
+}

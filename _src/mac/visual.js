@@ -7,7 +7,7 @@ import {checkRichManuscript} from './writing.mjs'
 
 // The editable DOM is a view. Only structured text, constrained formatting
 // and explicit widgets are saved. Never save HTML, a live demo or form state.
-export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=false,autoMath=()=>true}){
+export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=false,autoMath=()=>true,describeLink}){
  const $=s=>bar.querySelector(s), make=(name,cls)=>{const e=document.createElement(name);if(cls)e.className=cls;return e}
  const atom='[data-qx-node]',block='p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,td,th,figcaption,div'
  const fileData=/^data:image\/(?:png|webp|jpeg|gif|avif);base64,[A-Za-z0-9+/]+={0,2}$/i
@@ -15,7 +15,8 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
  const accepted=new Set('p div h1 h2 h3 h4 h5 h6 strong em u s b i del span sup sub blockquote pre code a ol ul li hr br table caption thead tbody tfoot small tr td th mark figure figcaption aside img'.split(' '))
  const styles=['fontFamily','fontSize','fontWeight','fontStyle','color','backgroundColor','textAlign','lineHeight','textDecoration','marginLeft','whiteSpace']
  const families=new Map(richFonts.map(name=>[name.toLowerCase(),name]))
- const linkOK=s=>!/["'<>\\\s]/.test(s)&&/^(?:https?:\/\/|mailto:|#|\.?\/(?!\/))/i.test(s||'')
+ const linkChildrenOnDisk=new WeakMap()
+ const linkOK=s=>!/["'<>\\\s]/.test(s)&&/^(?:https?:\/\/|mailto:|#|\.?\/(?!\/)|[a-z0-9][a-z0-9-]*\.html(?=[?#]|$))/i.test(s||'')
  let assets={},files=new Map(),range=null,chosen=null,cell=null,busy=false,composing=false,modified=false
  let back=[],forward=[],groupEnd=0,lastInput='',cached=null,slot=null
  const nodeOf=n=>n?.nodeType===1?n:n?.parentElement
@@ -85,7 +86,7 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
    }
    if(tag==='strike')tag='s'
    if(tag==='font')tag='span'
-   const children=readNodes(e,expand,pasted,depth+1)
+   const children=linkChildrenOnDisk.get(e)??readNodes(e,expand,pasted,depth+1)
    if(!accepted.has(tag)){out.push(...children);continue}
    if(e.classList.contains('scroll')&&e.firstElementChild?.matches('table')){out.push(...children);continue}
    const obj={tag},style=styleFor(e)
@@ -120,6 +121,12 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
  }
  function prepare(root){
   root.querySelectorAll('pre>button.copy,pre>small').forEach(e=>e.remove())
+  // Keep generated labels out of history, dirty checks and the saved source.
+  if(describeLink)for(const link of root.querySelectorAll('a[href^="#qx-"]')){
+   linkChildrenOnDisk.set(link,readNodes(link))
+   link.contentEditable='false'
+   describeLink(link)
+  }
   for(const img of root.querySelectorAll('img[data-private]')){
    const ref=stash(img.dataset.private)
    img.dataset.qxSrc=ref;delete img.dataset.private
@@ -229,7 +236,7 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
   finally{busy=false;touched()}
  }
  function textNodes(){
-  const walk=document.createTreeWalker(paper,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement.closest(atom+',button,style,svg')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT})
+  const walk=document.createTreeWalker(paper,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement.closest(atom+',button,style,svg,a[contenteditable=false]')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT})
   const items=[]
   while(walk.nextNode())items.push(walk.currentNode)
   return items
