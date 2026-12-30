@@ -2,11 +2,12 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import katex from '../vendor/katex.mjs'
-import {qxMathSource,qxMathTab,qxChartFromGrid,qxGridPaste} from './insert.js'
+import {qxMathNode,qxMathSource,qxMathTab,qxChartFromGrid,qxGridPaste} from './insert.js'
+import {validateRich} from '../assets/rich.mjs'
 import {chartHTML,chartSpecValid} from '../assets/charts.mjs'
 
 test('Math accents never match the editor action button styles in either theme',()=>{
- for(const tex of ['\\hat{x}_0','\\widehat{xy}','\\bar X','\\vec v','\\tilde z','\\dot x','\\ddot y']){
+ for(const tex of ['\\bar{\\alpha}_t','\\hat{x}_0','\\widehat{xy}','\\bar X','\\vec v','\\tilde z','\\dot x','\\ddot y']){
   const html=katex.renderToString(tex,{trust:false,throwOnError:true})
   assert.match(html,/<span class="mord accent">/)
  }
@@ -15,6 +16,24 @@ test('Math accents never match the editor action button styles in either theme',
  const rules=selectors.filter(s=>/\.accent\b/.test(s)&&!s.includes(':not(.accent)'))
  assert.ok(rules.some(s=>s.trim()==='button.accent'))
  for(const rule of rules)assert.match(rule,/\bbutton\.accent\b/)
+})
+
+test('Multiline LaTeX and long expressions survive a rich round trip without truncation',()=>{
+ const raw=tex=>[{type:'latex',values:[tex]}]
+ const formula='\\begin{aligned}\n\\bar{\\alpha}_t &= a \\\\\n\\hat{x}_0 &= b\n\\end{aligned}'
+ const roundTrip=node=>validateRich(JSON.stringify({v:1,children:[node]})).children[0]
+ for(const tex of [formula,'x+'.repeat(1024)+'y','x+'.repeat(2047)+'xy']){
+  const node=roundTrip(qxMathNode(raw(tex),true))
+  assert.equal(node.tex,tex)
+  assert.equal(node.block,true)
+  assert.equal(qxMathSource(node.parts??raw(node.tex)),tex)
+  if(tex===formula){
+   assert.deepEqual(node.parts,raw(tex))
+   assert.match(katex.renderToString(tex,{displayMode:true,throwOnError:true}),/class="mord accent"/)
+  }
+ }
+ assert.throws(()=>qxMathNode(raw('a'.repeat(4097)),false),/4,096/)
+ assert.throws(()=>qxMathNode([...raw('x'.repeat(2048)),...raw('y'.repeat(2048))],false),/4,096/)
 })
 
 test('Visual equation fields compose without requiring commands from the author',()=>{
@@ -72,6 +91,19 @@ test('Equation Tab expands nested templates without storing markers or losing su
  assert.equal(field.selectionStart,field.value.indexOf('+z'))
  assert.equal(field.changes,3)
  assert.ok(!field.tab())
+})
+test('Equation Tab preserves surrounding lines and supports accented symbols in a textarea',()=>{
+ const prefix='a = b \\\\\n',tail='_t\n+ c'
+ const field=equationInput(prefix+'\\bar'+tail,prefix.length+4)
+ field.maxLength=-1
+ assert.ok(!field.tab(),'Do not expand across an existing subscript')
+ const clean=equationInput(prefix+'\\bar\n+ c',prefix.length+4)
+ clean.maxLength=-1
+ assert.ok(clean.tab())
+ clean.setRangeText('\\alpha')
+ assert.ok(clean.tab())
+ clean.setRangeText('_t')
+ assert.equal(clean.value,prefix+'\\bar{\\alpha}'+tail)
 })
 test('Equation bounds advance through both limits before handing Tab back to the browser',()=>{
  for(const command of ['\\int','\\sum','\\prod']){

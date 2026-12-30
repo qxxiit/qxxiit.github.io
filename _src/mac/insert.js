@@ -70,7 +70,7 @@ export function openInsert(kind,existing,done){
  document.body.append(dialog);dialog.showModal()
  const initial=body.querySelector('[autofocus]')||body.querySelector('input[type=text],textarea,select')
  initial?.focus()
- if(initial?.type==='text')initial.select()
+ if(initial?.type==='text'||kind==='math'&&initial?.type==='textarea')initial.select()
  return dialog
 }
 
@@ -136,12 +136,13 @@ function qxMathField(s){
 }
 export function qxMathSource(parts){
  if(!Array.isArray(parts)||!parts.length||parts.length>32)qxError('수식은 최대 32개 요소로 만들 수 있어요.')
- return parts.map(({type,values})=>{
+ const tex=parts.map(({type,values})=>{
   if(!Object.hasOwn(qxMathTypes,type)||!Array.isArray(values)||values.length!==qxMathTypes[type][1].length||
-   values.some(v=>typeof v!=='string'||v.length>2048||!v.trim()))qxError('비어 있는 수식 칸을 채워 주세요.')
+   values.some(v=>typeof v!=='string'||!v.trim()))qxError('비어 있는 수식 칸을 채워 주세요.')
+  if(values.some(v=>v.length>4096))qxError('수식은 4,096자까지 지원합니다.')
+  if(type==='latex')return values[0]
   const [a,b,c,d]=values.map(qxMathField)
   switch(type){
-   case 'latex':return values[0]
    case 'fraction':return '\\frac{'+a+'}{'+b+'}'
    case 'power':return '{'+a+'}^{'+b+'}'
    case 'index':return '{'+a+'}_{'+b+'}'
@@ -153,11 +154,23 @@ export function qxMathSource(parts){
    default:return a
   }
  }).join(' ').trim()
+ if(tex.length>4096)qxError('수식은 4,096자까지 지원합니다.')
+ return tex
+}
+export function qxMathNode(parts,block){
+ const node={tag:'math',tex:qxMathSource(parts),block}
+ // Older rich documents allow at most 2,048 characters per template field.
+ // A longer expression reopens as a single editable LaTeX source.
+ if(parts.every(p=>p.values.every(v=>v.length<=2048)))node.parts=structuredClone(parts)
+ return node
 }
 function qxMathForm(body,old,report,submit){
  let parts=old.tex?[{type:'latex',values:[String(old.tex)]}]:[{type:'input',values:['']}]
  try{if(old.tex&&qxMathSource(old.parts)===old.tex)parts=structuredClone(old.parts)}catch{}
  const preview=qxEl('div','ix-equation'),rows=qxEl('div','ix-mathRows')
+ preview.tabIndex=0
+ preview.setAttribute('role','region')
+ preview.setAttribute('aria-label','수식 미리보기')
  const placement=qxChoices([['block','독립 수식'],['inline','문장 안에']],old.block===false?'inline':'block',update)
  placement.setAttribute('aria-label','수식 위치')
  const symbols=qxEl('div','ix-symbols')
@@ -167,14 +180,13 @@ function qxMathForm(body,old,report,submit){
   if(parts.length===1&&parts[0].type==='input'&&!parts[0].values[0].trim()){
    preview.append(qxHint('아래에서 원하는 모양을 고르거나 식을 입력하세요.'));return
   }
-  let tex
-  try{tex=qxMathSource(parts)}catch(e){preview.append(qxHint(e.message));return}
-  if(tex.length>4096){report('수식은 4,096자까지 지원합니다.');return}
   const block=placement.value==='block'
+  let node
+  try{node=qxMathNode(parts,block)}catch(e){preview.append(qxHint(e.message));return}
   try{
-   preview.innerHTML=katex.renderToString(tex,{displayMode:block,throwOnError:true,trust:false,maxSize:20,maxExpand:600,strict:'ignore',
+   preview.innerHTML=katex.renderToString(node.tex,{displayMode:block,throwOnError:true,trust:false,maxSize:20,maxExpand:600,strict:'ignore',
     macros:{...lectureMacros}})
-   state={tag:'math',tex,block,parts:structuredClone(parts)};submit.disabled=false
+   state=node;submit.disabled=false
   }catch{preview.append(qxHint('식을 완성하면 미리보기가 나타납니다. 괄호와 입력값을 확인하세요.'))}
  }
  function draw(index){
@@ -190,7 +202,11 @@ function qxMathForm(body,old,report,submit){
    remove.setAttribute('aria-label',title+' 지우기')
    const row=qxEl('div','ix-mathRow',qxEl('b','',title),grid,remove)
    for(const [j,label]of labels.entries()){
-    const input=qxInput(part.values[j],{maxLength:2048,placeholder:part.type==='input'?'예) y = 2x + 1':part.type==='latex'?'예) \\frac{1}{2}':''})
+    // Do not truncate pasted TeX. Validate the entire expression in update().
+    const input=part.type==='input'||part.type==='latex'
+     ?Object.assign(qxEl('textarea'),{value:part.values[j],rows:3,wrap:'soft',spellcheck:false,
+       autocapitalize:'off',autocomplete:'off',placeholder:part.type==='input'?'예) y = 2x + 1':'예) \\frac{1}{2}'})
+     :qxInput(part.values[j],{maxLength:2048})
     input.onfocus=()=>{active=input}
     input.onblur=()=>qxMathStops.delete(input)
     input.onkeydown=qxMathTab
@@ -201,7 +217,7 @@ function qxMathForm(body,old,report,submit){
    rows.append(row)
   }
   update()
-  const field=rows.children[index]?.querySelector('input')
+  const field=rows.children[index]?.querySelector('input,textarea')
   if(field){field.focus();field.select()}
  }
  function add(type){
@@ -215,7 +231,7 @@ function qxMathForm(body,old,report,submit){
  for(const [type,[label]]of Object.entries(qxMathTypes))templates.append(qxAction(label,()=>add(type)))
  for(const symbol of ['+','−','=','(',')',...Object.keys(qxSymbols)]){
   const b=qxAction(symbol,()=>{
-   if(!active||!active.isConnected)active=rows.querySelector('input')
+   if(!active||!active.isConnected)active=rows.querySelector('input,textarea')
    active.focus()
    const text=symbol==='−'?'-':symbol
    active.setRangeText(text,active.selectionStart,active.selectionEnd,'end')
@@ -225,7 +241,7 @@ function qxMathForm(body,old,report,submit){
   symbols.append(b)
  }
  const reset=qxAction('비우기',()=>{parts=[{type:'input',values:['']}];draw(0)})
- body.append(qxRow(placement,reset),preview,templates,rows,symbols,qxHint('\\frac, \\sqrt, \\sum 뒤에서 Tab을 누르면 괄호가 생겨요. 다시 누르면 다음 칸으로 이동합니다.'))
+ body.append(qxRow(placement,reset),preview,templates,rows,symbols,qxHint('줄바꿈은 Enter, 적용은 ⌘Enter. \\frac, \\sqrt, \\sum 뒤에서 Tab을 누르면 괄호가 생겨요. 다시 누르면 다음 칸으로 이동합니다.'))
  draw(0)
  return ()=>state
 }
