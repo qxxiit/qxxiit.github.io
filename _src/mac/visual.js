@@ -392,7 +392,8 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
  }
  function clearItem(){
   chosen?.classList.remove('qx-selected');chosen=null;cell=null
-  if(context)context.hidden=true
+  context.hidden=true
+  if(context.parentElement!==bar)bar.append(context)
  }
  function selectItem(item){
   clearItem();chosen=item
@@ -406,6 +407,8 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
   })))
   if(item.matches('img'))for(const n of [25,50,75,100])context.append(button(n+'%',()=>edit(()=>{item.dataset.width=n;item.style.width=n+'%'})))
   if(item.matches('a'))context.append(button('링크 해제',()=>edit(()=>{item.replaceWith(...item.childNodes);clearItem()})))
+  // A new toolbar row would move small formulas out from under the second click.
+  if(item.matches('.qx-math'))layout.append(context)
   context.hidden=false
  }
  function selectCell(td){
@@ -566,6 +569,7 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
  paper.addEventListener('compositionend',()=>{composing=false;touched()})
  paper.addEventListener('beforeinput',e=>{
   if(busy||composing)return
+  if(chosen?.matches('.qx-math'))clearItem()
   if(/^history(Undo|Redo)$/.test(e.inputType)){e.preventDefault();undo(e.inputType==='historyRedo');return}
   if(e.inputType==='insertFromDrop'){e.preventDefault();return}
   mark(['insertText','deleteContentBackward','deleteContentForward'].includes(e.inputType)?e.inputType:'')

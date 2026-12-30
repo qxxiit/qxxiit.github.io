@@ -41,6 +41,10 @@ dialog.qx-font-picker{position:fixed;inset:auto;width:min(344px,calc(100vw - 16p
 .qx-toolbar .qx-context{padding:2px 8px;background:var(--soft);border-radius:6px;margin:3px auto 0;max-width:895px}
 .qx-toolbar .qx-context .qx-action{height:26px;padding-inline:8px}
 .qx-toolbar .qx-context .qx-action:hover{background:var(--paper)}
+/* Keep the original group's footprint while showing equation actions. */
+.qx-toolbar .qx-group:has(>.qx-context){position:relative}
+.qx-toolbar .qx-group:has(>.qx-context)>:not(.qx-context){visibility:hidden}
+#visualBar .qx-group>.qx-context{position:absolute;inset:0;margin:0;padding:0 4px;flex-wrap:nowrap;overflow-x:auto}
 .qx-toolbar .qx-note{font-size:12px;color:var(--red,#bc4236);font-weight:600;margin-right:8px}
 .qx-toolbar[hidden],.qx-context[hidden],.qx-paper[hidden]{display:none!important}
 @container(max-width:830px){
