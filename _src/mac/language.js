@@ -108,6 +108,7 @@
   window.editorLanguage=document.documentElement.lang=code
   toggle.lang=code==='en'?'ko':'en'
   toggle.textContent=code==='en'?'한국어':'English'
+  window.publicationLanguageChanged?.()
   visit(document.body)
   if(typeof postEditor!=='undefined')postEditor.language()
   if(code==='en')observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:attrs})

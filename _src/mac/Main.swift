@@ -285,10 +285,39 @@ final class Editor: NSObject, NSApplicationDelegate {
             controller.libraryChanged(action:action,key:key)
         }
     }
+    // Only one live tab polls the blog. Keep the queue in memory and hand
+    // polling to another ready WebView if this one closes or terminates.
+    private var publicationReaders: [UUID] = []
+    func publicationReady(_ id:UUID, ready:Bool) {
+        let old = publicationReaders.first
+        if ready {
+            if !publicationReaders.contains(id) { publicationReaders.append(id) }
+        } else {
+            publicationReaders.removeAll { $0 == id }
+        }
+        if let next = publicationReaders.first, next != old {
+            controllers[next]?.web.evaluateJavaScript("window.setPublicationLeader?.(true);void 0")
+        }
+    }
+    // Relay status between the app's local WebViews without persisting it
+    // in a session or writing it into the site.
+    func relayPublication(from sender:UUID, key:String? = nil, publication:[String:Any]? = nil) {
+        let script: String
+        if let key = key {
+            let value = publication.map(jsValue) ?? "null"
+            script = "window.publicationChanged?.(\(jsValue(key)),\(value));void 0"
+        } else {
+            script = "window.reportPublication?.();void 0"
+        }
+        for controller in controllers.values where controller.id != sender {
+            controller.web.evaluateJavaScript(script)
+        }
+    }
     func remove(_ id:UUID) {
         sessions.release(id)
         let tab = controllers.removeValue(forKey:id)
         tab?.dispose()
+        publicationReady(id,ready:false)
         if tab?.restoring == true { remember() }
     }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
@@ -354,6 +383,7 @@ final class ManuscriptTab: NSObject, WKNavigationDelegate, WKScriptMessageHandle
     private(set) var startupFailed = false
     private var pausedStartup = false
     private var dirty = false
+    private var publication: TabStrip.Publication?
     private var composing = false
     private var inputSource: NSTextInputSourceIdentifier?
     private weak var responder: NSResponder?
@@ -366,7 +396,7 @@ final class ManuscriptTab: NSObject, WKNavigationDelegate, WKScriptMessageHandle
     var item: TabStrip.Item {
         let caption = manuscriptTitle.map { $0.isEmpty ? ui("제목 없음","Untitled") : $0 }
             ?? (isDocument ? ui("새 탭","New Tab") : ui("보관함","Library"))
-        return TabStrip.Item(id:id,title:caption,dirty:dirty,locked:locked)
+        return TabStrip.Item(id:id,title:caption,dirty:dirty,locked:locked,publication:publication)
     }
     private let manuscriptOrders = ["recent","newest","oldest","title"]
     var preparing: Bool { closeToken != nil }
@@ -479,6 +509,7 @@ final class ManuscriptTab: NSObject, WKNavigationDelegate, WKScriptMessageHandle
         }
     }
     func webViewWebContentProcessDidTerminate(_ webView:WKWebView) {
+        editor.publicationReady(id,ready:false)
         status = ui("편집기 응답 중단 · 원고 저장을 확인하세요","Editor stopped responding · Check your saved work")
         if let token = closeToken { finishClose(token:token,saved:false) }
     }
@@ -597,6 +628,7 @@ final class ManuscriptTab: NSObject, WKNavigationDelegate, WKScriptMessageHandle
         case "ready":
             ready = true
             restoring = false
+            editor.publicationReady(id,ready:true)
             editor.remember()
             if refreshNeeded { refreshNeeded = false; libraryChanged(action:"refresh",key:nil) }
             if let studio = pendingLayout { pendingLayout = nil; requestLayout(studio:studio) }
@@ -619,6 +651,13 @@ final class ManuscriptTab: NSObject, WKNavigationDelegate, WKScriptMessageHandle
         case "cancelClaim":
             if let key = key { editor.cancel(key,for:id) }
             return
+        case "publicationChanged":
+            guard let key = key else { return }
+            editor.relayPublication(from:id,key:key,publication:cmd["publication"] as? [String:Any])
+            return
+        case "requestPublications":
+            editor.relayPublication(from:id)
+            return
         case "activeDocument":
             if editor.activate(key,for:id) {
                 let title = (cmd["title"] as? String ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
@@ -627,6 +666,7 @@ final class ManuscriptTab: NSObject, WKNavigationDelegate, WKScriptMessageHandle
                 self.key = key
                 locked = key != nil && cmd["locked"] as? Bool != false
                 dirty = cmd["dirty"] as? Bool == true
+                publication = key == nil ? nil : TabStrip.Publication(cmd["publication"])
                 placeholder = cmd["placeholder"] as? Bool == true
                 host.refresh()
                 if previousKey != key || wasLocked != locked { editor.remember() }
@@ -695,7 +735,7 @@ final class ManuscriptTab: NSObject, WKNavigationDelegate, WKScriptMessageHandle
             status = ui("Qxxiit Editor · 원고 읽는 중","Qxxiit Editor · Reading posts")
         }
         var lanes = Set<String>()
-        if let key = key { lanes.insert(key) }
+        if let key = key, action != "checkPublications" { lanes.insert(key) }
         if ["home","saveHome","publishHome"].contains(action) {
             guard !isDocument else {
                 deliver(["id":id,"ok":false,"error":ui("보관함 창에서 페이지를 편집하세요.","Edit pages in the library window.")])

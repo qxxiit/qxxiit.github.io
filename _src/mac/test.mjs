@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {createHash,randomBytes} from 'node:crypto'
 import {desk} from './engine.mjs'
+import {deploymentWait,publicationStatus,publicationView} from './publication-state.js'
 import {publishHome} from './publisher.mjs'
 import {decrypt} from '../assets/decrypt.mjs'
 import {openSource,sealSource} from '../post-source.mjs'
@@ -1025,6 +1026,71 @@ test('Full publishing cycle against isolated Git with no network or account',asy
     assert.equal(head(),after)
    })
   }
+  await t.test('Sidebar tracks local edits, failed publication and actual Pages revisions across restarts',async()=>{
+   // Git may be ahead of Pages. Serve only the selected snapshot of this bare fixture.
+   let deployed=head(),offline=false
+   const fakeFetch=async url=>{
+    if(offline)throw Error('fixture offline')
+    try{return new Response(blob(new URL(url).pathname.slice(1),deployed))}
+    catch{return new Response(null,{status:404})}
+   }
+   const request=cmd=>desk(()=>{},remote,()=>{},fakeFetch)(cmd)
+   const {key,slug}=await request({action:'new',format:'markdown'})
+   const row=async()=> (await request({action:'list'})).items.find(p=>p.key===key)
+   const edit=async patch=>save({...await open(key),...patch})
+   const check=async()=>{
+    const {items}=await request({action:'checkPublications',keys:[key]})
+    const item=await row()
+    assert.deepEqual(items[0].publication,item.publication)
+    return item
+   }
+   const draft=await edit({...publicScope,title:'Status fixture',body:'Version one',summary:'Test summary'})
+   assert.equal(publicationStatus(await row()),'draft')
+   const unavailable=desk(()=>{},join(base,'absent.git'))
+   await assert.rejects(unavailable({action:'publish',key,rev:draft.rev,confirmExposure:true}),/GitHub/)
+   assert.equal(publicationView(await row()).label,'올리지 못함')
+   await publishPublic(key,draft.rev)
+   assert.equal(publicationStatus(await row()),'uploading')
+   const waiting=await check()
+   assert.equal(waiting.publication.result,'waiting')
+   const late=publicationView(waiting,false,false,waiting.publication.sentAt+deploymentWait)
+   assert.equal(late.label,'배포 확인 필요')
+   assert.ok(late.canRetry)
+   deployed=head()
+   const confirmed=await check()
+   assert.equal(publicationStatus(confirmed),'published')
+   assert.equal(confirmed.publication.savedAt,draft.updated)
+   assert.match(publicationView(confirmed).detail,/맥 저장 \d\d:\d\d · 블로그 반영 \d\d:\d\d/)
+   offline=true
+   const disconnected=await check()
+   assert.notEqual(publicationView(disconnected).state,'published')
+   assert.match(publicationView(disconnected).notice,/마지막 확인 발행됨 \d\d:\d\d/)
+   assert.equal(disconnected.publication.checkedAt,confirmed.publication.checkedAt)
+   offline=false
+   assert.equal(publicationStatus(await check()),'published')
+   const baseline=await open(key)
+   for(const patch of [{title:'Another title'},{visibility:'private',secret:true},{showHits:false},{keywords:['tag']},{body:'Edited'}]){
+    await edit(patch)
+    assert.equal(publicationStatus(await row()),'modified')
+    await save({...baseline,rev:(await open(key)).rev})
+    assert.equal(publicationStatus(await row()),'published')
+   }
+   await publishPublic(key,(await edit({body:'Version two'})).rev)
+   assert.equal(publicationStatus(await check()),'uploading','the old HTML still returns 200')
+   deployed=head()
+   assert.equal(publicationStatus(await check()),'published')
+   const title=crypto.randomUUID(),locked=await changeScope(key,'private',{title})
+   await commitScope(key,locked.rev,pass,{confirmRelock:true})
+   assert.equal(publicationStatus(await check()),'uploading')
+   deployed=head()
+   const privateRow=await check()
+   assert.equal(publicationStatus(privateRow),'published')
+   absent(slug+'.html')
+   for(const path of ['catalog.js','search.js','feed.xml','notes.html','protected-index.json']){
+    const content=blob(path)
+    for(const marker of [title,privateRow.publication.fingerprint,'reflectedAt','checkedAt'])assert.ok(!content.includes(marker),path)
+   }
+  })
   for(const file of fs.readdirSync('.private/studio/drafts')){
    const data=fs.readFileSync('.private/studio/drafts/'+file)
    assert.ok(!data.includes(next)&&!data.includes(pass))

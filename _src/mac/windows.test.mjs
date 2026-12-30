@@ -4,11 +4,12 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import {manuscriptGroups,manuscriptTitle,sortManuscripts} from './sort.js'
 import * as linkHelpers from '../assets/post-links.mjs'
+import * as publicationHelpers from './publication-state.js'
 import {insideCode} from './typing.js'
 
 // Exercise the same scripts as WebKit. The fake native bridge responds
 // only when the test tells it to, so stale saves and opens are deterministic.
-const source=['link-editor.js','sidebar.js','studio.js','home.js'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')
+const source=['link-editor.js','sidebar.js','publication-badge.js','publication-ui.js','studio.js','home.js'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')
  .replace(/^import .*$/gm,'').replace(/^export /gm,'')).join('\n')
 const turn=()=>new Promise(resolve=>setImmediate(resolve))
 const doc=key=>({key,title:'Test '+key,format:'rich',body:'{"v":1,"children":[]}',draft:true,secret:true,visibility:'private',rev:1})
@@ -23,7 +24,7 @@ function element(id){
   style:{setProperty(k,v){this[k]=v}},setSelectionRange:noop,isConnected:true,scrollTop:0,scrollHeight:0,
   contains(node){return this===node||this.children.some(child=>child.contains?.(node))},
   setPointerCapture:noop,releasePointerCapture:noop,closest:()=>null,
-  append(...nodes){this.children.push(...nodes)},replaceChildren(...nodes){this.children=nodes},
+  append(...nodes){this.children.push(...nodes.flatMap(n=>n?.id==='fragment'?n.children:[n]))},replaceChildren(...nodes){this.children=nodes},
   querySelector:()=>null,querySelectorAll:()=>[],
   classList:{toggle:(key,on)=>on?classes.add(key):classes.delete(key),remove:key=>classes.delete(key),contains:key=>classes.has(key)},
   close(){this.open=false;this.onclose?.()},showModal(){this.open=true}
@@ -40,13 +41,13 @@ async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,ini
  const win={...element('window'),webkit:{messageHandlers:{editor:{postMessage:m=>calls.push(m)}}},documentWindow:true,initialDocumentKey,initialGrouped,initialSidebar,restoringTab,initialTabActive,getSelection:()=>null}
  get('rail').append(...['railPin','railResize','search','librarySort','libraryMenu','items'].map(get))
  const document={
-  ...element('document'),body:get('wrapper'),getElementById:get,createElement:element,activeElement:get('title'),
+  ...element('document'),body:get('wrapper'),getElementById:get,createElement:element,createDocumentFragment:()=>element('fragment'),activeElement:get('title'),
   querySelector:()=>null,querySelectorAll:()=>[...nodes.values()].filter(x=>x.open)
  }
  // Only sidebar tests advance a virtual clock. Save tests trigger editor actions directly.
  vm.runInNewContext(source,{
   window:win,document,queueMicrotask,setTimeout:timed?setTimeout:noop,clearTimeout:timed?clearTimeout:noop,createVisual:()=>visual,Option:class{},
-  innerHeight:585,innerWidth:width,insideCode,...linkHelpers,
+  innerHeight:585,innerWidth:width,insideCode,...linkHelpers,crypto,TextEncoder,...publicationHelpers,
   readingTime:()=>1,titleIdea:()=>'',composingFields:new WeakSet(),qxAutoButton:noop,
   qxMarkdownMath:()=>({reset:noop}),sortManuscripts,manuscriptGroups,manuscriptTitle,migratedSource:()=>false
  })
@@ -702,9 +703,124 @@ test('Switching while publishing keeps each reply in its original WebView and le
  b.respond('save',{rev:2});await writing
  assert.equal(b.last('activeDocument').dirty,false)
  assert.equal(a.count('save'),0)
- a.respond('publish',{rev:2});await turn()
+ a.respond('publish',{rev:2,publication:{sentAt:Date.now(),different:false}});await turn()
  a.respond('list',{items:[publicDoc('A')]});await publishing
- assert.equal(a.get('saveState').textContent,'발행됨')
+ assert.equal(a.get('saveState').textContent,'올리는 중')
  assert.equal(b.get('title').value,'다른 탭')
  assert.equal(b.count('publish'),0)
+})
+
+test('Unpublished filter, VoiceOver labels, deployment retry and the tab use the same status',async()=>{
+ const now=Date.now()
+ const sample=(key,m)=>({...publicDoc(key),publication:{savedAt:now,different:false,...m}})
+ const delayed=sample('late',{sentAt:now-publicationHelpers.deploymentWait-1,result:'waiting'})
+ const items=[doc('draft'),sample('edit',{different:true,result:'match'}),sample('live',{result:'match',reflectedAt:now}),
+  sample('upload',{sentAt:now}),sample('fail',{failed:true}),delayed]
+ const {get,row,last,respond,win}=await editor('late',{items,opened:delayed})
+ const badge=key=>row(key).children[1].children[1]
+ assert.equal(badge('live').textContent,'발행됨')
+ assert.match(badge('live').title,/맥 저장 .* · 블로그 반영 /)
+ assert.equal(row('live').getAttribute('aria-description'),badge('live').title)
+ assert.equal(badge('upload').dataset.state,'uploading')
+ assert.equal(last('activeDocument').publication.label,'배포 확인 필요')
+ const toggle=get('libraryPending')
+ assert.equal(toggle.textContent,'안 올린 글 3편')
+ toggle.onclick()
+ assert.equal(toggle.getAttribute('aria-pressed'),'true')
+ assert.deepEqual(get('items').children.map(b=>b.dataset.entry).sort(),['draft','edit','fail'])
+ toggle.onclick()
+ const retry=()=>get('items').children.find(b=>b.dataset.recheck==='late')
+ assert.equal(retry().textContent,'다시 확인')
+ const check=retry().onclick()
+ assert.deepEqual([...last('checkPublications').keys],['late'])
+ assert.equal(retry().textContent,'확인 중…')
+ respond('checkPublications',{items:[{key:'late',rev:1,publication:{...delayed.publication,result:'match',reflectedAt:now,checkedAt:now,lastMatch:true}}]})
+ await check
+ assert.equal(retry(),undefined)
+ assert.equal(badge('late').dataset.state,'published')
+ assert.equal(last('activeDocument').publication.state,'published')
+ win.navigator={onLine:false};win.fire('offline')
+ assert.notEqual(badge('late').dataset.state,'published')
+ assert.match(last('activeDocument').publication.detail,/마지막 확인 발행됨/)
+ win.editorLanguage='en';win.publicationLanguageChanged()
+ assert.equal(toggle.textContent,'3 unpublished')
+ assert.equal(badge('fail').textContent,'Upload failed')
+ win.navigator.onLine=true;win.fire('online')
+ assert.equal(last('activeDocument').publication.label,'Published')
+})
+
+test('Unsaved edits and undo reach a sibling sidebar before the Mac save finishes',async()=>{
+ const p={...publicDoc('A'),date:'2026-12-30',subject:'Notes',tag:'Example',slug:'example'}
+ const source=new TextEncoder().encode(publicationHelpers.publicationText(p))
+ const fingerprint=Buffer.from(await crypto.subtle.digest('SHA-256',source)).toString('hex')
+ p.publication={result:'match',different:false,fingerprint}
+ const a=await editor('A',{timed:true,items:[p],opened:p})
+ const b=await editor(null,{items:[p]})
+ const transmit=()=>{
+  const {key,publication}=a.last('publicationChanged')
+  b.win.publicationChanged(key,publication)
+  return b.row('A').children[1].children[1].dataset.state
+ }
+ a.title('Not yet on disk')
+ assert.equal(transmit(),'modified')
+ a.title(p.title)
+ await new Promise(resolve=>setTimeout(resolve,220))
+ assert.equal(a.last('activeDocument').publication.state,'published')
+ assert.equal(a.last('activeDocument').dirty,true)
+ assert.equal(transmit(),'published')
+ const done=a.win.finishEditing('done')
+ a.respond('save',{rev:2,publication:p.publication})
+ await done
+ assert.equal(a.last('activeDocument').dirty,false)
+})
+
+test('Only the polling tab checks Pages, and an in-flight check never blocks closing',async()=>{
+ const p={...publicDoc('A'),publication:{sentAt:Date.now()-2000,different:false}}
+ const a=await editor('A',{timed:true,items:[p],opened:p})
+ const b=await editor(null,{timed:true,items:[p]})
+ a.win.setPublicationLeader(true)
+ await new Promise(resolve=>setTimeout(resolve,260))
+ assert.equal(a.count('checkPublications'),1)
+ assert.equal(b.count('checkPublications'),0)
+ await a.win.finishEditing('done')
+ assert.equal(a.last('close').saved,true)
+ a.respond('checkPublications',{items:[{key:'A',rev:1,publication:{result:'match',different:false}}]})
+ await turn()
+ const {key,publication}=a.last('publicationChanged')
+ b.win.publicationChanged(key,publication)
+ assert.equal(b.row('A').children[1].children[1].dataset.state,'published')
+})
+
+test('Publishing from a tab propagates upload and failure without leaking passwords to its siblings',async()=>{
+ const a=await editor('A',{items:[publicDoc('A')],opened:publicDoc('A')}),b=await editor(null,{items:[publicDoc('A')]})
+ const update=()=>{
+  const message=a.last('publicationChanged')
+  assert.ok(!JSON.stringify(message).includes('test-only-sentinel'))
+  b.win.publicationChanged(message.key,message.publication)
+  const badge=b.row('A').children[1].children[1]
+  assert.equal(badge.dataset.state,a.last('activeDocument').publication.state)
+  return badge.textContent
+ }
+ a.get('first').value='test-only-sentinel'
+ const submit=a.get('publishForm').onsubmit({preventDefault:noop})
+ assert.equal(update(),'올리는 중')
+ a.respond('publish',null,false)
+ await submit
+ assert.equal(update(),'올리지 못함')
+ assert.equal(b.get('libraryPending').textContent,'안 올린 글 1편')
+})
+
+test('Publication comparison includes editable options and reading order, independent of timestamps',()=>{
+ const {publicationText,publicationView}=publicationHelpers
+ const base={...publicDoc('A'),body:'{"children":[],"v":1}',slug:'a'}
+ const same={...base,rev:502,updated:Date.now(),draft:false,body:'{"v":1,"children":[]}'}
+ assert.equal(publicationText(same),publicationText(base))
+ for(const patch of [{date:'2026-12-30'},{tag:'A'},{subject:'Study'},{summary:'New summary'},
+   {series:'X',part:2},{showToc:false},{showHits:false},{keywords:['x']},{slug:'b'},
+   {readNext:{id:'w'+'a'.repeat(24)}},{readBefore:{id:'w'+'b'.repeat(24),heading:'s3'}}]){
+  assert.notEqual(publicationText({...base,...patch}),publicationText(base))
+ }
+ const unverified=publicationView({...base,publication:{offline:true,different:false,result:'offline'}})
+ assert.notEqual(unverified.state,'published')
+ assert.match(unverified.notice,/확인 기록 없음/)
 })

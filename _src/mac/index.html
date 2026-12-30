@@ -23,7 +23,8 @@
     <svg aria-hidden="true" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.5 4a1 1 0 0 1 1-1H6l2 2h5.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/></svg>
     분류별
    </button>
-   <span id="libraryPending"></span><span id="libraryHint">↑↓ 이동 · ↵ 열기</span>
+   <button id="libraryPending" type="button" aria-controls="items" aria-pressed="false"></button>
+   <span id="libraryHint">↑↓ 이동 · ↵ 열기</span>
    <select id="librarySort" aria-label="글 목록 정렬" aria-controls="items" title="글 목록 정렬 · 초안도 입력한 발행일로 정렬해요">
     <option value="recent">최근 수정순</option>
     <option value="newest">발행일 최신순</option>

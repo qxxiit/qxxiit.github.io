@@ -46,7 +46,7 @@ function migrationDesk(){
    row.pair.section.hidden=!show
    if(!show)row.pair.clear()
    row.state.hidden=show
-   row.state.textContent=row.item.live?'발행됨':row.tick.checked?'내 전용 비밀번호':row.item.prepared?'암호 설정됨':''
+   row.state.textContent=row.item.live?publications.view(row.item).label:row.tick.checked?'내 전용 비밀번호':row.item.prepared?'암호 설정됨':''
   }
   const n=chosen.length
   go.hidden=masters.s.disabled&&masters.p.disabled
@@ -127,11 +127,11 @@ function migrationDesk(){
   msg.textContent='선택한 원고를 확인하고 있어요…'
   for(const field of dialog.querySelectorAll('input[type=password]'))field.value=''
   try{
-   const res=await api('publishBatch',{input})
+   const res=await publications.publish('publishBatch',{input})
    const now=res.items.find(row=>row.key===current?.key)
    if(now){
     Object.assign(current,now,{fixed:true,draft:false,live:true})
-    el('saveState').textContent='발행됨';scope()
+    publications.showStatus();scope();activeDocument()
    }
    dialog.close()
    await showPublished(res,res.items.length+'편을 암호화해 GitHub에 발행했어요. 사이트 반영까지 잠시 걸려요.')

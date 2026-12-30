@@ -99,7 +99,8 @@ libraryGrouped.onclick=()=>{
  post('setGrouped',{enabled:grouped})
 }
 // Each tab owns its DOM, undo stack and active input method. The native
-// strip needs only the caption and two flags, never a serialized document.
+// strip receives only the caption and status, never the manuscript.
+const publications=createPublicationUI()
 let lastTabState
 const restorable=p=>p?.visibility==='public'&&p.secret===false&&
  (!p.live||p.liveVisibility==='public')&&!p.requiresExposureConsent
@@ -108,8 +109,9 @@ function activeDocument(){
  const title=key?el('title').value.trim():''
  el('openWindow').disabled=el('openTab').disabled=!key
  const locked=!!key&&(el('visibility').value!=='public'||!restorable(current))
- const state={key,title,dirty:dirty||layoutDirty,locked,placeholder:!!current?.unsaved}
- if(lastTabState&&Object.keys(state).every(k=>state[k]===lastTabState[k]))return
+ const publication=current?publications.view(current):null
+ const state={key,title,dirty:dirty||layoutDirty,locked,placeholder:!!current?.unsaved,publication}
+ if(lastTabState&&JSON.stringify(state)===JSON.stringify(lastTabState))return
  lastTabState=state
  post('activeDocument',state)
 }
@@ -171,36 +173,41 @@ function draw(reveal){
  // An untouched new post belongs to this window only. Swapping the current
  // document drops its placeholder without deleting anything from the library.
  const rows=current?.unsaved&&!entries.some(p=>p.key===current.key)?[current,...entries]:entries
+ const states=new Map(rows.map(p=>[p.key,publications.view(p)]))
  const shown=rows.filter(x=>{
+  const {state,label}=states.get(x.key)
   const scope=scopeOf(x)
-  if(!(tab==='all'||tab===scope||tab==='draft'&&x.draft||tab==='secret'&&x.secret))return false
+  if(!(tab==='all'||tab===scope||tab==='draft'&&state==='draft'||tab==='pending'&&needsPublication(state)||tab==='secret'&&x.secret))return false
   const query=[x.title,x.suggestedTitle,x.slug,x.date,x.tag,x.subject,x.series,...(x.keywords||[])].join(' ').normalize().toLowerCase()
   // Status keywords match whole words. "published" must not match "unpublished".
-  const labels=[scopeNames[scope],scope,x.live?'발행됨 published':'미발행 unpublished',
-   x.secret?'잠긴 글 locked':'',x.draft?'초안 draft':'',x.tag?.trim()?'':'미분류 uncategorized'].join(' ').split(' ')
+  const labels=[scopeNames[scope],scope,label.toLowerCase(),state,needsPublication(state)?'미발행 unpublished':'',
+   x.secret?'잠긴 글 locked':'',x.tag?.trim()?'':'미분류 uncategorized'].join(' ').split(' ')
   return search.every(word=>query.includes(word)||labels.includes(word))
  })
- const left=shown.filter(p=>p.secret&&!p.live&&!p.unsaved).length
+ const left=rows.filter(p=>needsPublication(states.get(p.key).state)).length
  el('counts').textContent=shown.length+'편'
- el('libraryPending').textContent=left?'잠긴 글 '+left+'편 미발행':''
+ el('libraryPending').textContent=window.editorLanguage==='en'?left+' unpublished':'안 올린 글 '+left+'편'
+ el('libraryPending').setAttribute('aria-pressed',String(tab==='pending'))
  const list=el('items'),scroll=list.scrollTop
  const focusedRow=list.contains(document.activeElement)?document.activeElement.dataset:null
  list.replaceChildren()
  const groups=grouped?manuscriptGroups(shown,librarySort.value):[{rows:sortManuscripts(shown,librarySort.value)}]
  for(const [index,group] of groups.entries()){
   const target=grouped?addCategory(list,group,index,folded,reveal):list
-  for(const p of group.rows)target.append(libraryEntry(p))
+  for(const p of group.rows)target.append(libraryEntry(p,states.get(p.key)))
  }
  list.scrollTop=scroll
  if(focusedRow){
-  const target=focusedRow.entry?[...list.querySelectorAll('.entry')].find(b=>b.dataset.entry===focusedRow.entry&&!b.parentElement.hidden):
-   [...list.querySelectorAll('.categoryHeading')].find(b=>b.dataset.category===focusedRow.category)
+  const key=focusedRow.entry||focusedRow.recheck
+  const retry=focusedRow.recheck&&[...list.querySelectorAll('.publicationRetry')].find(b=>b.dataset.recheck===key)
+  const target=retry||(key?[...list.querySelectorAll('.entry')].find(b=>b.dataset.entry===key&&!b.parentElement.hidden):
+   [...list.querySelectorAll('.categoryHeading')].find(b=>b.dataset.category===focusedRow.category))
   ;(target||el('search')).focus({preventScroll:true})
   target?.scrollIntoView({block:'nearest'})
  }
  if(!shown.length)list.textContent='조건에 맞는 글이 없습니다.'
 }
-function libraryEntry(p){
+function libraryEntry(p,info){
   const b=document.createElement('button'),title=document.createElement('strong'),meta=document.createElement('small'),tag=document.createElement('span')
   b.className='entry'+(current?.key===p.key?' selected':'')
   if(current?.key===p.key)b.setAttribute('aria-current','true')
@@ -214,15 +221,13 @@ function libraryEntry(p){
   const name=manuscriptTitle(p)
   if(name)title.setAttribute('translate','no')
   title.textContent=name||'제목 없음'
-  tag.textContent=p.unsaved?'새 글':p.draft?'초안':p.live?'발행됨':'미발행'
   const now=liveScopeOf(p),next=scopeOf(p)
   const label=now&&now!==next?scopeNames[now]+' → '+scopeNames[next]:scopeNames[next]
-  if(p.prepared&&!p.live&&!p.draft&&p.secret)tag.textContent='암호 설정됨'
   const day=p.date?.replaceAll('-','.')||'날짜 미정'
   meta.append(label+' · '+day,tag)
   if(Number.isFinite(p.updated))b.title='최근 수정 '+libraryTime.format(p.updated)+' · 발행일 '+day
   b.append(title,meta)
-  return b
+  return publicationEntry(b,meta,tag,info,()=>publications.recheck(p.key))
 }
 function connection(){
  el('account').classList.toggle('online',!!auth.connected)
@@ -255,7 +260,14 @@ function refresh(startup=false){
    const {items,trash=[],...info}=await api('list',{startup:startup===true})
    if(readAgain)continue
    el('backupHint').hidden=info.backupAvailable!==false
-   entries=items;trashRows=trash;auth=info;connection();drawLibrary()
+   entries=items;trashRows=trash;auth=info
+   const row=current&&entries.find(p=>p.key===current.key)
+   if(row?.publication&&(current.rev||0)===row.rev){
+    current.publication=row.publication
+    activeDocument()
+   }
+   connection();drawLibrary()
+   publications.schedule()
    trashPanel.refresh()
    postEditor.refresh()
   }while(readAgain)
@@ -265,7 +277,7 @@ function refresh(startup=false){
 window.libraryChanged=({action,key})=>{
  if(key&&['trash','purgeTrash'].includes(action)){
   if(opening?.key===key)opening.cancelled=true
-  cursors.delete(key)
+  cursors.delete(key);publications.discard(key)
   if(current?.key===key){
    // No delayed save, history preview or publication may resurrect this copy.
    if(afterLogin!=='layout')afterLogin=false
@@ -686,9 +698,10 @@ async function flush(automatic=false){
     el('saveState').textContent=automatic?'자동 저장됨':'Mac에 저장됨'
     el('saveState').title='이 Mac에 저장 · '+new Date().toLocaleTimeString('en-GB')
    }
-   activeDocument()
    const row=entries.find(x=>x.key===doc.key)
-   if(row)Object.assign(row,{updated:res.updated??Date.now(),tag:doc.tag,subject:doc.subject,series:doc.series,part:doc.part,keywords:doc.keywords,title:doc.title,suggestedTitle:doc.title.trim()?'':titleIdea(doc.body,doc.format),date:doc.date,draft:true,secret:doc.secret,rev:res.rev,visibility:scopeOf(current),liveVisibility:liveScopeOf(current),slug:current.slug||''})
+   if(row)Object.assign(row,{publication:res.publication,updated:res.updated??Date.now(),tag:doc.tag,subject:doc.subject,series:doc.series,part:doc.part,keywords:doc.keywords,title:doc.title,suggestedTitle:doc.title.trim()?'':titleIdea(doc.body,doc.format),date:doc.date,draft:true,secret:doc.secret,rev:res.rev,visibility:scopeOf(current),liveVisibility:liveScopeOf(current),slug:current.slug||''})
+   publications.saved(doc.key)
+   activeDocument()
    draw()
   }
   saving=task()
@@ -707,6 +720,8 @@ async function flush(automatic=false){
 function change(event){
  if(!current)return
  dirty=true;version++
+ delete el('saveState').dataset.publication
+ publications.edit()
  activeDocument()
  el('saveState').textContent='편집 중'
  el('saveState').removeAttribute('title')
@@ -780,7 +795,9 @@ function show(p){
  el('visibility').value=scopeOf(p)
  el('settings').hidden=true;properties.reset(p)
  el('publish').disabled=false
- el('saveState').textContent=p.unsaved?'새 글':p.draft?'저장된 초안':p.live?'발행됨':'백업에서 가져옴'
+ delete el('saveState').dataset.publication
+ if(p.live)publications.showStatus()
+ else el('saveState').textContent=p.unsaved?'새 글':p.draft?'저장된 초안':'백업에서 가져옴'
  scope();preview();draw(p.key)
  const saved=cursors.get(p.key)
  activePane().scrollTop=saved?.scroll||0
@@ -954,14 +971,14 @@ el('publishForm').onsubmit=async ev=>{
    change();await flush()
   }
   if(current!==owner)return
-  const res=await api('publish',{key:current.key,rev:current.rev,pass,confirm,
+  const res=await publications.publish('publish',{key:current.key,rev:current.rev,pass,confirm,
    confirmExposure:consent&&!current.secret,confirmRelock:consent&&current.secret})
   if(current!==owner)return
   Object.assign(current,res,{fixed:true,draft:false,live:true})
   el('confirm').close()
   openedScope=scopeOf(current);current.liveVisibility=openedScope
   el('visibility').value=openedScope;el('slug').value=current.slug||''
-  el('saveState').textContent='발행됨';scope();activeDocument()
+  publications.showStatus();scope();activeDocument();draw()
   await showPublished(res,'GitHub에 발행했어요. 사이트에 반영되기까지 잠시 걸립니다.')
  }catch(e){
   if(current===owner){el('result').textContent=e.message;el('setPassword').hidden=!current.secret}
@@ -1093,6 +1110,11 @@ const chooseScope=safeAction(async next=>{
 for(const b of el('accessModes').querySelectorAll('button'))b.onclick=()=>chooseScope(b.dataset.scope)
 el('resetScope').onclick=()=>chooseScope(liveScopeOf(current)||openedScope)
 el('visibility').onchange=()=>{scope();change()}
+el('libraryPending').onclick=()=>{
+ tab=tab==='pending'?'all':'pending'
+ el('search').value='';el('items').scrollTop=0
+ selected('filter','tab',tab);draw()
+}
 for(const b of el('filter').querySelectorAll('button'))b.onclick=()=>{tab=b.dataset.tab;selected('filter','tab',tab);el('items').scrollTop=0;draw()}
 
 const bodyField=el('body')
@@ -1858,7 +1880,7 @@ window.finishEditing=async token=>{
  const focus=document.activeElement
  const busy=working||publishing||loginBusy||layoutBusy||importingImages||importingFile||
   layoutComposing||markedTarget||composingFields.has(focus)||document.querySelector('dialog.qxInsert[open]')||
-  [...pending.values()].some(p=>!['save','saveHome','list','revision','demoTemplates','linkIndex'].includes(p.action))
+  [...pending.values()].some(p=>!['save','saveHome','list','revision','demoTemplates','linkIndex','checkPublications'].includes(p.action))
  if(busy){
   toast('진행 중인 작업이나 입력을 마친 뒤 다시 닫아 주세요.')
   post('close',{saved:false,token})
@@ -1922,7 +1944,7 @@ window.startEditor=async()=>{
    if(restore&&!current){post('skipRestore');return}
    if(!current)setSidebar(true)
   }
-  post('ready')
+  post('ready');post('requestPublications')
  }catch(error){
   connecting=false
   if(window.restoringTab)post('restoreFailed')

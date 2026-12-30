@@ -10,6 +10,7 @@ import {build,slugOk,archiveReading} from '../build.mjs'
 import {readSourceKey,sealSource,openSource} from '../post-source.mjs'
 import {render,textImageLine} from '../render.mjs'
 import {encrypt,decrypt} from '../assets/decrypt.mjs'
+import {publicProof} from './deployment.mjs'
 import {checkRichManuscript,normalizePostOptions,publishPostOptions,readingOptions} from './writing.mjs'
 
 const source=fileURLToPath(new URL('../',import.meta.url))
@@ -601,6 +602,9 @@ export async function publish({key,post,secret,expected,kind,pass,confirm,slug},
   if(renameFrom&&files.has('_src/home.json'))unpin={before:repo.entries.get('_src/home.json'),after:oid(files.get('_src/home.json'))}
   const version=stage(pending,name,targetVersion,files.get(name),unpin)
   notice({message:'GitHub에 발행하는 중…'})
-  return {...repo.commit(files,'Update blog'),version,link:'https://qxxiit.github.io/'+slug+'.html',unpin}
+  const bytes=name=>files.get(name)??repo.read(name)
+  const proof=publicProof(bytes(slug+'.html'),bytes('catalog.js'),slug)
+  if(!proof)stop('발행할 글의 화면과 목록을 확인할 수 없어요.')
+  return {...repo.commit(files,'Update blog'),version,proof,link:'https://qxxiit.github.io/'+slug+'.html',unpin}
  }finally{repo.close()}
 }

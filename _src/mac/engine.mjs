@@ -11,6 +11,7 @@ import {storeFor} from '../access-store.mjs'
 import {normalizeHome} from '../home.mjs'
 import {titleIdea,migratedSource,normalizePostOptions,readingOptions} from './writing.mjs'
 import {validateRich} from '../assets/rich.mjs'
+import {deliveryStore,fingerprint} from './delivery.mjs'
 import {loginInfo,login,oid,publish,publishHome,publishLocked,withdrawPost,stop,checkPlacements,dropPlacement} from './publisher.mjs'
 
 const base='.private/studio/'
@@ -71,9 +72,9 @@ function connections(p){
 }
 // Each native request runs in its own Node process. Keep the version check,
 // remote write and local acknowledgement inside a single document lock.
-async function withLock(key,work){
+async function withLock(key,work,deliveryOnly=false){
  if(key!=='home'&&key!=='demo-templates'&&!idOK(key))stop('잘못된 글 번호입니다.')
- const path=base+key+'.lock'
+ const path=base+key+(deliveryOnly?'.delivery.lock':'.lock')
  try{
   if(process.platform==='darwin'&&fs.existsSync('/usr/bin/shlock')){
    // shlock claims the path atomically and recovers locks left by dead PIDs.
@@ -171,7 +172,7 @@ function snapshot(before,path){
   count++;bytes+=size
  }
 }
-export function desk(send=()=>{},fixture,progress=()=>{}){
+export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>{throw Error()}:globalThis.fetch){
  progress('초안 폴더 확인 중')
  fs.mkdirSync(docs,{mode:0o700,recursive:true})
  fs.mkdirSync(trashDir,{mode:0o700,recursive:true})
@@ -190,6 +191,24 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
  const file=k=>docs+k+'.json'
  const url=p=>p.liveVisibility==='public'?'https://qxxiit.github.io/'+p.liveSlug+'.html':'https://qxxiit.github.io/locked.html#'+p.liveId
  const photos=key=>base+'photos-'+key+'.json'
+ function baseline(p,publicOnly=false){
+  const slug=p.liveSlug
+  const source=basePosts.get('a-'+slug)
+  if(source&&p.liveVisibility==='public'&&oid(readSource(slug))===p.version){
+   return {...source,visibility:'public',...readingOptions({...archiveReading(source),...source})}
+  }
+  if(publicOnly||!p.version)return null
+  // Older local drafts may have a matching immutable revision on disk.
+  for(const rev of versions(p.key)){
+   const old=read(historyDir(p.key)+rev+'.json')
+   if(!old.draft&&old.live&&old.version===p.version)return {...old,visibility:old.visibility||p.liveVisibility}
+  }
+  return null
+ }
+ const delivery=deliveryStore({base,write,baseline,lockCheck:(key,work)=>withLock(key,work,true),fetch,lookup:key=>{
+  if(!idOK(key)||fs.existsSync(trashFile(key))||(!fs.existsSync(file(key))&&!basePosts.has(key)))return null
+  return data(key,false,undefined,true)
+ }})
  function unpinLocal(slug,unpin,replacement){
   const home=homeState()
   // Keep unrelated layout edits. Acknowledge a changed home version
@@ -289,7 +308,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
     const liveHeadings=!isPublic?[]:!p.draft?headings:p.publishedHeadings??snapshot?.headings??[]
     return {key,postId:p.postId,title:title||suggestedTitle,slug:p.slug,headings,refs,public:isPublic,liveSlug:p.liveSlug,liveRefs,liveHeadings,updated:p.updated,date:p.date}
    }
-   return {...status(p),...description(p),key,title,live,draft,rev:p.rev||0,suggestedTitle,prepared,
+   return {...status(p),...description(p),key,title,live,draft,publication:delivery.info(p),rev:p.rev||0,suggestedTitle,prepared,
     ...(withPublication?{publishedCard:p.publishedCard,version:p.version}:{})}
   })
   // After a rename, an old checkout can contain either URL (or both).
@@ -358,6 +377,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
    // Restoring a draft must never republish a locked or unpublished edit.
    // The next explicit publication rechecks both address and exposure.
    const exposure=p.requiresExposureConsent||(!p.secret&&p.liveVisibility&&p.liveVisibility!=='public')
+   delete p.release;delete p.savedAt;delivery.clear(key)
    delete p.prepared;delete p.images;delete p.publishedCard;delete p.publishedRefs;delete p.publishedHeadings
    Object.assign(p,{rev:rev+1,updated:Date.now(),draft:true,live:false,link:null,version:null,
     liveId:null,liveSlug:'',liveVisibility:null,requiresExposureConsent:!!exposure})
@@ -376,6 +396,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   }
   fs.rmSync(historyDir(key),{recursive:true,force:true})
   fs.rmSync(photos(key),{force:true})
+  delivery.clear(key)
   pending.clear()
   fs.rmSync(file(key),{force:true})
   if(row.alias||hidden.has(key)||basePosts.has(key)||/^[ps]\d\d$/.test(key)){
@@ -392,6 +413,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   }
   const before=create?blankDraft(key,input.format):data(key,hidden.has(key)&&!fs.existsSync(file(key)))
   const p={...before}
+  if(before.live)p.release=delivery.receipt(before)
   if(before.liveVisibility==='public'&&!before.draft){
    p.publishedCard=publicCard(before)
    const {headings,refs}=connections(before)
@@ -434,18 +456,21 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
    if(attachments&&Object.keys(attachments).length)write(photos(p.key),attachments)
   }
   delete p.images;delete p.prepared
-  p.draft=true;p.rev=(p.rev||0)+1;p.updated=Date.now()
+  p.draft=true;p.rev=(p.rev||0)+1;p.savedAt=p.updated=Date.now()
   snapshot(before,file(p.key))
   write(file(p.key),p)
-  return {...status(p),headingRefs:p.headingRefs,headingSeq:p.headingSeq}
+  return {...status(p),publication:delivery.info(p),headingRefs:p.headingRefs,headingSeq:p.headingSeq}
  }
  function acknowledge(p,result,pending){
   delete p.images;delete p.prepared;delete p.publishedCard;delete p.publishedRefs;delete p.publishedHeadings
+  const sentAt=Date.now()
+  p.release={version:result.version,fingerprint:fingerprint(p),proof:result.proof,sentAt}
+  p.savedAt??=p.updated||sentAt
   Object.assign(p,{version:result.version,link:result.link,fixed:true,live:true,draft:false,rev:(p.rev||0)+1,updated:Date.now(),
    liveVisibility:p.visibility,liveSlug:p.secret?'':p.slug,liveId:p.secret?result.key:null,slugFixed:!!p.slugFixed||!p.secret,requiresExposureConsent:false})
   write(file(p.key),p)
   pending.clear()
-  return {key:p.key,...status(p),liveId:p.liveId,version:p.version,headingRefs:p.headingRefs,headingSeq:p.headingSeq}
+  return {key:p.key,...status(p),publication:delivery.info(p),liveId:p.liveId,version:p.version,headingRefs:p.headingRefs,headingSeq:p.headingSeq}
  }
  async function publishBatch(input){
   if(!Array.isArray(input)||!input.length||input.length>hidden.size||
@@ -470,12 +495,21 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
      return post
     }}
    })
-   const result=await publishLocked(rows,connection,send,fixture,true)
+   let result
+   try{result=await publishLocked(rows,connection,send,fixture,true)}
+   catch(error){
+    for(const row of input)delivery.fail(row.key,row.rev)
+    throw error
+   }
    return {unchanged:result.unchanged,items:result.items.map((item,i)=>acknowledge(posts.get(rows[i].localKey),item,rows[i].pending))}
   }
   return run(0)
  }
- async function handle({action,key,input,kind,pass,confirm,rev,format,defer,create,confirmExposure,confirmRelock,restoringTab}){
+ async function handle({action,key,input,kind,pass,confirm,rev,format,defer,create,confirmExposure,confirmRelock,restoringTab,keys}){
+  if(action==='checkPublications'){
+   if(!Array.isArray(keys)||keys.length>12||!keys.every(idOK))stop('확인할 글을 다시 선택하세요.')
+   return delivery.check(keys)
+  }
   if(action==='demoTemplates')return demoTemplates()
   if(action==='linkIndex')return linkIndex()
   if(action==='list'){
@@ -519,7 +553,10 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
    if(defer===true)return {...post,unsaved:true,rev:0}
    write(file(key),post);return data(key,true)
   }
-  if(action==='open')return data(key,true,undefined,false,restoringTab===true)
+  if(action==='open'){
+   const p=data(key,true,undefined,false,restoringTab===true)
+   return {...p,publication:delivery.info(p)}
+  }
   if(action==='history'){
    const current=data(key)
    const items=versions(key).filter(n=>n<(current.rev||0)).map(rev=>{
@@ -568,7 +605,14 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   }
   if(cmd.action==='saveDemoTemplate'||cmd.action==='removeDemoTemplate')return withLock('demo-templates',()=>editDemoTemplate(cmd))
   if(cmd.action==='saveHome'||cmd.action==='publishHome')return withLock('home',()=>handle(cmd))
-  if(cmd.action==='save'||cmd.action==='publish')return withLock(cmd.action==='save'?cmd.input?.key:cmd.key,()=>handle(cmd))
+  if(cmd.action==='save')return withLock(cmd.input?.key,()=>handle(cmd))
+  if(cmd.action==='publish')return withLock(cmd.key,async()=>{
+   try{return await handle(cmd)}
+   catch(error){
+    if(idOK(cmd.key)&&!fs.existsSync(trashFile(cmd.key)))delivery.fail(cmd.key,cmd.rev)
+    throw error
+   }
+  })
   return handle(cmd)
  }
 }
