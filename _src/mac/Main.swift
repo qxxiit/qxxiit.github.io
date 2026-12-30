@@ -359,6 +359,8 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
                 _ = editor.claim(created,for:id)
             }
             switch action {
+            case "new" where doc?["unsaved"] as? Bool == true:
+                break // Window-local placeholder. The first save notifies peers.
             case "new","save","publish","publishBatch","trash","restoreTrash","purgeTrash","saveHome","publishHome","connect","disconnect":
                 editor.changed(action,key:changedKey,from:id)
             default:break

@@ -32,6 +32,12 @@ const date=()=>new Date(Date.now()+32400000).toISOString().slice(0,10)
 const fields=['title','body','date','tag','subject','summary','slug']
 const knownFormat=format=>['rich','text'].includes(format)?format:'markdown'
 const blankRich=JSON.stringify({v:1,children:[]})
+// The native bridge starts a fresh worker per request. Derive the same
+// identity from the random key on first save without trusting client metadata.
+function blankDraft(key,format){
+ return {key,postId:postIdentity({key}),date:date(),format:knownFormat(format),title:'',subject:'Notes',summary:'',tag:'Notes',
+  slug:'post-'+key.slice(1,11),secret:true,visibility:'private',body:format==='rich'?blankRich:'',updated:Date.now(),draft:true}
+}
 const scopes=['public','protected','private']
 const labelFor=scope=>scope==='private'?'비공개':scope==='protected'?'보호글':'공개'
 const remoteScope=id=>/^s(?:\d\d|[a-f0-9]{24})$/.test(id)?'private':
@@ -371,8 +377,14 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   }else fs.unlinkSync(marker)
   return {key}
  }
- function save(input){
-  const before=data(input.key,hidden.has(input.key)&&!fs.existsSync(file(input.key)))
+ function save(input,create){
+  // Only a first save may materialize a new local key. Normal saves must
+  // still fail on a missing or deleted document, even at revision zero.
+  const key=input.key
+  if(create&&(!/^n[a-f0-9]{24}$/.test(key)||fs.existsSync(file(key))||fs.existsSync(trashFile(key)))){
+   stop('다른 창에서 이 글이 바뀌었습니다. 원고를 복사한 뒤 다시 열어 주세요.')
+  }
+  const before=create?blankDraft(key,input.format):data(key,hidden.has(key)&&!fs.existsSync(file(key)))
   const p={...before}
   if(before.liveVisibility==='public'&&!before.draft){
    p.publishedCard=publicCard(before)
@@ -457,7 +469,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   }
   return run(0)
  }
- async function handle({action,key,input,kind,pass,confirm,rev,format,confirmExposure,confirmRelock}){
+ async function handle({action,key,input,kind,pass,confirm,rev,format,defer,create,confirmExposure,confirmRelock}){
   if(action==='demoTemplates')return demoTemplates()
   if(action==='linkIndex')return linkIndex()
   if(action==='list'){
@@ -497,8 +509,8 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   }
   if(action==='new'){
    const key='n'+randomBytes(12).toString('hex')
-   const post={key,date:date(),format:knownFormat(format),title:'',subject:'Notes',summary:'',tag:'Notes',slug:'post-'+key.slice(1,11),secret:true,visibility:'private',body:format==='rich'?blankRich:'',updated:Date.now(),draft:true}
-   post.postId='w'+randomBytes(12).toString('hex')
+   const post=blankDraft(key,format)
+   if(defer===true)return {...post,unsaved:true,rev:0}
    write(file(key),post);return data(key,true)
   }
   if(action==='open')return data(key,true)
@@ -514,7 +526,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
    if(!Number.isSafeInteger(rev)||rev>=(data(key).rev||0))stop('저장 기록을 찾을 수 없어요.')
    return data(key,true,rev)
   }
-  if(action==='save')return save(input)
+  if(action==='save')return save(input,create===true)
   if(action==='connect'){
    const connected=await login(kind,send)
    write(profile,{kind:connected})

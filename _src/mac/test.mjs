@@ -75,6 +75,54 @@ test('Opening old drafts keeps their scope and bytes when creating a new private
  }finally{process.chdir(cwd);fs.rmSync(base,{recursive:true,force:true})}
 })
 
+test('Untouched posts stay out of drafts, trash and link suggestions until the first successful save',async()=>{
+ const cwd=process.cwd(),base=fs.mkdtempSync(join(tmpdir(),'qx-unsaved-'))
+ try{
+  const src=join(base,'repo','_src')
+  fs.mkdirSync(join(src,'posts'),{recursive:true})
+  process.chdir(src)
+  // Each request gets a fresh worker, as it would from a different window.
+  const run=cmd=>desk()(cmd)
+  const regular=await run({action:'new',format:'rich'})
+  const path=key=>'.private/studio/drafts/'+key+'.json'
+  const original=fs.readFileSync(path(regular.key))
+  const newPost=()=>run({action:'new',format:'rich',defer:true})
+  const empty=await newPost(),post=await newPost()
+  assert.notEqual(empty.key,post.key)
+  assert.equal(post.unsaved,true)
+  assert.equal(post.visibility,'private')
+  const save=input=>run({action:'save',input,create:true})
+  await assert.rejects(run({action:'open',key:post.key}),/찾을 수/)
+  await assert.rejects(run({action:'save',input:post}),/찾을 수/)
+  await assert.rejects(save({...post,body:'invalid'}),/서식/)
+  await assert.rejects(save({...post,key:'a-example'}),/다른 창/)
+  await assert.rejects(save(regular),/다른 창/)
+  assert.deepEqual(fs.readdirSync('.private/studio/drafts'),[regular.key+'.json'])
+  assert.deepEqual((await run({action:'list'})).items.map(r=>r.key),[regular.key])
+  assert.deepEqual((await run({action:'linkIndex'})).map(r=>r.key),[regular.key])
+  assert.deepEqual((await run({action:'list'})).trash,[])
+  assert.deepEqual(fs.readdirSync('.private/studio/trash'),[])
+
+  const first=await save({...post,tag:'Course',postId:regular.postId})
+  assert.equal(first.rev,1)
+  assert.equal(first.postId,post.postId)
+  await assert.rejects(save({...post,title:'stale'}),/다른 창/)
+  const saved=await run({action:'open',key:post.key})
+  assert.equal(saved.tag,'Course')
+  assert.equal(saved.title,'')
+  assert.equal(saved.unsaved,undefined)
+  assert.equal(saved.visibility,'private')
+  assert.equal((await run({action:'linkIndex'})).length,2)
+  const edited=await run({action:'save',input:{...saved,title:'Updated'}})
+  assert.equal(edited.rev,2)
+  await run({action:'trash',key:post.key,rev:edited.rev,confirm:true})
+  await assert.rejects(save(post),/다른 창/)
+  assert.equal((await run({action:'list'})).trash.length,1)
+  assert.equal(fs.existsSync(path(empty.key)),false)
+  assert.deepEqual(fs.readFileSync(path(regular.key)),original)
+ }finally{process.chdir(cwd);fs.rmSync(base,{recursive:true,force:true})}
+})
+
 test('Full publishing cycle against isolated Git with no network or account',async t=>{
  const cwd=process.cwd(),base=fs.mkdtempSync(join(tmpdir(),'qx-fixture-'))
  const site=join(base,'repo'),remote=join(base,'remote.git'),src=join(site,'_src')

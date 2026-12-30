@@ -119,7 +119,8 @@ window.openSelectedDocument=safeAction(async asTab=>{
  try{
   hideMenus()
   properties.commitKeywords()
-  await flush()
+  // The destination window will open this document by its saved key.
+  await saveDraft()
   if(current!==owner||closing)return
   closeManuscript(asTab?'새 탭으로 옮겼어요.':'새 창으로 옮겼어요.')
   post('openWindow',{key:owner.key,tab:!!asTab})
@@ -161,7 +162,10 @@ function draw(reveal){
  const filter=tab+' '+term
  if(filter!==filterKey){filterKey=filter;filteredFolds.clear()}
  const folded=term||tab!=='all'?filteredFolds:folds
- const shown=entries.filter(x=>{
+ // An untouched new post belongs to this window only. Swapping the current
+ // document drops its placeholder without deleting anything from the library.
+ const rows=current?.unsaved&&!entries.some(p=>p.key===current.key)?[current,...entries]:entries
+ const shown=rows.filter(x=>{
   const scope=scopeOf(x)
   if(!(tab==='all'||tab===scope||tab==='draft'&&x.draft||tab==='secret'&&x.secret))return false
   const query=[x.title,x.suggestedTitle,x.slug,x.date,x.tag,x.subject,x.series,...(x.keywords||[])].join(' ').normalize().toLowerCase()
@@ -170,7 +174,7 @@ function draw(reveal){
    x.secret?'잠긴 글 locked':'',x.draft?'초안 draft':'',x.tag?.trim()?'':'미분류 uncategorized'].join(' ').split(' ')
   return search.every(word=>query.includes(word)||labels.includes(word))
  })
- const left=shown.filter(p=>p.secret&&!p.live).length
+ const left=shown.filter(p=>p.secret&&!p.live&&!p.unsaved).length
  el('counts').textContent=shown.length+'편'
  el('libraryPending').textContent=left?'잠긴 글 '+left+'편 미발행':''
  const list=el('items'),scroll=list.scrollTop
@@ -203,7 +207,7 @@ function libraryEntry(p){
   const name=manuscriptTitle(p)
   if(name)title.setAttribute('translate','no')
   title.textContent=name||'제목 없음'
-  tag.textContent=p.draft?'초안':p.live?'발행됨':'미발행'
+  tag.textContent=p.unsaved?'새 글':p.draft?'초안':p.live?'발행됨':'미발행'
   const now=liveScopeOf(p),next=scopeOf(p)
   const label=now&&now!==next?scopeNames[now]+' → '+scopeNames[next]:scopeNames[next]
   if(p.prepared&&!p.live&&!p.draft&&p.secret)tag.textContent='암호 설정됨'
@@ -590,6 +594,10 @@ function autosave(){
 }
 window.addEventListener('blur',autosave)
 document.addEventListener('visibilitychange',()=>{if(document.hidden)autosave()})
+function saveDraft(){
+ if(current?.unsaved&&!dirty)change()
+ return flush()
+}
 async function flush(automatic=false){
  cancelAutosave()
  // A navigation or manual save can overlap autosave. Wait for every newer
@@ -600,8 +608,13 @@ async function flush(automatic=false){
   const task=async()=>{
    const doc=record(),before=version
    el('saveState').textContent='저장 중…'
-   const res=await api('save',{input:doc})
+   const create=owner.unsaved===true
+   const res=await api('save',{input:doc,create})
    if(current!==owner)return
+   if(create){
+    delete owner.unsaved
+    if(!entries.some(p=>p.key===doc.key))entries.unshift({key:doc.key,postId:res.postId||owner.postId})
+   }
    Object.assign(current,doc,res,{draft:true})
    if(readingList)readAgain=true
    activeDocument()
@@ -705,7 +718,7 @@ function show(p){
  el('visibility').value=scopeOf(p)
  el('settings').hidden=true;properties.reset(p)
  el('publish').disabled=false
- el('saveState').textContent=p.draft?'저장된 초안':p.live?'발행됨':'백업에서 가져옴'
+ el('saveState').textContent=p.unsaved?'새 글':p.draft?'저장된 초안':p.live?'발행됨':'백업에서 가져옴'
  scope();preview();draw(p.key)
  const saved=cursors.get(p.key)
  activePane().scrollTop=saved?.scroll||0
@@ -728,7 +741,7 @@ async function loadDocument(key,imported=null){
    reserved=await api('claimDocument',{key})
    if(!reserved||request.cancelled)return false
   }
-  const p=key?await api('open',{key}):await api('new',{format:imported?.format||'rich'})
+  const p=key?await api('open',{key}):await api('new',{format:imported?.format||'rich',defer:!imported})
   if(!key){
    request.key=p.key;reserved=true
    p.format=imported?.format||'rich'
@@ -740,7 +753,7 @@ async function loadDocument(key,imported=null){
    tab='all';selected('filter','tab',tab);el('search').value='';await refresh()
   }
   if(request.cancelled)return false
-  if(current)cursors.set(current.key,{scroll:activePane().scrollTop})
+  if(current&&!current.unsaved)cursors.set(current.key,{scroll:activePane().scrollTop})
   try{show(p)}catch(error){
    if(current===p)closeManuscript('원고를 다시 열어 주세요.')
    throw error
@@ -758,7 +771,7 @@ const switchTo=safeAction(async (key,imported=null)=>{
   if(railOpen()){setSidebar(false);returnToPaper()}
   return
  }
- if(!key&&!imported&&current?.draft&&scopeOf(current)==='private'&&!current.fixed&&(isVisual()?visual.empty:!el('body').value)&&!el('title').value&&!dirty&&!current.rev){
+ if(!key&&!imported&&current?.unsaved&&!dirty){
   if(railOpen())setSidebar(false)
   mode('edit');focusBody();return
  }
@@ -1142,7 +1155,7 @@ for(const b of el('language').querySelectorAll('button'))b.onclick=safeAction(as
   save=!!original&&next!==original.format||visual.changed
  }else{writingFormat=next;save=true}
  painted=null;writingUI();mode(next==='markdown'?'split':'edit')
- if(save)change()
+ if(save||current.unsaved)change()
  focusBody()
 })
 function zoomText(delta){
@@ -1446,7 +1459,7 @@ el('exportDoc').onclick=safeAction(async()=>{
  const saved=await api('exportMarkdown',{md,secret:doc.secret,format:doc.format,title:doc.title})
  if(saved)toast(isPlain()?'텍스트 파일을 저장했어요.':'Markdown 파일을 저장했어요.')
 })
-el('saveDoc').onclick=safeAction(()=>flush())
+el('saveDoc').onclick=safeAction(saveDraft)
 let prior=null,requestSerial=0
 async function loadRevision(){
  if(!current)return
@@ -1471,7 +1484,7 @@ el('revisions').onclick=safeAction(async()=>{
  try{
   await flush()
   if(current!==owner)return
-  ;({items}=await api('history',{key:owner.key}))
+  items=owner.unsaved?[]:(await api('history',{key:owner.key})).items
   if(current!==owner)return
  }finally{working=false;el('desk').inert=false}
  if(!items.length){toast('아직 이전 버전이 없어요. 다음 저장부터 여기에서 열 수 있어요.');return}
@@ -1603,6 +1616,7 @@ const trashPanel=(()=>{
    if(current)properties.commitKeywords()
    await flush()
    if(move){
+    if(current?.unsaved){closeManuscript('');drawLibrary();return}
     await confirmMove()
    }else{
     search.value='';list.replaceChildren();el('trashEmpty').hidden=true

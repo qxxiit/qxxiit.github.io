@@ -7,8 +7,9 @@ button:disabled{opacity:.55;cursor:default}
 input:focus,select:focus,textarea:focus{outline:none}
 input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #bf463961;outline-offset:1px}
 .grow{flex:1}
-.accent{background:var(--red);color:white;padding:9px 17px;font-weight:600}
-.accent:hover{background:#a2382f;color:white}
+/* KaTeX uses span.accent for hats, vectors and other math accents. */
+button.accent{background:var(--red);color:white;padding:9px 17px;font-weight:600}
+button.accent:hover{background:#a2382f;color:white}
 #shell{display:grid;grid-template-columns:276px minmax(0,1fr);height:100%}
 #shell.collapsed{grid-template-columns:1fr}
 .collapsed #rail{display:none}
@@ -228,7 +229,7 @@ dialog label{font-size:13px;font-weight:580}
  .switch button,.entry small,dialog p,.metadata input,.metadata select,#details{color:var(--muted)}
  .metadata input,.metadata select,#details,#layoutPreview{background:var(--field)}
  .metadata select.locked,.entry.selected,.entry.selected small{background:var(--accent-soft);color:#ffc3b3}
- .accent{background:#b84030}.accent:hover{background:#ca4d39}
+ button.accent{background:#b84030}button.accent:hover{background:#ca4d39}
  #account.online i{background:#68b58f}
  #toast{background:#ece9e1;color:#232323}
  .popup{box-shadow:0 8px 24px #0005}

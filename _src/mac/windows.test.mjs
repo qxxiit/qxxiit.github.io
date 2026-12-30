@@ -35,7 +35,7 @@ async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,ite
  }
  const visual={load(s){this.value=s},text:'body',body(){return this.value},expanded(){return this.value},focus:noop,changed:false}
  get('startup').hidden=false
- const win={webkit:{messageHandlers:{editor:{postMessage:m=>calls.push(m)}}},addEventListener:noop,documentWindow:true,initialDocumentKey,initialGrouped}
+ const win={...element('window'),webkit:{messageHandlers:{editor:{postMessage:m=>calls.push(m)}}},documentWindow:true,initialDocumentKey,initialGrouped}
  const document={
   body:get('wrapper'),getElementById:get,createElement:element,activeElement:get('title'),addEventListener:noop,
   querySelector:()=>null,querySelectorAll:()=>[...nodes.values()].filter(x=>x.open)
@@ -69,6 +69,103 @@ async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,ite
  assert.ok(last('ready'))
  return {calls,win,get,count,last,respond,title,row,visual,document}
 }
+
+async function withBlankPost(){
+ const app=await editor(null)
+ const {get,last,respond,row}=app
+ const opening=get('new').onclick()
+ await turn()
+ assert.equal(last('new').defer,true)
+ respond('new',{...doc('C'),title:'',rev:0,unsaved:true})
+ await turn()
+ // The new row belongs to this window, not the on-disk list.
+ respond('list',{items:[{...doc('A'),title:'',rev:0},doc('B')]})
+ await opening
+ assert.equal(last('activeDocument').key,'C')
+ assert.ok(row('C'))
+ return app
+}
+
+test('An untouched post disappears only when a different post opens in this window',async()=>{
+ const {get,row,respond,last,count}=await withBlankPost()
+ await get('new').onclick()
+ assert.equal(count('new'),1)
+ row('B').onclick({metaKey:true})
+ assert.equal(last('openWindow').key,'B')
+ assert.ok(row('C'))
+ const denied=row('B').onclick({})
+ await turn();respond('claimDocument',false);await denied
+ assert.ok(row('C'))
+ const failed=row('B').onclick({})
+ await turn();respond('claimDocument',true);await turn();respond('open',null,false);await failed
+ assert.equal(last('activeDocument').key,'C')
+ assert.ok(row('C'))
+ const success=row('B').onclick({})
+ await turn();respond('claimDocument',true);await turn()
+ assert.ok(row('C'))
+ respond('open',doc('B'));await success
+ assert.equal(last('activeDocument').key,'B')
+ assert.equal(row('C'),undefined)
+ assert.ok(row('A'),'An existing blank draft must never be swept away')
+ for(const action of ['save','trash','purgeTrash'])assert.equal(count(action),0)
+})
+
+test('Closing an untouched post never creates a file or a trash entry',async()=>{
+ const {win,last,count}=await withBlankPost()
+ await win.finishEditing('close')
+ assert.equal(last('close').saved,true)
+ for(const action of ['save','trash','purgeTrash'])assert.equal(count(action),0)
+})
+
+test('A first autosave creates the post exactly once even when the title is cleared',async()=>{
+ const {win,title,last,respond,count,row}=await withBlankPost()
+ title('A thought');title('')
+ win.fire('blur')
+ assert.equal(last('save').create,true)
+ assert.equal(last('save').input.title,'')
+ respond('save',{rev:1});await turn()
+ title('Next thought')
+ const change=row('B').onclick({})
+ assert.equal(count('save'),2)
+ assert.notEqual(last('save').create,true)
+ assert.equal(last('save').input.rev,1)
+ respond('save',{rev:2});await turn()
+ respond('claimDocument',true);await turn();respond('open',doc('B'));await change
+ assert.equal(row('C').children[0].textContent,'Next thought')
+})
+
+test('A metadata-only draft survives a failed first save and a retry on switch',async()=>{
+ const {get,respond,last,count,row}=await withBlankPost()
+ get('tag').value='Study'
+ get('tag').oninput({target:get('tag')})
+ const failed=row('B').onclick({})
+ assert.equal(last('save').create,true)
+ respond('save',null,false);await failed
+ assert.equal(count('claimDocument'),0)
+ assert.equal(last('activeDocument').key,'C')
+ assert.equal(get('tag').value,'Study')
+ const retry=row('B').onclick({})
+ assert.equal(count('save'),2)
+ assert.equal(last('save').create,true)
+ assert.equal(last('save').input.tag,'Study')
+ respond('save',{rev:1});await turn()
+ respond('claimDocument',true);await turn();respond('open',doc('B'));await retry
+ assert.ok(row('C'))
+})
+
+test('Explicit save and moving an untouched post to a new tab both materialize it',async()=>{
+ for(const action of ['saveDoc','openTab']){
+  const {get,last,respond,count,row}=await withBlankPost()
+  const request=get(action).onclick()
+  assert.equal(last('save').create,true)
+  assert.equal(last('save').input.key,'C')
+  assert.equal(count('openWindow'),0)
+  respond('save',{rev:1});await request
+  assert.ok(row('C'))
+  if(action==='openTab')assert.equal(last('openWindow').key,'C')
+  else assert.equal(last('activeDocument').key,'C')
+ }
+})
 
 test('Rich completion honors composition, arrows, Escape, and Command-click in the document window',async()=>{
  const {get,respond,count,last,document,visual,win}=await editor()

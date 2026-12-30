@@ -1,8 +1,21 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import katex from '../vendor/katex.mjs'
 import {qxMathSource,qxMathTab,qxChartFromGrid,qxGridPaste} from './insert.js'
 import {chartHTML,chartSpecValid} from '../assets/charts.mjs'
+
+test('Math accents never match the editor action button styles in either theme',()=>{
+ for(const tex of ['\\hat{x}_0','\\widehat{xy}','\\bar X','\\vec v','\\tilde z','\\dot x','\\ddot y']){
+  const html=katex.renderToString(tex,{trust:false,throwOnError:true})
+  assert.match(html,/<span class="mord accent">/)
+ }
+ const css=readFileSync(new URL('studio.css',import.meta.url),'utf8').replace(/\/\*[\s\S]*?\*\//g,'')
+ const selectors=[...css.matchAll(/([^{}]+)\{/g)].flatMap(m=>m[1].split(','))
+ const rules=selectors.filter(s=>/\.accent\b/.test(s)&&!s.includes(':not(.accent)'))
+ assert.ok(rules.some(s=>s.trim()==='button.accent'))
+ for(const rule of rules)assert.match(rule,/\bbutton\.accent\b/)
+})
 
 test('Visual equation fields compose without requiring commands from the author',()=>{
  const part=(type,...values)=>({type,values})
