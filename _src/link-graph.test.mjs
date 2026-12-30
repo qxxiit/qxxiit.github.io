@@ -131,21 +131,28 @@ test('Private fields, typed queries and unexpanded links stay out of summaries a
  assert.match(publicGraph([note('demo','Demo','\`[[example]]\`')]).view('demo').html,/<code>/)
 })
 
-test('Only the approved archive pairs have reciprocal reading links. A recycled URL does not inherit them.',()=>{
- const paths=[[47,56],[55,57,58,59],[45,50]]
- const make=originalId=>note('tistory-'+originalId,'Note '+originalId,'Example.',{originalId})
+test('Approved paths include the dice demo and CSED211. Recycled URLs cannot inherit the links.',()=>{
+ const paths=[[47,56],[55,57,'dice-game',58,59],[45,50],[39,46,49,62]]
+ const slug=n=>typeof n==='number'?'tistory-'+n:n
+ const make=n=>note(slug(n),'Note '+n,n==='dice-game'?'[Example](./tistory-57.html)':'Example.',typeof n==='number'?{originalId:n}:{})
  const posts=paths.flat().map(make),graph=publicGraph(posts)
  for(const path of paths)for(const [i,n] of path.entries()){
-  const html=graph.view('tistory-'+n).connections
-  assert.deepEqual([...html.matchAll(/href="tistory-(\d+)\.html"/g)].map(m=>+m[1]),[path[i-1],path[i+1]].filter(Boolean))
+  const html=graph.view(slug(n)).connections
+  assert.deepEqual([...html.matchAll(/href="([^"]+)\.html"/g)].map(m=>m[1]),[path[i-1],path[i+1]].filter(Boolean).map(slug))
   assert.equal(html.includes('먼저 읽기'),i>0)
   assert.equal(html.includes('이어 읽기'),i+1<path.length)
   assert.doesNotMatch(html,/이 글을 언급한 글|#qx-/)
  }
  assert.ok(posts.every(p=>!('readBefore' in p)&&!('readNext' in p)))
  assert.throws(()=>publicGraph([make(47)]),{code:'POST_LINK_PRIVATE'})
- const recycled={...make(47),postId:postIdentity({key:'another-post'})}
- assert.equal(publicGraph([recycled]).view(recycled.slug).connections,'')
+ for(const n of [47,'dice-game']){
+  const recycled={...make(n),postId:postIdentity({key:'another-post'}),body:'Unrelated.'}
+  assert.equal(publicGraph([recycled]).view(recycled.slug).connections,'')
+ }
+ const renamed=publicGraph(posts.map(p=>p.slug==='dice-game'?rekey(p,{slug:'dice',url:'dice.html'}):p))
+ for(const n of [57,58])assert.match(renamed.view(slug(n)).connections,/href="dice.html"/)
+ assert.equal(renamed.view('dice').connections,graph.view('dice-game').connections)
+ assert.throws(()=>publicGraph(posts.filter(p=>p.slug!=='dice-game')),{code:'POST_LINK_PRIVATE'})
  const override={...make(47),readNext:{id:postIdentity(first),heading:'s1'}}
  assert.match(publicGraph([override,first]).view(override.slug).connections,/first.html#s1/)
 })

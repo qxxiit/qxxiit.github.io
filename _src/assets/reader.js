@@ -307,17 +307,24 @@ function addReaderActions(post,box,note){
  }
  down.onclick=()=>size(-1);up.onclick=()=>size(1);size(0)
  if(!post.series&&!post.tag)return
+ const connections=q('.reading article>.articleConnections')
+ const group=make('section','morePosts')
+ const courseUrl='notes.html?course='+encodeURIComponent(post.tag)+'&sort=old'
+ const seriesUrl='notes.html?series='+encodeURIComponent(post.series)
+ // A chosen path replaces chronological navigation, including its position counter.
+ if(connections?.querySelector('.readingPath')){
+  group.append(go(post.tag?courseUrl:seriesUrl,(post.tag||post.series)+' 전체 보기 →','seriesHead'))
+  connections.after(group)
+  return
+ }
  const series=post.series?articles.filter(p=>seriesKey(p.series)===seriesKey(post.series)).sort(compareParts):articles.filter(p=>p.tag===post.tag).reverse()
  if(series.length<2)return
  const index=series.indexOf(post)
- const via=post.series?'notes.html?series='+encodeURIComponent(post.series):'notes.html?course='+encodeURIComponent(post.tag)+'&sort=old'
- const group=make('section','morePosts'),label=go(via,(post.series||post.tag)+'  ·  '+(index+1)+' / '+series.length+'   전체 보기 →','seriesHead')
- const pair=make('div','adjacent');group.append(label)
- const connections=q('.reading article>.articleConnections')
- const manual=new Set(all('.reading article>.articleConnections .readingPath a').map(a=>a.getAttribute('href').split('#')[0]))
+ group.append(go(post.series?seriesUrl:courseUrl,(post.series||post.tag)+'  ·  '+(index+1)+' / '+series.length+'   전체 보기 →','seriesHead'))
+ const pair=make('div','adjacent')
  for(const step of [-1,1]){
   const p=series[index+step]
-  if(!p||manual.has(p.url))continue
+  if(!p)continue
   const a=go(p.url,'',step<0?'older':'newer')
   a.append(make('small','',step<0?'← 이전 글':'다음 글 →'),make('strong','',p.title))
   pair.append(a)

@@ -37,23 +37,27 @@ function fixture(t,withFigures=false){
  add('tistory-72','Signal Processing','Final Exam Note','An informal opening.\n\n---\n\n### Lecture 8\n\nA signal is sampled.')
  if(withFigures){
   fs.mkdirSync(path.join(root,'media'))
-  const figures=Array.from({length:6},(_,i)=>{
-   const file='p55-0'+(i+1)+'.webp'
+  const figures=(id,count)=>Array.from({length:count},(_,i)=>{
+   const file='p'+id+'-0'+(i+1)+'.webp'
    fs.copyFileSync('../media/'+file,path.join(root,'media',file))
    return '![그림 '+(i+1)+'](./media/'+file+')\n\n*출처: CSED342 강의자료 (Hwanjo Yu)*'
-  })
-  for(const originalId of [57,58,59]){
-   const article={originalId,title:'Example '+originalId,subject:'AI',date:'2025-01-01'}
+  }).join('\n\n')
+  for(const originalId of [57,59]){
+   const article={originalId,title:'Example '+originalId,subject:'AI',tag:'CSED342',date:'2025-01-01'}
    sources.set('tistory-'+originalId,'---\n'+JSON.stringify(article)+'\n---\nExample text.')
   }
   const id=postIdentity({slug:'tistory-72'})
   const meta={title:'Related reading',subject:'Example',date:'2025-01-01',readNext:{id,heading:'s1'}}
   sources.set('related','---\n'+JSON.stringify(meta)+'\n---\nSee [['+id+'#s1]].')
-  add('tistory-55','AI','Markov Decision Process',figures.join('\n\n')+'\n\n$V(s)$\n\n*An author caption.*',{originalId:55})
+  add('tistory-55','AI','Markov Decision Process',figures(55,6)+'\n\n$V(s)$\n\n*An author caption.*',{originalId:55,tag:'CSED342'})
+  add('tistory-58','AI','Reinforcement Learning',figures(58,5),{originalId:58,tag:'CSED342'})
+  add('games','AI','Games',figures(60,6)+'\n\n![My diagram](./media/p60-01.webp)\n\n*My caption.*',
+   {originalId:60,tag:'CSED342',postId:postIdentity({slug:'tistory-60'})})
  }
  add('tistory-73','AI','Custom author title')
  add('denoising','Playground','Denoiser','<DenoiseDemo />')
- add('dice-game','Playground','Dice game','<ValueIterationDemo gamma={1} />')
+ add('dice-game','Playground','Dice game','<ValueIterationDemo gamma={1} />',withFigures?
+  {tag:'CSED342',series:'Game demos'}:{postId:postIdentity({key:'unrelated-demo'})})
  add('third-lab','Playground','Other lab')
  add('excluded','Life','Not on timeline')
  function render(){
@@ -111,7 +115,7 @@ test('Dates, display aliases, source context and search labels survive a full bu
  assert.doesNotMatch(read('about.html'),/id="archive"/)
 })
 
-test('Public excerpts match the feed and OG; MDP figures have descriptive text and retain credit',t=>{
+test('Public excerpts match the feed and OG; redrawn figures retain their descriptions and credit across renames',t=>{
  const {read}=fixture(t,true)
  const catalog=JSON.parse(read('catalog.js').slice('window.catalog='.length,-1))
  const note=read('tistory-72.html'),mdp=read('tistory-55.html')
@@ -125,11 +129,20 @@ test('Public excerpts match the feed and OG; MDP figures have descriptive text a
  assert.match(note,/<div data-nosnippet><p>An informal opening\.<\/p>/)
  assert.match(read('search.js'),/An informal opening/)
  assert.match(mdp,/<span class="katex" data-nosnippet>/)
- assert.equal(mdp.match(/개념 참고 · CSED342 강의자료 \(Hwanjo Yu\)/g)?.length,6)
  assert.match(mdp,/An author caption\./)
- const figures=Array.from(mdp.matchAll(/alt="([^"]+)" src="\.\/media\/p55-0[1-6]\.webp" width="(\d+)" height="(\d+)"/g))
- assert.equal(new Set(figures.map(m=>m[1])).size,6)
- assert.ok(figures.every(([,alt,width,height])=>alt.length>30&&+width>0&&+height>0))
+ const rl=read('tistory-58.html'),games=read('games.html')
+ for(const [page,count] of [[mdp,6],[rl,5],[games,6]]){
+  assert.equal(page.match(/개념 참고 · CSED342 강의자료 \(Hwanjo Yu\)/g)?.length,count)
+  const figures=Array.from(page.matchAll(/alt="([^"]+)" src="\.\/media\/p\d+-0[1-6]\.webp" width="(\d+)" height="(\d+)"[^>]*><\/p>\s*<p><em>개념 참고/g))
+  assert.equal(new Set(figures.map(m=>m[1])).size,count)
+  assert.ok(figures.every(([,alt,width,height])=>alt.length>30&&+width===1680&&+height>0))
+ }
+ assert.match(games,/alt="My diagram"[^>]+><\/p>\s*<p><em>My caption\./)
+ assert.match(rl,/15, 12, 7[^"]*11\.33/)
+ assert.match(rl,/85%, 5%, 5%, 5%/)
+ assert.match(games,/−27\.5, −24\.5, −2/)
+ assert.match(games,/114[^"]*11\.4/)
+ assert.match(games,/10은 생략/)
 })
 
 // Headless Chrome runs the actual site JS and CSS with no external credentials.
@@ -144,6 +157,11 @@ function checks(){
   const doc=frame.contentDocument
   check(doc.documentElement.scrollWidth<=width+1,name+' overflow at '+width+'px, measured '+doc.documentElement.scrollWidth)
   return sel=>doc.querySelector(sel)
+ }
+ function checkCourseLink(find){
+  const link=find('.morePosts a')
+  check(link?.getAttribute('href')==='notes.html?course=CSED342&sort=old'&&link.textContent==='CSED342 전체 보기 →','course link')
+  check(!find('.morePosts .adjacent')&&find('.morePosts').querySelectorAll('a').length===1,'no chronological links on a chosen path')
  }
  async function run(){
   for(const width of [320,390,1280]){
@@ -183,6 +201,7 @@ function checks(){
    check(!sheet.open,'close preview')
    const dest=await page('tistory-72',width)
    check(dest('#s1')&&dest('.articleConnections li a')?.getAttribute('href')==='related.html','backlink')
+   check(dest('.morePosts .adjacent a'),'backlinks alone keep chronological links')
    const studio=await page('studio',width)
    for(const [query,title] of [['연애재판','恋愛裁判'],['renai saiban','恋愛裁判'],['コネクト','Connect'],['요네즈 켄시','IRIS OUT'],['타분','たぶん']]){
     const box=studio('#scoreQuery')
@@ -191,15 +210,19 @@ function checks(){
    }
    const mdp=await page('tistory-55',width)
    check(mdp('.readingPath a')?.getAttribute('href')==='tistory-57.html','first article in reading order')
+   checkCourseLink(mdp)
    const diagram=mdp('.prose img')
    check(diagram.width>width*0.45&&diagram.width<=width&&diagram.height>0,'responsive MDP figure '+width)
    const middle=await page('tistory-57',width)
    const links=[...middle('.articleConnections').querySelectorAll('a')]
-   check(links.map(a=>a.getAttribute('href')).join(',')==='tistory-55.html,tistory-58.html','paired navigation without duplicates')
+   check(links.map(a=>a.getAttribute('href')).join(',')==='tistory-55.html,dice-game.html','paired navigation without duplicates')
+   checkCourseLink(middle)
    check(links.every(a=>a.offsetHeight>=44),'reading order target size')
    const labs=await page('playground',width)
    check(labs('.labThumb').clientWidth>30,'thumbnail')
    const demo=await page('dice-game',width)
+   checkCourseLink(demo)
+   check([...demo('.readingPath').querySelectorAll('a')].map(a=>a.getAttribute('href')).join(',')==='tistory-57.html,tistory-58.html','dice demo in reading order')
    demo('.lab button.primary').click()
    demo('.lab button.primary').click()
    for(const [discount,decision] of [['0.89','quit'],['0.90','동점'],['0.91','stay']]){

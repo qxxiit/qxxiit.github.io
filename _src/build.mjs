@@ -27,18 +27,20 @@ export function postIdentity(p){
  if(!p.slug&&!p.key)linkError()
  return 'w'+createHash('sha256').update('qxxiit-post-v1:'+(p.slug||p.key)).digest('hex').slice(0,24)
 }
-// Approved reading paths for the imported notes. Bind by original identity,
+// Approved reading paths for the imported notes and the dice demo. Bind by original identity,
 // so a later occupant of a retired URL cannot inherit the old article's links.
 // The editor may override either side independently, including explicit null.
-const archivePaths=[[47,56],[55,57,58,59],[45,50]]
-const archiveId=n=>postIdentity({slug:'tistory-'+n})
+const archivePaths=[[47,56],[55,57,'dice-game',58,59],[45,50],[39,46,49,62]].map(path=>path.map(key=>
+ typeof key==='number'?{id:postIdentity({slug:'tistory-'+key}),originalId:key}:{id:postIdentity({slug:key})}
+))
 export function archiveReading(p){
+ const id=postIdentity(p)
  for(const path of archivePaths){
-  const i=path.indexOf(p.originalId)
-  if(i<0||postIdentity(p)!==archiveId(p.originalId))continue
+  const i=path.findIndex(node=>node.id===id&&(!node.originalId||node.originalId===p.originalId))
+  if(i<0)continue
   const reading={}
-  if(i>0)reading.readBefore={id:archiveId(path[i-1]),heading:''}
-  if(i+1<path.length)reading.readNext={id:archiveId(path[i+1]),heading:''}
+  if(i>0)reading.readBefore={id:path[i-1].id,heading:''}
+  if(i+1<path.length)reading.readNext={id:path[i+1].id,heading:''}
   return reading
  }
  return {}
@@ -135,24 +137,44 @@ function archiveNote(p){
 // Keep the source, editor and full-text search intact. Snippet exclusions
 // apply to the published HTML only, including the TeX in MathML annotations.
 const noteIntros=new Set(['tistory-26','tistory-72','tistory-73'])
-const mdpFigures=[
- 'quit은 10을 받고 종료한다. stay는 4를 받고 주사위가 1이나 2이면 종료하고, 3부터 6이면 계속한다.',
- '항상 stay를 선택하면 보상이 4일 확률은 33.3%, 8은 22.2%, 12는 14.8%다. 전체 기댓값은 12다.',
- 'Volcano crossing에서 한 경로의 누적 보상은 −50.4이고 같은 정책의 기댓값은 3.7이다.',
- '4씩 네 번 받을 때 할인율이 1, 0.5, 0이면 현재 가치는 각각 16, 7.5, 4다.',
- '항상 stay를 택하는 정책을 0부터 평가하면 두 번째 값은 6.67, 열 번째 값은 11.79로 12에 가까워진다.',
- '가치 반복의 첫 갱신에서는 quit의 10이 더 크고, 두 번째부터는 stay가 더 크다. 최적 가치는 12다.'
-]
-function publicProse(slug,html){
+const courseFigures={
+ 55:[
+  'quit은 10을 받고 종료한다. stay는 4를 받고 주사위가 1이나 2이면 종료하고, 3부터 6이면 계속한다.',
+  '항상 stay를 선택하면 보상이 4일 확률은 33.3%, 8은 22.2%, 12는 14.8%다. 전체 기댓값은 12다.',
+  'Volcano crossing에서 한 경로의 누적 보상은 −50.4이고 같은 정책의 기댓값은 3.7이다.',
+  '4씩 네 번 받을 때 할인율이 1, 0.5, 0이면 현재 가치는 각각 16, 7.5, 4다.',
+  '항상 stay를 택하는 정책을 0부터 평가하면 두 번째 값은 6.67, 열 번째 값은 11.79로 12에 가까워진다.',
+  '가치 반복의 첫 갱신에서는 quit의 10이 더 크고, 두 번째부터는 stay가 더 크다. 최적 가치는 12다.'
+ ],
+ 58:[
+  '에이전트가 환경에 행동을 보내면 환경이 보상과 새 상태를 돌려준다. 첫 관찰에서는 S1에서 A를 골라 3을 받고 S1로 돌아온다.',
+  '할인율이 1일 때 S1에서 A를 고른 첫 번째, 세 번째, 네 번째 시점부터 받은 보상의 합은 각각 15, 12, 7이다. B를 고른 두 번째 시점을 제외하면 평균은 34/3 ≈ 11.33이다.',
+  'ε-greedy는 확률 1−ε로 추정 Q가 가장 큰 행동을 고르고, 확률 ε로 모든 행동 중 하나를 균등하게 뽑는다. 행동이 4개이고 최댓값이 하나면 ε = 0.2에서 선택 확률은 85%, 5%, 5%, 5%다.',
+  '5행 6열에서 동쪽으로 한 칸 이동하면 5행 7열이다. 서쪽 행동, 동쪽 행동, 현재 5행, 현재 6열의 지시 변수는 순서대로 0, 1, 1, 1이다.',
+  '탐색에서는 내 행동이 다음 상태를 정한다. MDP와 RL에서는 환경이 확률에 따라 결과를 정하고, 두 사람의 게임에서는 상대가 다음 수를 고른다.'
+ ],
+ 60:[
+  'A, B, C의 두 수를 같은 확률로 뽑으면 각 상자의 평균은 0, 2, 5이고 최솟값은 −50, 1, −5다. 항상 A를 고르고 상대가 무작위로 뽑으면 기댓값은 0이다. Expectimax는 C로 5, Minimax는 B로 1을 얻는다.',
+  '동전 뒷면이면 상자를 유지하고 앞면이면 A에서 C, B에서 A, C에서 B로 바꾼다. 상대가 작은 수를 고를 때 기댓값은 각각 −27.5, −24.5, −2로 C가 가장 크다.',
+  '두 사람이 모두 무작위로 고르면 기댓값은 7/3 ≈ 2.3이다. 열 판의 결과 1, 3, 50, 50, 50, −50, −50, 50, 15, −5의 합은 114로 표본평균은 11.4다.',
+  '왼쪽 MIN이 3과 5 중 3을 골라 루트의 하한이 3이 된다. 오른쪽 MIN에서 2를 보면 상한이 2가 되어 10은 생략한다. 루트는 왼쪽의 3을 고른다.',
+  'MAX의 하한 6, MIN의 상한 8, MAX의 하한 3, MIN의 상한 5를 차례로 만난다. α는 6으로 유지되고 β는 8에서 5로 줄어 β ≤ α가 되므로 마지막 MIN의 남은 자식을 생략한다.',
+  '탐색 순서를 바꿔 왼쪽 MIN에서 2와 10을 보면 하한은 2다. 오른쪽에서 3을 봐도 가지치기할 수 없어 5까지 확인한다. 루트는 오른쪽의 3을 고른다.'
+ ]
+}
+function publicProse(post,html){
+ const {slug,originalId}=post
  html=html.replaceAll('<span class="katex">','<span class="katex" data-nosnippet>')
  if(noteIntros.has(slug)){
   const end=html.indexOf('<hr>')
   if(end>0&&end<1200&&!html.slice(0,end).includes('<h'))html='<div data-nosnippet>'+html.slice(0,end)+'</div>'+html.slice(end)
  }
- if(slug==='tistory-55'){
-  // Only the six original image/caption pairs. A later author edit wins.
-  html=html.replace(/<p><img loading="lazy" alt="그림 ([1-6])" src="\.\/media\/p55-0\1\.webp"><\/p>\s*<p><em>출처: CSED342 강의자료 \(Hwanjo Yu\)<\/em><\/p>/g,
-   (pair,n)=>pair.replace('alt="그림 '+n+'"','alt="'+e(mdpFigures[n-1])+'"')
+ // Match the imported note and the original image/caption pair. Keep later
+ // author edits intact, including when the post moves to another URL.
+ const figures=courseFigures[originalId]
+ if(figures&&postIdentity(post)===postIdentity({slug:'tistory-'+originalId})){
+  html=html.replace(/<p><img loading="lazy" alt="그림 (\d+)" src="\.\/media\/p(\d+)-0\1\.webp"><\/p>\s*<p><em>출처: CSED342 강의자료 \(Hwanjo Yu\)<\/em><\/p>/g,
+   (pair,n,id)=>+id!==originalId||!figures[n-1]?pair:pair.replace('alt="그림 '+n+'"','alt="'+e(figures[n-1])+'"')
     .replace('출처: CSED342 강의자료 (Hwanjo Yu)','개념 참고 · CSED342 강의자료 (Hwanjo Yu) · 본문 예시로 새로 그린 도식'))
  }
  return html
@@ -584,6 +606,7 @@ export function publicGraph(posts){
   // Keep all links for validation, but don't duplicate the same article
   // directly below a reciprocal reading path.
   const adjacent=new Set([row.before?.to,row.next?.to])
+  row.view.html=publicProse(row.p,row.view.html)
   row.view.connections=articleConnections({
    before:row.before&&card(row.before),next:row.next&&card(row.next),
    backlinks:[...row.incoming].filter(to=>!adjacent.has(to)).map(to=>card({to}))
@@ -684,7 +707,7 @@ export function build(local=false,sources,readPhoto=localPhoto){
  page('about',pages.about.title,aboutPage(pages.about,group('about'),prefs,home.cv),'About')
  for(const p of listed){
  const {html,toc,connections}=view(p.slug)
- page(p.slug,p.title,`<div class="reading"><article${p.showHits===false?' data-hits="off"':''}>${more('notes.html','Notes')}<h1>${e(p.title)}</h1><div class="meta">${p.tag?e(p.tag)+' · ':''}${e(p.date)} ${local?link('editor.html?slug='+p.slug,'수정'):''}</div>${archiveNote(p)}<div class="prose">${publicProse(p.slug,html)}</div>${connections}</article><aside${p.showToc===false?' hidden':''}><small>CONTENTS</small>${toc.filter(x=>p.format==='rich'||x.depth<=3).map(x=>link('#'+x.id,e(x.text))).join('')}</aside></div>`,nav.includes(p.subject)?p.subject:'Notes',p)
+ page(p.slug,p.title,`<div class="reading"><article${p.showHits===false?' data-hits="off"':''}>${more('notes.html','Notes')}<h1>${e(p.title)}</h1><div class="meta">${p.tag?e(p.tag)+' · ':''}${e(p.date)} ${local?link('editor.html?slug='+p.slug,'수정'):''}</div>${archiveNote(p)}<div class="prose">${html}</div>${connections}</article><aside${p.showToc===false?' hidden':''}><small>CONTENTS</small>${toc.filter(x=>p.format==='rich'||x.depth<=3).map(x=>link('#'+x.id,e(x.text))).join('')}</aside></div>`,nav.includes(p.subject)?p.subject:'Notes',p)
  }
  write('sitemap.xml','<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+urls.map(url=>'<url><loc>'+e(url)+'</loc></url>').join('\n')+'\n</urlset>\n')
  write('robots.txt','User-agent: *\nAllow: /\nSitemap: '+base+'sitemap.xml\n')
