@@ -27,7 +27,7 @@ function element(id){
   close(){this.open=false;this.onclose?.()},showModal(){this.open=true}
  }
 }
-async function editor(initialDocumentKey='A',{initialGrouped=false,items=[doc('A'),doc('B')],opened}={}){
+async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,items=[doc('A'),doc('B')],opened}={}){
  const calls=[],nodes=new Map()
  function get(id){
   if(!nodes.has(id))nodes.set(id,element(id))
@@ -43,7 +43,7 @@ async function editor(initialDocumentKey='A',{initialGrouped=false,items=[doc('A
  // Trigger the editor's own save actions directly instead of wall-clock timers.
  vm.runInNewContext(source,{
   window:win,document,setTimeout:noop,clearTimeout:noop,createVisual:()=>visual,Option:class{},
-  innerHeight:585,innerWidth:910,insideCode,...linkHelpers,
+  innerHeight:585,innerWidth:width,insideCode,...linkHelpers,
   readingTime:()=>1,titleIdea:()=>'',composingFields:new WeakSet(),qxAutoButton:noop,
   qxMarkdownMath:()=>({reset:noop}),sortManuscripts,manuscriptGroups,manuscriptTitle,migratedSource:()=>false
  })
@@ -167,6 +167,35 @@ test('Document windows start in edit mode, keep the sidebar in empty tabs, and d
  assert.ok(!blank.get('shell').classList.contains('collapsed'))
  assert.equal(blank.count('claimDocument'),0)
  assert.equal(blank.count('new'),0)
+})
+
+test('A narrow library dismisses on selection, outside click and Escape without saving the post',async()=>{
+ for(const width of [600,759,760]){
+  const {get,row,count,respond}=await editor('A',{width})
+  const collapsed=()=>get('shell').classList.contains('collapsed')
+  const toggle=()=>get('toggle').onclick()
+  toggle()
+  assert.equal(collapsed(),false)
+  await row('A').onclick({})
+  assert.equal(collapsed(),width<760)
+  if(collapsed()){
+   toggle()
+   get('railShade').onclick()
+   assert.equal(collapsed(),true)
+   toggle()
+   await get('search').onkeydown({key:'Escape',target:{closest:()=>null},preventDefault:noop})
+   assert.equal(collapsed(),true)
+   toggle()
+  }
+  const change=row('B').onclick({})
+  await turn()
+  respond('claimDocument',true)
+  await turn()
+  respond('open',doc('B'))
+  await change
+  assert.equal(collapsed(),width<760)
+  assert.equal(count('save'),0)
+ }
 })
 
 test('Denied, failed, and stale opens each leave the original document intact',async()=>{

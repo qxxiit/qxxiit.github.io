@@ -138,3 +138,14 @@ test('Keyword text stays literal while removal labels and Auto Math help follow 
  assert.equal(math.getAttribute('title'),help('꺼짐'))
  assert.equal(chip.getAttribute('aria-label'),'비공개 키워드 삭제')
 })
+
+test('Footer mentions and compact insert controls round-trip in both languages',()=>{
+ const ko=['언급된 글','삽입','사진','구분선','코드 블록','줄 안 수식']
+ const buttons=ko.map(label=>element('button',{},label))
+ const {toggle}=editor('ko',...buttons)
+ const names=()=>buttons.map(b=>b.childNodes[0].data)
+ toggle.onclick()
+ assert.deepEqual(names(),['Mentions','Insert','Image','Divider','Code Block','Inline Math'])
+ toggle.onclick()
+ assert.deepEqual(names(),ko)
+})

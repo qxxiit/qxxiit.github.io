@@ -44,6 +44,7 @@
    </div>
   </div>
  </section>
+ <button type="button" id="railShade" aria-controls="rail" aria-label="사이드바 접기"></button>
  <section id="desk">
   <div id="top"><button id="toggle" aria-label="사이드바" aria-controls="rail" aria-expanded="true" title="사이드바 접기  ⌘\">
   <svg width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="16" height="14" rx="3"/><path d="M6 1v14"/></svg></button>
@@ -166,9 +167,14 @@
      </div>
     </aside>
    <div id="visualBar" hidden></div>
+   <div class="dropdown" id="richInsert" hidden>
+    <button id="richInsertButton" type="button" aria-label="삽입" title="삽입" aria-expanded="false" aria-controls="richInsertMenu">＋</button>
+    <div class="popup" id="richInsertMenu" hidden></div>
+   </div>
    <div id="format" role="group" aria-label="Markdown 서식">
     <button data-tool="h" title="소제목">H₂</button><button data-tool="b" title="굵게  ⌘B"><b>B</b></button><button data-tool="i" title="기울임  ⌘I"><em>I</em></button>
-    <span></span><button data-tool="quote" title="인용문">“ ”</button><button data-tool="list" title="글머리 기호">• 목록</button><button data-tool="code" title="코드 블록  ⇧⌘C">&lt;/&gt;</button><button data-tool="math" title="줄 안 수식  ⇧⌘M">∑</button><button data-tool="link" title="링크  ⌘K">링크</button><button id="photo" title="붙여넣기와 드래그도 가능해요">＋ 이미지</button><input id="pick" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,image/avif" hidden>
+    <span></span><button data-tool="quote" title="인용문">“ ”</button><button data-tool="list" title="글머리 기호">• 목록</button>
+    <div id="inlineInserts"><button data-tool="code" title="코드 블록  ⇧⌘C">&lt;/&gt;</button><button data-tool="math" title="줄 안 수식  ⇧⌘M">∑</button><button data-tool="link" title="링크  ⌘K">링크</button><button id="photo" title="붙여넣기와 드래그도 가능해요">＋ 이미지</button></div><input id="pick" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,image/avif" hidden>
     <div class="dropdown"><button id="blockButton" aria-controls="blocks" aria-expanded="false">블록 ⌄</button>
      <div class="popup" id="blocks" hidden>
       <button data-tool="display">독립 수식</button><button data-tool="table">표</button>
@@ -194,7 +200,7 @@
     <textarea id="body" placeholder="여기서부터 바로 쓰세요." spellcheck="false" autocorrect="off" autocapitalize="off" aria-label="Markdown 본문"></textarea>
     <article class="prose" id="preview" aria-label="미리보기" tabindex="0"></article>
    </div>
-   <div id="bottom"><span id="scope"></span><button id="textSizeDown" aria-label="본문 글자 축소" title="작게  ⌘−">가−</button><button id="textSizeUp" aria-label="본문 글자 확대" title="크게  ⌘+">가＋</button><span class="grow"></span><span id="length"></span><button id="showLinks" type="button" aria-controls="postLinks" title="이 글을 언급한 글"><span>글 연결</span> <span id="linkCount">…</span></button><select id="outline" aria-label="목차로 이동" hidden></select></div>
+   <div id="bottom"><span id="scope"></span><button id="textSizeDown" aria-label="본문 글자 축소" title="작게  ⌘−">가−</button><button id="textSizeUp" aria-label="본문 글자 확대" title="크게  ⌘+">가＋</button><span class="grow"></span><span id="length"></span><button id="showLinks" type="button" aria-controls="postLinks" title="이 글을 언급한 글"><span>언급된 글</span> <span id="linkCount">…</span></button><select id="outline" aria-label="목차로 이동" hidden></select></div>
    </div>
   </div>
   <div id="startup" role="status">

@@ -753,8 +753,13 @@ async function loadDocument(key,imported=null){
  }
 }
 const switchTo=safeAction(async (key,imported=null)=>{
- if(closing||working||publishing||loginBusy||document.querySelector('dialog[open]')||key===current?.key&&key)return
+ if(closing||working||publishing||loginBusy||document.querySelector('dialog[open]'))return
+ if(key&&key===current?.key){
+  if(railOpen()){setSidebar(false);returnToPaper()}
+  return
+ }
  if(!key&&!imported&&current?.draft&&scopeOf(current)==='private'&&!current.fixed&&(isVisual()?visual.empty:!el('body').value)&&!el('title').value&&!dirty&&!current.rev){
+  if(railOpen())setSidebar(false)
   mode('edit');focusBody();return
  }
  if(focused)toggleFocus()
@@ -764,6 +769,7 @@ const switchTo=safeAction(async (key,imported=null)=>{
   await flush()
   if(!await loadDocument(key,imported))return
  }finally{working=false;el('desk').inert=false}
+ if(railOpen())setSidebar(false)
  if(!key||current.draft){
   const end=!cursors.has(current.key)&&current.draft
   focusBody(end)
@@ -913,11 +919,22 @@ el('disconnect').onclick=safeAction(async()=>{await api('disconnect');await refr
 el('publish').onclick=beginPublish
 el('view').onclick=()=>post('view',{url:current.link})
 el('copy').onclick=()=>{post('copy',{url:current.link});toast('글 링크를 복사했어요.')}
+const compactWindow=()=>innerWidth<760
+const railOpen=()=>compactWindow()&&!el('shell').classList.contains('collapsed')&&!focused
 function setSidebar(open){
  el('shell').classList.toggle('collapsed',!open)
  el('toggle').setAttribute('aria-expanded',String(open))
  el('toggle').title=(open?'사이드바 접기':'사이드바 펼치기')+'  ⌘\\'
+ if(open&&compactWindow()){
+  hideMenus()
+  el('search').focus({preventScroll:true})
+ }
 }
+el('railShade').onclick=()=>{setSidebar(false);returnToPaper()}
+// A keyboard user tabbing back to the page must not land behind the rail.
+el('desk').addEventListener('focusin',e=>{
+ if(railOpen()&&e.target!==el('toggle'))setSidebar(false)
+})
 function returnToPaper(){
  if(!current)el('start').focus()
  else if(el('panes').dataset.mode==='preview')el('preview').focus({preventScroll:true})
@@ -943,7 +960,9 @@ el('search').onkeydown=el('items').onkeydown=async e=>{
  const list=el('items'),input=el('search'),row=e.target.closest('.entry')
  const heading=e.target.closest('.categoryHeading')
  if(e.key==='Escape'){
-  e.preventDefault();input.value='';draw();returnToPaper();return
+  e.preventDefault();input.value='';draw()
+  if(railOpen())setSidebar(false)
+  returnToPaper();return
  }
  if(grouped&&e.key==='ArrowLeft'&&(row||heading)){
   e.preventDefault()
@@ -1018,19 +1037,61 @@ function hideMenus(){
   trigger.setAttribute('aria-expanded','false')
  }
 }
+// Keep the same controls and their selection-aware handlers in both layouts.
+function installInsertMenus(){
+ const embeds=el('visualBar').querySelector('.qx-inserts .qx-group:last-child')
+ if(!embeds)return
+ const rich=el('richInsert'),menu=el('richInsertMenu'),divider=embeds.lastElementChild
+ const inline=el('inlineInserts'),blocks=el('blocks'),block=el('blockButton')
+ const code=inline.querySelector('[data-tool=code]'),math=inline.querySelector('[data-tool=math]')
+ const align=el('visualBar').querySelector('[data-align]').parentElement
+ const first=align.parentElement,second=embeds.parentElement
+ let compact=false
+ function update(){
+  if(compact===compactWindow())return
+  compact=compactWindow()
+  hideMenus()
+  if(compact){
+   second.prepend(align)
+   embeds.replaceWith(rich)
+   menu.append(...embeds.children)
+   blocks.prepend(inline)
+   block.setAttribute('aria-label','삽입')
+  }else{
+   first.append(align)
+   embeds.append(...menu.children)
+   rich.replaceWith(embeds)
+   el('visualBar').after(rich)
+   el('pick').before(inline)
+   block.removeAttribute('aria-label')
+  }
+  rich.hidden=!compact
+  divider.textContent=compact?'구분선':'―'
+  block.textContent=compact?'＋':'블록 ⌄'
+  code.textContent=compact?'코드 블록':'</>'
+  math.textContent=compact?'줄 안 수식':'∑'
+  el('photo').textContent=compact?'사진':'＋ 이미지'
+ }
+ window.addEventListener('resize',update)
+ update()
+}
 for(const trigger of document.querySelectorAll(menuTrigger)){
  const menu=el(trigger.getAttribute('aria-controls'))
- trigger.onclick=()=>{
+ trigger.onclick=e=>{
   const open=menu.hidden
   hideMenus()
-  if(open){menu.hidden=false;trigger.setAttribute('aria-expanded','true')}
+  if(open){
+   menu.hidden=false;trigger.setAttribute('aria-expanded','true')
+   if(e.detail===0&&compactWindow()&&['richInsertButton','blockButton'].includes(trigger.id))menu.querySelector('button')?.focus()
+  }
  }
  trigger.parentNode.onfocusout=e=>{if(e.relatedTarget&&!trigger.parentNode.contains(e.relatedTarget))hideMenus()}
 }
+installInsertMenus()
 document.addEventListener('click',e=>{if(!e.target.closest(menuTrigger))hideMenus()})
 function mode(value,paint=true){
  selected('modes','mode',value)
- if(value==='preview')closeSearch()
+ if(value==='preview'){hideMenus();closeSearch()}
  el('panes').dataset.mode=value
  el('format').hidden=writingFormat!=='markdown'||value==='preview'
  el('visualBar').hidden=el('visualBody').hidden=!isVisual()||value==='preview'
@@ -1663,7 +1724,11 @@ document.onkeydown=e=>{
  if(e.key==='Enter'&&(e.repeat||e.metaKey)&&el('confirm').open){e.preventDefault();return}
  if(document.querySelector('dialog[open]'))return
  if(e.key==='Escape'){
-  if(document.querySelector('.popup:not([hidden])'))hideMenus()
+  if(document.querySelector('.popup:not([hidden])')){
+   const trigger=document.activeElement?.closest('.popup')?.previousElementSibling
+   hideMenus();trigger?.focus()
+  }
+  else if(railOpen())el('railShade').click()
   else if(!el('settings').hidden)properties.close()
   else if(!el('findBar').hidden)el('closeFind').click()
   else if(focused)toggleFocus()
