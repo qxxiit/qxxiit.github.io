@@ -15,6 +15,30 @@ private func ui(_ korean:String, _ english:String) -> String {
 }
 private var grouped: Bool { UserDefaults.standard.bool(forKey:"ManuscriptGrouped") }
 
+private enum SidebarPreferences {
+    private static let defaults = UserDefaults.standard
+    private static let widthKey = "SidebarWidth", autoHideKey = "SidebarAutoHide"
+    private static func clamp(_ width:Int) -> Int { min(420,max(200,width)) }
+    private static var width:Int { clamp(defaults.object(forKey:widthKey) as? Int ?? 276) }
+    private static var autoHide:Bool { defaults.bool(forKey:autoHideKey) }
+    static var json:String { jsValue(["width":width,"autoHide":autoHide] as [String:Any]) }
+
+    // Merge only the fields sent by this window. A drag can finish after
+    // another window has already changed the visibility mode.
+    static func update(width:Int?,autoHide:Bool?) -> Bool {
+        var changed = false
+        if let width = width.map(clamp), width != self.width {
+            defaults.set(width,forKey:widthKey)
+            changed = true
+        }
+        if let autoHide = autoHide, autoHide != self.autoHide {
+            defaults.set(autoHide,forKey:autoHideKey)
+            changed = true
+        }
+        return changed
+    }
+}
+
 // The engine also serves clients other than this app. Only localize known
 // startup stages, never document names, article text, or other engine data.
 private func startupStage(_ stage:String) -> String {
@@ -70,6 +94,11 @@ final class Editor: NSObject, NSApplicationDelegate {
         for controller in controllers.values where controller.id != sender {
             controller.updateGrouping()
         }
+    }
+    func changeSidebar(width:Int?,autoHide:Bool?) {
+        guard SidebarPreferences.update(width:width,autoHide:autoHide) else { return }
+        let snapshot = SidebarPreferences.json
+        for controller in controllers.values { controller.updateSidebar(snapshot) }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -261,7 +290,7 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
             return !name.isEmpty && !available.contains(name.lowercased().replacingOccurrences(of:" ",with:"")) && NSFont(name:name,size:14) == nil
         }
         let identity = initial.map { jsValue($0) } ?? "null"
-        let preferences = "window.editorLanguage='\(language)';window.initialGrouped=\(grouped);window.initialAutoMath=\(autoMath);window.initialSort='\(order)';window.missingFaces=\(missing);window.documentWindow=\(isDocument);window.initialDocumentKey=\(identity);"
+        let preferences = "window.editorLanguage='\(language)';window.initialGrouped=\(grouped);window.initialSidebar=\(SidebarPreferences.json);window.initialAutoMath=\(autoMath);window.initialSort='\(order)';window.missingFaces=\(missing);window.documentWindow=\(isDocument);window.initialDocumentKey=\(identity);"
         config.userContentController.addUserScript(WKUserScript(source:preferences,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         config.userContentController.add(self,name:"editor")
         config.userContentController.add(self,name:"editorLanguage")
@@ -321,6 +350,10 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
     func updateGrouping() {
         web.evaluateJavaScript("window.setGrouped?.(\(grouped));void 0")
     }
+    func updateSidebar(_ snapshot:String) {
+        guard !lifetimeEnded else { return }
+        web.evaluateJavaScript("window.setSidebarPreferences?.(\(snapshot));void 0")
+    }
     private func stopDiscovery() {
         if let worker = discovery?.worker,worker.isRunning { worker.terminate() }
         discovery = nil
@@ -330,6 +363,7 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
         let startup = """
         if (window.editorLanguage !== '\(language)') window.setEditorLanguage?.('\(language)');
         if (window.initialGrouped !== \(grouped)) window.setGrouped?.(\(grouped));
+        window.setSidebarPreferences?.(\(SidebarPreferences.json));
         window.startEditor();void 0
         """
         webView.evaluateJavaScript(startup) { [weak self] _,error in
@@ -442,6 +476,11 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
             if let studio = pendingLayout { pendingLayout = nil; requestLayout(studio:studio) }
             return
         case "openWindow","documentMenu":
+            defer {
+                if action == "documentMenu", !lifetimeEnded {
+                    web.evaluateJavaScript("window.sidebarMenuClosed?.();void 0")
+                }
+            }
             guard let key = key, !preparing else { return }
             if action == "documentMenu" { documentMenu(key:key) }
             else { editor.open(key:key,tabOf:cmd["tab"] as? Bool == true ? self : nil) }
@@ -466,6 +505,9 @@ final class ManuscriptWindow: NSWindowController, NSWindowDelegate, WKNavigation
             return
         case "setGrouped":
             if let enabled = cmd["enabled"] as? Bool { editor.changeGrouping(enabled,from:id) }
+            return
+        case "setSidebar":
+            editor.changeSidebar(width:cmd["width"] as? Int,autoHide:cmd["autoHide"] as? Bool)
             return
         case "close":
             if let token = cmd["token"] as? String { finishClose(token:token,saved:cmd["saved"] as? Bool == true) }

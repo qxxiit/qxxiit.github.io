@@ -8,26 +8,28 @@ import {insideCode} from './typing.js'
 
 // Exercise the same scripts as WebKit. The fake native bridge responds
 // only when the test tells it to, so stale saves and opens are deterministic.
-const source=['link-editor.js','studio.js','home.js'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')
+const source=['link-editor.js','sidebar.js','studio.js','home.js'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')
  .replace(/^import .*$/gm,'').replace(/^export /gm,'')).join('\n')
 const turn=()=>new Promise(resolve=>setImmediate(resolve))
 const doc=key=>({key,title:'Test '+key,format:'rich',body:'{"v":1,"children":[]}',draft:true,secret:true,visibility:'private',rev:1})
 const noop=()=>{}
 function element(id){
- const classes=new Set(),listeners=new Map()
+ const classes=new Set(),listeners=new Map(),attrs=new Map()
  return {
   id,hidden:true,open:false,disabled:false,value:'',textContent:'',options:[],children:[],dataset:{},
   addEventListener(name,fn){listeners.set(name,[...(listeners.get(name)||[]),fn])},
-  fire(name,event={}){for(const fn of listeners.get(name)||[])fn({target:this,preventDefault:noop,stopImmediatePropagation:noop,...event})},
-  getAttribute:()=>null,setAttribute:noop,removeAttribute:noop,focus:noop,scrollIntoView:noop,
-  style:{setProperty:noop},setSelectionRange:noop,isConnected:true,scrollTop:0,scrollHeight:0,contains:()=>false,
+  fire(name,event={}){for(const fn of listeners.get(name)||[])fn({type:name,target:this,preventDefault:noop,stopImmediatePropagation:noop,...event})},
+  getAttribute:k=>attrs.get(k)??null,setAttribute:(k,v)=>attrs.set(k,String(v)),removeAttribute:k=>attrs.delete(k),focus:noop,scrollIntoView:noop,
+  style:{setProperty(k,v){this[k]=v}},setSelectionRange:noop,isConnected:true,scrollTop:0,scrollHeight:0,
+  contains(node){return this===node||this.children.some(child=>child.contains?.(node))},
+  setPointerCapture:noop,releasePointerCapture:noop,closest:()=>null,
   append(...nodes){this.children.push(...nodes)},replaceChildren(...nodes){this.children=nodes},
   querySelector:()=>null,querySelectorAll:()=>[],
   classList:{toggle:(key,on)=>on?classes.add(key):classes.delete(key),remove:key=>classes.delete(key),contains:key=>classes.has(key)},
   close(){this.open=false;this.onclose?.()},showModal(){this.open=true}
  }
 }
-async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,items=[doc('A'),doc('B')],opened}={}){
+async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,initialSidebar,timed=false,items=[doc('A'),doc('B')],opened}={}){
  const calls=[],nodes=new Map()
  function get(id){
   if(!nodes.has(id))nodes.set(id,element(id))
@@ -35,14 +37,15 @@ async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,ite
  }
  const visual={load(s){this.value=s},text:'body',body(){return this.value},expanded(){return this.value},focus:noop,changed:false}
  get('startup').hidden=false
- const win={...element('window'),webkit:{messageHandlers:{editor:{postMessage:m=>calls.push(m)}}},documentWindow:true,initialDocumentKey,initialGrouped}
+ const win={...element('window'),webkit:{messageHandlers:{editor:{postMessage:m=>calls.push(m)}}},documentWindow:true,initialDocumentKey,initialGrouped,initialSidebar}
+ get('rail').append(...['railPin','railResize','search','librarySort','libraryMenu','items'].map(get))
  const document={
   body:get('wrapper'),getElementById:get,createElement:element,activeElement:get('title'),addEventListener:noop,
   querySelector:()=>null,querySelectorAll:()=>[...nodes.values()].filter(x=>x.open)
  }
- // Trigger the editor's own save actions directly instead of wall-clock timers.
+ // Only sidebar tests advance a virtual clock. Save tests trigger editor actions directly.
  vm.runInNewContext(source,{
-  window:win,document,setTimeout:noop,clearTimeout:noop,createVisual:()=>visual,Option:class{},
+  window:win,document,queueMicrotask,setTimeout:timed?setTimeout:noop,clearTimeout:timed?clearTimeout:noop,createVisual:()=>visual,Option:class{},
   innerHeight:585,innerWidth:width,insideCode,...linkHelpers,
   readingTime:()=>1,titleIdea:()=>'',composingFields:new WeakSet(),qxAutoButton:noop,
   qxMarkdownMath:()=>({reset:noop}),sortManuscripts,manuscriptGroups,manuscriptTitle,migratedSource:()=>false
@@ -248,7 +251,7 @@ test('Document windows start in edit mode, keep the sidebar in empty tabs, and d
  const {win,get,last,row,count}=await editor()
  assert.equal(last('activeDocument').key,'A')
  assert.ok(get('shell').classList.contains('article-window'))
- assert.ok(get('shell').classList.contains('collapsed'))
+ assert.ok(!get('shell').classList.contains('collapsed'))
  assert.equal(get('panes').dataset.mode,'edit')
  row('B').onclick({metaKey:true})
  assert.equal(last('openWindow').key,'B')
@@ -267,17 +270,20 @@ test('Document windows start in edit mode, keep the sidebar in empty tabs, and d
 })
 
 test('A narrow library dismisses on selection, outside click and Escape without saving the post',async()=>{
- for(const width of [600,759,760]){
-  const {get,row,count,respond}=await editor('A',{width})
+ for(const width of [600,759,760,875,876,1100]){
+  const {win,get,row,count,respond}=await editor('A',{width})
   const collapsed=()=>get('shell').classList.contains('collapsed')
   const toggle=()=>get('toggle').onclick()
-  toggle()
+  const overlay=width<600+276
+  assert.equal(get('shell').classList.contains('rail-overlay'),overlay)
+  if(collapsed())toggle()
   assert.equal(collapsed(),false)
   await row('A').onclick({})
-  assert.equal(collapsed(),width<760)
+  assert.equal(collapsed(),overlay)
   if(collapsed()){
    toggle()
-   get('railShade').onclick()
+   win.fire('pointerdown',{target:get('desk'),button:0,buttons:1})
+   win.fire('pointerup',{target:get('desk'),button:0,buttons:0})
    assert.equal(collapsed(),true)
    toggle()
    await get('search').onkeydown({key:'Escape',target:{closest:()=>null},preventDefault:noop})
@@ -290,9 +296,157 @@ test('A narrow library dismisses on selection, outside click and Escape without 
   await turn()
   respond('open',doc('B'))
   await change
-  assert.equal(collapsed(),width<760)
+  assert.equal(collapsed(),overlay)
+  assert.equal(count('setSidebar'),0)
   assert.equal(count('save'),0)
  }
+})
+
+async function hoveringEditor(t){
+ t.mock.timers.enable({apis:['setTimeout']})
+ const app=await editor('A',{timed:true,initialSidebar:{width:314,autoHide:true}})
+ const {win,get}=app
+ const move=(clientX,id='visualBody',buttons=0)=>win.fire('pointermove',{target:get(id),pointerId:1,pointerType:'mouse',clientX,clientY:100,buttons})
+ const collapsed=()=>get('shell').classList.contains('collapsed')
+ assert.ok(collapsed())
+ assert.ok(get('shell').classList.contains('auto-hide'))
+ assert.equal(get('shell').style['--rail-width'],'314px')
+ return {...app,move,collapsed,tick:ms=>t.mock.timers.tick(ms)}
+}
+
+test('Hover uses continuous 150/300 ms dwell without focusing, scrolling or writing preferences',async t=>{
+ const {get,move,tick,collapsed,document,visual,count}=await hoveringEditor(t)
+ const paper=document.activeElement=get('visualBody')
+ paper.scrollTop=753
+ get('search').focus=visual.focus=()=>assert.fail('Passive hover must not take focus or reset the caret')
+ move(3);tick(100);move(500);tick(100)
+ assert.ok(collapsed())
+ for(const [x,target] of [[2,'visualBody'],[30,'toggle']]){
+  move(x,target);tick(100);move(x+1,target);tick(49)
+  assert.ok(collapsed())
+  tick(1)
+  assert.ok(!collapsed())
+  move(550);tick(299);move(75,'rail');tick(100)
+  assert.ok(!collapsed())
+  move(550);tick(299)
+  assert.ok(!collapsed())
+  tick(1)
+  assert.ok(collapsed())
+ }
+ assert.equal(document.activeElement,paper)
+ assert.equal(paper.scrollTop,753)
+ assert.equal(count('setSidebar'),0)
+ assert.equal(count('save'),0)
+})
+
+test('Dragging a selection cancels pending reveals, including while crossing the toggle',async t=>{
+ const {win,get,move,tick,collapsed}=await hoveringEditor(t)
+ move(2);tick(140)
+ win.fire('pointerdown',{target:get('visualBody'),clientX:325,button:0,buttons:1,pointerId:1})
+ move(1,'visualBody',1);tick(200)
+ assert.ok(collapsed())
+ move(24,'toggle',1);tick(200)
+ assert.ok(collapsed())
+ win.fire('pointerup',{target:get('visualBody'),clientX:2,buttons:0,pointerId:1})
+ tick(400)
+ assert.ok(collapsed())
+ move(500);move(2);tick(150)
+ assert.ok(!collapsed())
+})
+
+test('Search, sorting and both library and native document menus hold an overlay open',async t=>{
+ const {get,win,document,row,move,tick,collapsed}=await hoveringEditor(t)
+ move(2);tick(150)
+ document.activeElement=get('search')
+ move(510);tick(800)
+ assert.ok(!collapsed())
+ move(85,'rail')
+ document.activeElement=get('wrapper')
+ get('rail').fire('focusout',{target:get('search')})
+ get('librarySort').fire('pointerdown')
+ win.fire('pointerout',{relatedTarget:null});tick(800)
+ assert.ok(!collapsed())
+ get('librarySort').fire('change')
+ tick(300)
+ assert.ok(collapsed())
+ move(2);tick(150)
+ get('libraryMenu').hidden=false
+ move(510);tick(800)
+ assert.ok(!collapsed())
+ move(85,'rail')
+ get('libraryMenu').hidden=true
+ row('B').oncontextmenu({preventDefault:noop})
+ move(510);tick(800)
+ assert.ok(!collapsed())
+ win.sidebarMenuClosed()
+ tick(299)
+ assert.ok(!collapsed())
+ tick(1)
+ assert.ok(collapsed())
+})
+
+test('Divider captures drags, clamps both limits, and only commits a completed resize',async t=>{
+ const {get,win,count,last,move,tick,collapsed}=await hoveringEditor(t)
+ const grip=get('railResize')
+ let captured
+ grip.setPointerCapture=id=>{captured=id}
+ const width=()=>get('shell').style['--rail-width']
+ const down=clientX=>grip.fire('pointerdown',{clientX,button:0,buttons:1,pointerId:1})
+ move(2);tick(150)
+ down(312);move(620,'railResize',1);tick(550)
+ assert.equal(captured,1)
+ assert.ok(!collapsed())
+ assert.equal(width(),'420px')
+ move(50,'railResize',1)
+ assert.equal(width(),'200px')
+ assert.equal(count('setSidebar'),0)
+ win.fire('pointerup',{target:grip,clientX:50,buttons:0,pointerId:1})
+ assert.equal(last('setSidebar').width,200)
+ assert.equal(last('setSidebar').autoHide,undefined)
+ down(198);move(265,'railResize',1)
+ win.fire('pointercancel',{target:grip,pointerId:1})
+ assert.equal(width(),'200px')
+ assert.equal(count('setSidebar'),1)
+ grip.fire('dblclick')
+ assert.equal(width(),'276px')
+ assert.equal(last('setSidebar').width,276)
+})
+
+test('Dragging a pinned rail past its widest stop keeps the new overlay visible',async()=>{
+ const {win,get,last}=await editor('A',{width:910})
+ const shell=get('shell'),grip=get('railResize')
+ const position={pointerId:1,target:grip,clientX:467,clientY:300}
+ grip.fire('pointerdown',{...position,clientX:272,button:0})
+ win.fire('pointermove',{...position,buttons:1})
+ win.fire('pointerup',position)
+ assert.equal(last('setSidebar').width,420)
+ assert.ok(shell.classList.contains('rail-overlay'))
+ assert.ok(!shell.classList.contains('collapsed'))
+ assert.ok(!shell.classList.contains('auto-hide'))
+ grip.fire('dblclick')
+ assert.ok(!shell.classList.contains('rail-overlay'))
+ assert.ok(!shell.classList.contains('collapsed'))
+})
+
+test('Keyboard width and pin changes synchronize across windows without echoing a native update',async()=>{
+ const a=await editor('A',{width:1200}),b=await editor('B',{width:1200})
+ const grip=a.get('railResize')
+ for(const [key,value,shiftKey=false] of [['ArrowRight',286],['ArrowLeft',285,true],['End',420],['Home',200],['Enter',276]]){
+  grip.fire('keydown',{key,shiftKey,stopPropagation:noop})
+  assert.equal(grip.getAttribute('aria-valuenow'),String(value))
+  assert.equal(a.last('setSidebar').width,value)
+  b.win.setSidebarPreferences({width:value,autoHide:false})
+  assert.equal(b.get('shell').style['--rail-width'],value+'px')
+ }
+ a.get('railPin').onclick()
+ assert.equal(a.last('setSidebar').autoHide,true)
+ assert.equal(a.last('setSidebar').width,undefined)
+ b.win.setSidebarPreferences({width:276,autoHide:true})
+ assert.ok(b.get('shell').classList.contains('auto-hide'))
+ b.win.setSidebarPreferences({width:276,autoHide:false})
+ assert.ok(!b.get('shell').classList.contains('collapsed'))
+ assert.equal(b.count('setSidebar'),0)
+ assert.equal(a.count('save')+b.count('save'),0)
 })
 
 test('Denied, failed, and stale opens each leave the original document intact',async()=>{

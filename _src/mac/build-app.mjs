@@ -38,7 +38,7 @@ try{
  '"use strict";(()=>{',
  'const Marked=(()=>{'+read('vendor/marked.mjs').split('export{')[0]+';return D})();',
  'const katex=(()=>{'+read('vendor/katex.mjs').split('export default')[0]+';return Xt.exports})();',
- ...['assets/charts.mjs','assets/demo.mjs','assets/rich.mjs','render.mjs','assets/post-links.mjs','assets/excerpts.mjs','assets/labs.js','assets/reading-time.js','mac/writing.mjs','mac/typing.js','mac/auto-math.js','mac/insert.js','mac/visual.js','mac/sort.js','mac/link-editor.js','mac/studio.js','mac/pages.js','mac/home.js','mac/migrate.js','mac/secondary-language.js','mac/editor-labels.js','mac/language.js'].map(f=>read(f).replace(/^import .*$/gm,'').replace(/^export /gm,'')),
+ ...['assets/charts.mjs','assets/demo.mjs','assets/rich.mjs','render.mjs','assets/post-links.mjs','assets/excerpts.mjs','assets/labs.js','assets/reading-time.js','mac/writing.mjs','mac/typing.js','mac/auto-math.js','mac/insert.js','mac/visual.js','mac/sort.js','mac/link-editor.js','mac/sidebar.js','mac/studio.js','mac/pages.js','mac/home.js','mac/migrate.js','mac/secondary-language.js','mac/editor-labels.js','mac/language.js'].map(f=>read(f).replace(/^import .*$/gm,'').replace(/^export /gm,'')),
  '})();'].join('\n')
  fs.writeFileSync(path.join(ui,'bundle.js'),script)
  run(process.execPath,'--check',path.join(ui,'bundle.js'))

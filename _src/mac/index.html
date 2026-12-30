@@ -8,7 +8,13 @@
 </head><body>
 <div id="shell">
  <section id="rail">
-  <div class="brand"><img src="mark.svg" width="25" height="25" alt="">qxxiit <span>Editor</span><button id="new" title="새 글  ⌘N" aria-label="새 글">＋</button></div>
+  <div class="brand"><img src="mark.svg" width="25" height="25" alt="">qxxiit <span>Editor</span>
+   <button id="railPin" type="button" aria-label="사이드바 고정" aria-pressed="true" aria-controls="rail" title="고정 · 자동 숨김으로 전환">
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"><path d="M5.5 2.5h9M7 2.5v6L4 12v1h12v-1l-3-3.5v-6M10 13v5"/></svg>
+   </button>
+   <button id="new" title="새 글  ⌘N" aria-label="새 글">＋</button>
+  </div>
+  <div id="railResize" role="separator" aria-orientation="vertical" tabindex="0" aria-controls="rail" aria-label="사이드바 너비" aria-valuemin="200" aria-valuemax="420" aria-valuenow="276" title="드래그 또는 ← →로 너비 조절 · 더블클릭 또는 Enter로 초기화"></div>
   <input id="search" type="search" placeholder="제목 · 키워드 · 주제 · 시리즈 검색" aria-label="제목 · 키워드 · 주제 · 시리즈 검색" title="보관함 검색  ⇧⌘F" aria-keyshortcuts="Meta+Shift+F" aria-controls="items" aria-describedby="libraryHint">
   <div class="switch" id="filter"><button data-tab="all" class="chosen">전체</button><button data-tab="public">공개</button><button data-tab="protected">보호</button><button data-tab="private">비공개</button><button data-tab="draft">초안</button></div>
   <div id="libraryCount">
@@ -44,7 +50,6 @@
    </div>
   </div>
  </section>
- <button type="button" id="railShade" aria-controls="rail" aria-label="사이드바 접기"></button>
  <section id="desk">
   <div id="top"><button id="toggle" aria-label="사이드바" aria-controls="rail" aria-expanded="true" title="사이드바 접기  ⌘\">
   <svg width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="16" height="14" rx="3"/><path d="M6 1v14"/></svg></button>

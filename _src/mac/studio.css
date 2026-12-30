@@ -10,13 +10,33 @@ input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid 
 /* KaTeX uses span.accent for hats, vectors and other math accents. */
 button.accent{background:var(--red);color:white;padding:9px 17px;font-weight:600}
 button.accent:hover{background:#a2382f;color:white}
-#shell{display:grid;grid-template-columns:276px minmax(0,1fr);height:100%}
-#shell.collapsed{grid-template-columns:1fr}
+#shell{--rail-width:276px;display:grid;grid-template-columns:minmax(0,1fr);height:100%}
+/* Keep the column and its toolbar at the same measure, including during a
+   drag. Only redistribute the two margins. A narrower window always overlays. */
+@media (min-width:800px){
+ #shell:not(.focused) #desk{
+  --space:min(420px,100vw - 600px);
+  --dock:min(var(--space),var(--rail-width));
+  --wing:calc((var(--space) - var(--dock))/2);
+  margin-inline:calc(var(--dock) + var(--wing)) var(--wing)
+ }
+ #shell.rail-overlay:not(.focused) #desk{--dock:0px}
+ #shell:not(.focused) :is(#top,#bottom,#visualBar){margin-inline:calc(-1 * var(--wing))}
+ #shell:not(.focused) :is(#top,#bottom)>.grow{flex-basis:calc(2 * var(--wing))}
+ #shell:not(.focused) #visualBar{padding-inline:calc(14px + var(--wing))}
+}
 .collapsed #rail{display:none}
-#rail{display:flex;flex-direction:column;background:#f6f5f0;border-right:1px solid var(--line);min-height:0;padding:0 14px}
+#rail{position:fixed;inset:0 auto 0 0;width:var(--rail-width);z-index:21;container:rail / inline-size;display:flex;flex-direction:column;background:#f6f5f0;border-right:1px solid var(--line);min-height:0;padding:0 14px}
+.rail-overlay #rail{box-shadow:8px 0 28px #18110924}
+#railResize{position:absolute;inset:0 0 0 auto;width:8px;cursor:col-resize;touch-action:none;user-select:none;-webkit-user-select:none}
+#railResize:is(:hover,:focus-visible),.rail-resizing #railResize{outline:none;box-shadow:inset -2px 0 var(--red)}
+.rail-resizing,.rail-resizing *{cursor:col-resize!important}
 .brand{display:flex;align-items:center;gap:8px;padding:18px 6px 21px;font:600 24px Georgia;letter-spacing:-1px}
 .brand span{font:13px var(--sans);color:var(--muted);letter-spacing:0;align-self:center;margin-top:5px}
-#new{margin-left:auto;font:22px var(--sans);border:1px solid #ddd9d1;background:#fffefa;height:30px;width:30px;line-height:25px;padding:0}
+#railPin{margin-left:auto;flex:none;padding:0;width:28px;height:30px;color:var(--muted)}
+#railPin[aria-pressed=true]{color:var(--red);background:var(--accent-soft)}
+#railPin[aria-pressed=false] svg{transform:rotate(38deg)}
+#new{flex:none;font:22px var(--sans);border:1px solid #ddd9d1;background:#fffefa;height:30px;width:30px;line-height:25px;padding:0}
 #search{background:#fffefa;border-color:var(--line);width:100%;padding:9px 12px;margin-bottom:13px}
 .switch{display:flex;border-radius:8px;background:#ebe9e3;padding:3px}
 .switch button{border:0;padding:5px 12px;flex:1;white-space:nowrap;color:#6d6a64;font-size:12px}
@@ -106,7 +126,7 @@ dialog label{font-size:13px;font-weight:580}
 .end{justify-content:flex-end;padding-top:12px}
 #result,#loginState{color:var(--red);font-size:13px}
 #toast{position:fixed;bottom:40px;left:50%;transform:translateX(-50%);border-radius:9px;background:#2c2925;color:white;box-shadow:0 7px 24px #0002;padding:12px 19px;font-size:13px;max-width:70vw}
-@media(max-width:1100px){#shell:not(.collapsed){grid-template-columns:235px minmax(0,1fr)}#top{gap:4px;padding:10px}#top button{padding:7px 9px}#saveState{max-width:94px}.switch button{padding:5px 9px}#copy{font-size:12px}#body,#preview{padding:22px}#paper{padding:20px 24px 14px}}
+@media(max-width:1100px){#top{gap:4px;padding:10px}#top button{padding:7px 9px}#saveState{max-width:94px}.switch button{padding:5px 9px}#copy{font-size:12px}#body,#preview{padding:22px}#paper{padding:20px 24px 14px}}
 
 #shell{grid-template-rows:minmax(0,1fr)}
 #rail{overflow:hidden}
@@ -484,18 +504,26 @@ html[lang=en] #keySheet dt{line-height:1.3}
  html[lang=en] #top #modes button{padding-inline:5px}
 }
 
-#railShade{display:none}
+@container rail (max-width:238px){
+ .brand{gap:5px;padding-inline:0;font-size:21px}
+ .brand span{display:none}
+ #filter button{padding-inline:1px;font-size:11px}
+ #libraryCount{grid-template-columns:auto 1fr;padding-inline:0}
+ #libraryGrouped{justify-self:end}
+ #librarySort,html[lang=en] #librarySort{grid-area:3/1/4/3;width:100%;max-width:none;margin-top:3px}
+ #libraryMenu button{padding-inline:5px;gap:4px}
+ .entry{padding-inline:6px}
+ .entry small{gap:4px;flex-wrap:wrap}
+ html[lang=en] #filter{flex-wrap:wrap}
+ html[lang=en] #filter button{font-size:11px;flex:1 0 auto;padding-inline:4px}
+}
+@container rail (max-width:185px){
+ .brand img{width:20px;height:20px}
+ .brand{font-size:19px}
+ #filter button{font-size:10.5px}
+}
 #inlineInserts{display:contents}
-/* Only a narrow window overlays the library. A wide window with a narrow
-   writing pane still uses the docked sidebar and the full toolbar. */
 @media (width < 760px){
- #shell:not(.collapsed){grid-template-columns:minmax(0,1fr)}
- #rail{position:fixed;inset:0 auto 0 0;width:268px;z-index:21;box-shadow:8px 0 28px #1811091a}
- #shell:not(.collapsed,.focused) #railShade{
-  display:block;position:fixed;inset:0 0 0 268px;z-index:20;
-  background:#231e1933;border:0;border-radius:0;cursor:default
- }
- #railShade:focus-visible{outline-offset:-3px}
  #shell.article-window #top{gap:3px;min-height:41px;padding:4px 10px;flex-wrap:nowrap}
  #shell #top button{font-size:12px;padding:4px 6px}
  #modes,#paper .switch{padding:2px}

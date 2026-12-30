@@ -202,7 +202,7 @@ function libraryEntry(p){
   b.onclick=e=>e.metaKey?openElsewhere(p.key,e.altKey):switchTo(p.key)
   b.oncontextmenu=e=>{
    e.preventDefault()
-   if(!closing&&!working&&!publishing&&!loginBusy)post('documentMenu',{key:p.key})
+   if(!closing&&!working&&!publishing&&!loginBusy){sidebar.menuOpened();post('documentMenu',{key:p.key})}
   }
   const name=manuscriptTitle(p)
   if(name)title.setAttribute('translate','no')
@@ -933,30 +933,30 @@ el('publish').onclick=beginPublish
 el('view').onclick=()=>post('view',{url:current.link})
 el('copy').onclick=()=>{post('copy',{url:current.link});toast('글 링크를 복사했어요.')}
 const compactWindow=()=>innerWidth<760
-const railOpen=()=>compactWindow()&&!el('shell').classList.contains('collapsed')&&!focused
+const sidebar=createSidebar(el,post)
+const railOpen=sidebar.overlayOpen
 function setSidebar(open){
- el('shell').classList.toggle('collapsed',!open)
- el('toggle').setAttribute('aria-expanded',String(open))
- el('toggle').title=(open?'사이드바 접기':'사이드바 펼치기')+'  ⌘\\'
- if(open&&compactWindow()){
-  hideMenus()
-  el('search').focus({preventScroll:true})
- }
+ if(open)hideMenus()
+ sidebar.show(open)
 }
-el('railShade').onclick=()=>{setSidebar(false);returnToPaper()}
-// A keyboard user tabbing back to the page must not land behind the rail.
-el('desk').addEventListener('focusin',e=>{
- if(railOpen()&&e.target!==el('toggle'))setSidebar(false)
-})
+function dismissRail(){
+ const inRail=el('rail').contains(document.activeElement)
+ setSidebar(false)
+ if(inRail)returnToPaper()
+}
 function returnToPaper(){
  if(!current)el('start').focus()
  else if(el('panes').dataset.mode==='preview')el('preview').focus({preventScroll:true})
- else focusBody()
+ else if(document.activeElement!==activePane()){
+  const pane=activePane(),scroll=pane.scrollTop
+  focusBody()
+  pane.scrollTop=scroll
+ }
 }
-el('toggle').onclick=()=>{
+el('toggle').onclick=e=>{
  const inRail=el('rail').contains(document.activeElement)
  if(focused){toggleFocus();setSidebar(true);return}
- setSidebar(el('shell').classList.contains('collapsed'))
+ sidebar.toggle(e?.detail===0)
  if(inRail)returnToPaper()
 }
 el('showKeys').onclick=()=>{
@@ -1049,6 +1049,7 @@ function hideMenus(){
   el(trigger.getAttribute('aria-controls')).hidden=true
   trigger.setAttribute('aria-expanded','false')
  }
+ sidebar.updateTimers()
 }
 // Keep the same controls and their selection-aware handlers in both layouts.
 function installInsertMenus(){
@@ -1742,7 +1743,7 @@ document.onkeydown=e=>{
    const trigger=document.activeElement?.closest('.popup')?.previousElementSibling
    hideMenus();trigger?.focus()
   }
-  else if(railOpen())el('railShade').click()
+  else if(railOpen())dismissRail()
   else if(!el('settings').hidden)properties.close()
   else if(!el('findBar').hidden)el('closeFind').click()
   else if(focused)toggleFocus()
@@ -1836,7 +1837,7 @@ window.startEditor=async()=>{
  connecting=true;readingBackup=false
  el('rail').inert=el('top').inert=true
  el('shell').classList.toggle('article-window',articleWindow)
- if(articleWindow)setSidebar(!window.initialDocumentKey)
+ if(!window.initialDocumentKey&&!el('shell').classList.contains('auto-hide'))setSidebar(true)
  selected('filter','tab',tab);mode(articleWindow?'edit':'split')
  el('saveState').textContent='목록 확인 중…'
  el('startupHelp').hidden=true
