@@ -602,3 +602,9 @@ html[lang=en] #keySheet dt{line-height:1.3}
  /* Keep all seven English table actions in view. */
  html[lang=en] #visualBar .qx-context .qx-note:has(~button:nth-child(8)){display:none}
 }
+#title{
+ display:block;box-sizing:border-box;resize:none;border:0;line-height:1.3;
+ white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere;
+ min-height:calc(1lh + 4px);max-height:32vh;overflow-x:hidden;overflow-y:auto;
+ field-sizing:content
+}

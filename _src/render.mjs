@@ -75,7 +75,7 @@ function renderPlainText(source,locked){
  }
  return {html:html+esc(source.slice(start))+'</div>',toc:[]}
 }
-export function render(source,locked=false,format='markdown',editing=false,localPreview=false){
+export function render(source,locked=false,format='markdown',editing=false,localPreview=false,onBlocks){
  if(format==='rich')return renderRich(source,locked,editing,esc,math)
  if(format==='text')return renderPlainText(source,locked||editing)
  const toc=[],references=new Map()
@@ -160,6 +160,9 @@ export function render(source,locked=false,format='markdown',editing=false,local
   if(m)return {type:'demo',raw:m[0],kind:m[1],gamma:m[2]||'1'}
  },renderer:t=>richAtom({tag:'demo',kind:t.kind,gamma:+t.gamma},'<div class="lab" data-kind="'+t.kind+'" data-gamma="'+t.gamma+'"></div>',esc,editing)}
  ]})
+ // Let the editor map source positions with the same lexer as the preview.
+ // No positions or editor metadata are added to the generated HTML.
+ if(onBlocks)md.use({hooks:{processAllTokens(tokens){onBlocks(tokens);return tokens}}})
  let html=md.parse(source.replaceAll('\r\n','\n'))
  if(!editing)html=html.replaceAll('<table>','<div class="scroll"><table>').replaceAll('</table>','</table></div>')
  return {html,toc}

@@ -1,0 +1,26 @@
+/* Float in the measured empty margin, outside the desk's containment. */
+#documentOutline{
+ position:fixed;z-index:1;width:220px;display:flex;flex-direction:column;align-items:stretch;gap:0;pointer-events:none;
+ font:13px/1.5 var(--sans);color:var(--muted);user-select:none;-webkit-user-select:none
+}
+#documentOutline[hidden]{display:none}
+#outlineLabel{font-size:12px;font-weight:650;letter-spacing:.025em;padding:4px 0 10px 10px;font-variant-numeric:tabular-nums}
+#documentOutline ol{list-style:none;margin:0;padding:0}
+#documentOutline li{margin:0;padding:0}
+#documentOutline li>div{display:flex;align-items:flex-start;position:relative}
+#documentOutline li ol{margin-left:22px;border-left:1px solid var(--line);padding-left:6px}
+#documentOutline li>div>button:last-child{justify-content:flex-start;word-break:keep-all}
+#outlineList{pointer-events:auto;overflow-y:auto;overscroll-behavior:contain;min-height:0;scrollbar-width:thin;padding-right:4px}
+#documentOutline button{
+ color:inherit;text-align:left;white-space:normal;overflow-wrap:anywhere;border:none;transition:none;
+ padding:6px 8px;line-height:1.48;flex:1;min-width:0;outline-offset:-2px;font-weight:450
+}
+#outlineList>li+li{margin-top:5px}
+#outlineList>li>div>button:last-child{color:var(--ink);font-weight:600;padding-left:25px}
+#documentOutline button:hover{background:var(--soft);color:var(--ink)}
+#documentOutline button[aria-expanded]{position:absolute;left:0;top:2px;width:24px;height:27px;text-align:center;padding:0;z-index:1}
+#documentOutline button[aria-expanded]::after{content:'';display:inline-block;border:solid currentColor;border-width:0 1.5px 1.5px 0;width:6px;height:6px;transform:translate(-1px,-1px) rotate(-45deg)}
+#documentOutline button[aria-expanded=true]::after{transform:translateY(-2px) rotate(45deg)}
+#documentOutline button[aria-expanded]+button{padding-left:25px}
+#documentOutline #outlineList button[aria-current]{color:var(--red);background:var(--accent-soft);font-weight:650;box-shadow:inset 2px 0 var(--red)}
+#shell.focused #bottom #outline:not([hidden]){display:block}

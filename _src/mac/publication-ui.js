@@ -19,13 +19,14 @@ function createPublicationUI(){
   draw()
   if(current){
    activeDocument()
-   if(!dirty&&!saving&&current.live&&el('saveState').dataset.publication==='true')showStatus()
+   if(!saving&&el('saveState').dataset.publication==='true')showStatus()
   }
  }
  function showStatus(){
   const node=el('saveState')
   node.dataset.publication='true'
-  node.textContent=view(current).label
+  const label=view(current).label
+  if(node.textContent!==label)node.textContent=label
  }
  // Never broadcast text, passphrases or the title of a post. Until the
  // autosave finishes, relay only whether the open tab differs from its base.

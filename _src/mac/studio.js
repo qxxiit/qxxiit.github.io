@@ -264,6 +264,7 @@ function refresh(startup=false){
    const row=current&&entries.find(p=>p.key===current.key)
    if(row?.publication&&(current.rev||0)===row.rev){
     current.publication=row.publication
+    if(!saving&&el('saveState').dataset.publication==='true')publications.showStatus()
     activeDocument()
    }
    connection();drawLibrary()
@@ -555,9 +556,9 @@ function expand(text){
   return key
  })
 }
-function paintManuscript(box,text,doc,local=false){
+function paintManuscript(box,text,doc,local=false,onBlocks){
  try{
-  box.innerHTML=render(text,true,local?writingFormat:doc.format,false,true).html
+  box.innerHTML=render(text,true,local?writingFormat:doc.format,false,true,onBlocks).html
   for(const img of box.querySelectorAll('img[data-private]')){
    const ref=img.dataset.private
    if(local&&images.has(ref))img.src=images.get(ref)
@@ -574,24 +575,30 @@ function paintManuscript(box,text,doc,local=false){
   hydrate(box)
  }catch{box.textContent='원고에 표시할 수 없는 부분이 있어요. 서식을 확인하세요.'}
 }
+const documentOutline=createDocumentOutline(el,()=>{
+ if(focused)toggleFocus()
+ mode('split')
+})
 let painted=null
 function preview(){
  const text=isVisual()?visual.body():el('body').value
- if(painted===text)return
+ if(painted===text){
+  // Undo can replace the nodes while restoring identical serialized content.
+  if(current&&isVisual()&&el('panes').dataset.mode==='edit')documentOutline.update(current.key,el('visualBody'))
+  return
+ }
  painted=text
  const plain=isVisual()?visual.text:isPlain()?text.replace(textImageLine,'').trim():text.replace(/!\[[^\]\n]*\]\([^)]+\)/g,'').replace(/\[([^\]\n]+)\]\([^)]+\)/g,'$1').replace(/^(?:#{1,6}|>|-) +/gm,'').trim()
  const words=(plain.match(/\S+/g)||[]).length
  el('length').textContent=plain.length.toLocaleString()+'자 · '+words.toLocaleString()+' 단어 · 약 '+(plain.trim()?readingTime(isVisual()?plain:text):0)+'분'
  const box=el('preview')
  const editing=isVisual()&&el('panes').dataset.mode==='edit'
- if(!editing)paintManuscript(box,isVisual()?visual.expanded():text,current,true)
- const outline=el('outline'),headings=[...(editing?activePane():box).querySelectorAll('h1,h2,h3,h4,h5,h6')].filter(h=>h.textContent.trim()&&!h.closest('.lab,[data-qx-node]'))
- outline.hidden=!headings.length
- outline.replaceChildren(new Option('목차 · '+headings.length,''))
- for(const h of headings){
-  const name=h.textContent.trim()
-  outline.add(new Option('　'.repeat(Math.max(0,+h.tagName.slice(1)-2))+name.slice(0,65),editing?'@'+headings.indexOf(h):h.id))
+ let starts
+ if(!editing){
+  const source=writingFormat==='markdown'&&el('panes').dataset.mode==='edit'
+  paintManuscript(box,isVisual()?visual.expanded():text,current,true,source?tokens=>{starts=outlineSourceStarts(text,tokens)}:null)
  }
+ documentOutline.update(current.key,editing?el('visualBody'):box,starts)
  syncPreview()
  if(!el('findBar').hidden)searchBody(false)
 }
@@ -692,22 +699,20 @@ async function flush(automatic=false){
    if(before===version){
     el('slug').value=current.slug||''
     scope()
-   }
-   if(before===version){
     dirty=false;cancelAutosave()
-    el('saveState').textContent=automatic?'자동 저장됨':'Mac에 저장됨'
     el('saveState').title='이 Mac에 저장 · '+new Date().toLocaleTimeString('en-GB')
    }
    const row=entries.find(x=>x.key===doc.key)
    if(row)Object.assign(row,{publication:res.publication,updated:res.updated??Date.now(),tag:doc.tag,subject:doc.subject,series:doc.series,part:doc.part,keywords:doc.keywords,title:doc.title,suggestedTitle:doc.title.trim()?'':titleIdea(doc.body,doc.format),date:doc.date,draft:true,secret:doc.secret,rev:res.rev,visibility:scopeOf(current),liveVisibility:liveScopeOf(current),slug:current.slug||''})
    publications.saved(doc.key)
+   publications.showStatus()
    activeDocument()
    draw()
   }
   saving=task()
   try{await saving}
   catch(error){
-   if(current===owner){el('saveState').textContent='저장 실패';throw error}
+   if(current===owner){delete el('saveState').dataset.publication;el('saveState').textContent='저장 실패';throw error}
   }
   finally{saving=null}
   // A slow disk must not turn continuous typing into consecutive writes.
@@ -720,14 +725,14 @@ async function flush(automatic=false){
 function change(event){
  if(!current)return
  dirty=true;version++
- delete el('saveState').dataset.publication
  publications.edit()
  activeDocument()
- el('saveState').textContent='편집 중'
+ publications.showStatus()
  el('saveState').removeAttribute('title')
  clearTimeout(timer);clearTimeout(previewTimer)
  if(checkpoint==null)checkpoint=setTimeout(autosave,6000)
- timer=setTimeout(autosave,750);previewTimer=setTimeout(preview,140)
+ timer=setTimeout(autosave,750)
+ if(markedTarget!==el('body'))previewTimer=setTimeout(preview,140)
 }
 function writingUI(){
  markdownMath.reset()
@@ -749,6 +754,7 @@ function enterVisual(format,body,doc){
  writingFormat='rich'
 }
 function closeManuscript(message){
+ documentOutline.clear()
  cancelAutosave();clearTimeout(previewTimer);closeSearch()
  tabBookmark=null
  current=original=painted=null;dirty=false;images.clear();version++
@@ -790,14 +796,13 @@ function show(p){
  el('editor').hidden=el('modes').hidden=false;el('welcome').hidden=true
  for(const id of ['saveDoc','exportDoc','showFind','revisions','focus','trashDoc'])el(id).disabled=false
  for(const f of fields)el(f).value=f==='body'?(isVisual()?'':compact(p.body||'')):p[f]||''
+ resizeTitle()
  el('body').setSelectionRange(0,0)
  openedScope=liveScopeOf(p)||(/^[ps]\d\d$/.test(p.key)?p.key.startsWith('s')?'private':'protected':scopeOf(p))
  el('visibility').value=scopeOf(p)
  el('settings').hidden=true;properties.reset(p)
  el('publish').disabled=false
- delete el('saveState').dataset.publication
- if(p.live)publications.showStatus()
- else el('saveState').textContent=p.unsaved?'새 글':p.draft?'저장된 초안':'백업에서 가져옴'
+ publications.showStatus()
  scope();preview();draw(p.key)
  const saved=cursors.get(p.key)
  activePane().scrollTop=saved?.scroll||0
@@ -968,6 +973,7 @@ el('publishForm').onsubmit=async ev=>{
  try{
   if(!current.title?.trim()){
    el('title').value=el('confirmTitle').textContent
+   resizeTitle()
    change();await flush()
   }
   if(current!==owner)return
@@ -1093,6 +1099,11 @@ el('search').onkeydown=el('items').onkeydown=async e=>{
 }
 for(const id of ['preview','oldBody'])el(id).onclick=e=>{if(e.target.closest('a'))e.preventDefault()}
 for(const f of fields)el(f).oninput=change
+el('body').addEventListener('compositionstart',()=>clearTimeout(previewTimer))
+el('body').addEventListener('compositionend',()=>{
+ clearTimeout(previewTimer)
+ if(current)previewTimer=setTimeout(preview,140)
+})
 const chooseScope=safeAction(async next=>{
  if(!current||working||publishing||!Object.hasOwn(scopeNames,next)||next===el('visibility').value)return
  if(el('visibility').value==='public'&&next!=='public'){
@@ -1212,13 +1223,10 @@ function toggleFocus(){
  if(el('panes').dataset.mode!=='preview')focusBody()
 }
 el('focus').onclick=el('focusQuick').onclick=el('exitFocus').onclick=toggleFocus
-el('title').onkeydown=e=>{
- if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229&&!e.metaKey&&!e.ctrlKey){
-  e.preventDefault()
-  if(el('panes').dataset.mode==='preview')mode(writingFormat==='markdown'?'split':'edit')
-  focusBody()
- }
-}
+const resizeTitle=createTitleEditor(el('title'),()=>{
+ if(el('panes').dataset.mode==='preview')mode(writingFormat==='markdown'?'split':'edit')
+ focusBody()
+})
 for(const b of el('language').querySelectorAll('button'))b.onclick=safeAction(async()=>{
  const next=b.dataset.format
  if(!current||working||importingImages||writingFormat===next)return
@@ -1240,7 +1248,7 @@ for(const b of el('language').querySelectorAll('button'))b.onclick=safeAction(as
   bodyField.value=compact(useOriginal?original.body:'')
   save=!!original&&next!==original.format||visual.changed
  }else{writingFormat=next;save=true}
- painted=null;writingUI();mode(next==='markdown'?'split':'edit')
+ painted=null;writingUI();mode(next==='markdown'?'split':'edit');resizeTitle()
  if(save||current.unsaved)change()
  focusBody()
 })
@@ -1263,22 +1271,6 @@ el('visualBody').onscroll=bodyField.onscroll=syncPreview
 el('sync').onclick=()=>{
  const active=el('sync').getAttribute('aria-pressed')==='true'
  el('sync').setAttribute('aria-pressed',String(!active));syncPreview()
-}
-el('outline').onchange=()=>{
- const id=el('outline').value
- if(!id)return
- if(id.startsWith('@')){
-  const h=[...activePane().querySelectorAll('h1,h2,h3,h4,h5,h6')].filter(h=>h.textContent.trim()&&!h.closest('.lab,[data-qx-node]'))[+id.slice(1)]
-  h?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
-  el('outline').value='';return
- }
- if(el('panes').dataset.mode==='edit'){
-  if(focused)toggleFocus()
-  mode('split')
- }
- const view=el('preview'),target=view.querySelector('#'+id)
- if(target)view.scrollTop+=target.getBoundingClientRect().top-view.getBoundingClientRect().top-24
- el('outline').value=''
 }
 function replaceSelection(from,to,next,start=next.length,end=start){
  const b=bodyField,old=b.value

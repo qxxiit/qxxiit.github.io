@@ -9,7 +9,7 @@ import {insideCode} from './typing.js'
 
 // Exercise the same scripts as WebKit. The fake native bridge responds
 // only when the test tells it to, so stale saves and opens are deterministic.
-const source=['link-editor.js','sidebar.js','publication-badge.js','publication-ui.js','studio.js','home.js'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')
+const source=['link-editor.js','sidebar.js','publication-badge.js','publication-ui.js','title.js','outline.js','studio.js','home.js'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')
  .replace(/^import .*$/gm,'').replace(/^export /gm,'')).join('\n')
 const turn=()=>new Promise(resolve=>setImmediate(resolve))
 const doc=key=>({key,title:'Test '+key,format:'rich',body:'{"v":1,"children":[]}',draft:true,secret:true,visibility:'private',rev:1})
@@ -39,6 +39,8 @@ async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,ini
  const visual={load(s){this.value=s},text:'body',body(){return this.value},expanded(){return this.value},focus:noop,changed:false}
  get('startup').hidden=false
  const win={...element('window'),webkit:{messageHandlers:{editor:{postMessage:m=>calls.push(m)}}},documentWindow:true,initialDocumentKey,initialGrouped,initialSidebar,restoringTab,initialTabActive,getSelection:()=>null}
+ class Observer{observe(){} disconnect(){} takeRecords(){return []}}
+ Object.assign(win,{MutationObserver:Observer,ResizeObserver:Observer,requestAnimationFrame:noop})
  get('rail').append(...['railPin','railResize','search','librarySort','libraryMenu','items'].map(get))
  const document={
   ...element('document'),body:get('wrapper'),getElementById:get,createElement:element,createDocumentFragment:()=>element('fragment'),activeElement:get('title'),
@@ -823,4 +825,34 @@ test('Publication comparison includes editable options and reading order, indepe
  const unverified=publicationView({...base,publication:{offline:true,different:false,result:'offline'}})
  assert.notEqual(unverified.state,'published')
  assert.match(unverified.notice,/확인 기록 없음/)
+})
+
+test('Header keeps draft, modified or published through saves and language switches',async()=>{
+ const draft=await withBlankPost()
+ const label=app=>app.get('saveState').textContent
+ assert.equal(label(draft),'초안')
+ draft.title('임시 글')
+ const saved=draft.get('saveDoc').onclick()
+ draft.respond('save',{rev:1})
+ await saved
+ assert.equal(label(draft),'초안')
+ draft.win.editorLanguage='en';draft.win.publicationLanguageChanged()
+ assert.equal(label(draft),'Draft')
+ const p={...publicDoc('A'),publication:{result:'match',different:false}}
+ const a=await editor('A',{opened:p,items:[p]})
+ assert.equal(label(a),'발행됨')
+ for(const different of [true,false]){
+  a.title(different?'바뀐 제목':'Test A')
+  if(different)assert.equal(label(a),'수정됨')
+  const saving=a.get('saveDoc').onclick()
+  a.respond('save',{rev:different?2:3,publication:{result:'match',different}})
+  await saving
+  assert.equal(label(a),different?'수정됨':'발행됨')
+ }
+ a.title('실패')
+ const failure=a.get('saveDoc').onclick()
+ a.respond('save',null,false)
+ await failure
+ a.win.publicationLanguageChanged()
+ assert.equal(label(a),'저장 실패')
 })
