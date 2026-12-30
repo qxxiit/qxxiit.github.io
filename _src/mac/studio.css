@@ -608,3 +608,5 @@ html[lang=en] #keySheet dt{line-height:1.3}
  min-height:calc(1lh + 4px);max-height:32vh;overflow-x:hidden;overflow-y:auto;
  field-sizing:content
 }
+/* Reposition the exact glyph synchronously, without a second UA correction. */
+#panes :is(#visualBody,#body,#preview){overflow-anchor:none;scroll-behavior:auto}

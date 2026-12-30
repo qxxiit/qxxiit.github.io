@@ -66,33 +66,7 @@ export function outlineSourceStarts(text,tokens){
  return starts
 }
 
-// Measure the actual wrapping in source mode only, not per scroll or keystroke.
-// A single read-only text node preserves the textarea's line breaking.
-function outlineSourcePositions(source,items,starts){
- const mirror=document.createElement('div'),css=getComputedStyle(source)
- mirror.setAttribute('translate','no')
- mirror.setAttribute('aria-hidden','true')
- Object.assign(mirror.style,{position:'fixed',visibility:'hidden',pointerEvents:'none',left:0,top:0,
-  width:source.clientWidth+'px',boxSizing:'border-box',whiteSpace:'pre-wrap',overflowWrap:'break-word'})
- for(const key of ['fontFamily','fontWeight','fontSize','lineHeight','letterSpacing','tabSize','wordBreak','padding'])
-  mirror.style[key]=css[key]
- const text=document.createTextNode(source.value)
- mirror.append(text)
- document.body.append(mirror)
- try{
-  const range=document.createRange(),origin=mirror.getBoundingClientRect().top
-  const leading=(parseFloat(css.lineHeight)-parseFloat(css.fontSize))/2
-  return items.map((item,i)=>{
-   const index=Number(item.node.id.slice(1))-1
-   const pos=Math.min(text.length,starts[index]??starts[i]??0)
-   range.setStart(text,pos)
-   range.setEnd(text,Math.min(text.length,pos+1))
-   return Math.max(0,range.getBoundingClientRect().top-origin-leading)
-  })
- }finally{mirror.remove()}
-}
-
-export function createDocumentOutline(el,openPreview){
+export function createDocumentOutline(el,openPreview,sourceLayout){
  const nav=el('documentOutline'),list=el('outlineList'),menu=el('outline')
  const rich=el('visualBody'),source=el('body'),preview=el('preview'),settings=el('settings')
  const english=()=>window.editorLanguage==='en'
@@ -217,7 +191,9 @@ export function createDocumentOutline(el,openPreview){
  function measure(){
   clearTimeout(measureTimer)
   if(pane!==source||composing||!items.length)return
-  offsets=outlineSourcePositions(source,items,starts)
+  const origin=source.getBoundingClientRect().top-source.scrollTop
+  const positions=items.map((item,i)=>starts[Number(item.node.id.slice(1))-1]??starts[i]??0)
+  offsets=sourceLayout.positions(positions).map(rect=>rect?rect.top-origin:0)
   highlight()
  }
  function place(){

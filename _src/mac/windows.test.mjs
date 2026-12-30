@@ -9,7 +9,7 @@ import {insideCode} from './typing.js'
 
 // Exercise the same scripts as WebKit. The fake native bridge responds
 // only when the test tells it to, so stale saves and opens are deterministic.
-const source=['link-editor.js','sidebar.js','publication-badge.js','publication-ui.js','title.js','outline.js','studio.js','home.js'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')
+const source=['link-editor.js','sidebar.js','publication-badge.js','publication-ui.js','title.js','textarea-layout.js','viewport.js','outline.js','studio.js','home.js'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')
  .replace(/^import .*$/gm,'').replace(/^export /gm,'')).join('\n')
 const turn=()=>new Promise(resolve=>setImmediate(resolve))
 const doc=key=>({key,title:'Test '+key,format:'rich',body:'{"v":1,"children":[]}',draft:true,secret:true,visibility:'private',rev:1})

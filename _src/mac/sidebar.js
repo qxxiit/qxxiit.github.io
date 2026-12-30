@@ -1,6 +1,6 @@
 // Only width and autoHide are preferences. Hover, focus and a narrow window's
 // temporary dismissal belong to the individual WebView.
-function createSidebar(el,post){
+function createSidebar(el,post,preserve){
  const shell=el('shell'),rail=el('rail'),handle=el('railResize'),pin=el('railPin'),toggle=el('toggle')
  const search=el('search'),sort=el('librarySort')
  const defaultWidth=276
@@ -58,7 +58,7 @@ function createSidebar(el,post){
  window.setSidebarPreferences=prefs=>{
   if(Number.isFinite(prefs.width))width=clamp(prefs.width)
   if(typeof prefs.autoHide==='boolean')autoHide=prefs.autoHide
-  layout()
+  preserve(layout)
  }
  function change(prefs){
   window.setSidebarPreferences(prefs)
@@ -74,7 +74,7 @@ function createSidebar(el,post){
   if(drag){
    if(event.pointerId===drag.id){
     drag.value=clamp(drag.start+x-drag.x)
-    paint(drag.value)
+    preserve(()=>paint(drag.value))
    }
    return
   }

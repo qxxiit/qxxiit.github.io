@@ -575,10 +575,12 @@ function paintManuscript(box,text,doc,local=false,onBlocks){
   hydrate(box)
  }catch{box.textContent='원고에 표시할 수 없는 부분이 있어요. 서식을 확인하세요.'}
 }
+const sourceLayout=createTextareaLayout(el('body'))
+const viewport=createManuscriptViewport(el,activePane,sourceLayout)
 const documentOutline=createDocumentOutline(el,()=>{
  if(focused)toggleFocus()
  mode('split')
-})
+},sourceLayout)
 let painted=null
 function preview(){
  const text=isVisual()?visual.body():el('body').value
@@ -596,6 +598,7 @@ function preview(){
  let starts
  if(!editing){
   const source=writingFormat==='markdown'&&el('panes').dataset.mode==='edit'
+  viewport.invalidate(box)
   paintManuscript(box,isVisual()?visual.expanded():text,current,true,source?tokens=>{starts=outlineSourceStarts(text,tokens)}:null)
  }
  documentOutline.update(current.key,editing?el('visualBody'):box,starts)
@@ -724,6 +727,10 @@ async function flush(automatic=false){
 }
 function change(event){
  if(!current)return
+ if(!event||event.target===el('body')){
+  viewport.invalidate(activePane())
+  if(!isVisual())sourceLayout.invalidate()
+ }
  dirty=true;version++
  publications.edit()
  activeDocument()
@@ -754,6 +761,7 @@ function enterVisual(format,body,doc){
  writingFormat='rich'
 }
 function closeManuscript(message){
+ viewport.reset()
  documentOutline.clear()
  cancelAutosave();clearTimeout(previewTimer);closeSearch()
  tabBookmark=null
@@ -772,6 +780,7 @@ function closeManuscript(message){
  activeDocument()
 }
 function show(p){
+ viewport.reset()
  cancelAutosave();el('saveState').removeAttribute('title')
  tabBookmark=null
  clearTimeout(previewTimer);current=p;dirty=false
@@ -806,7 +815,7 @@ function show(p){
  scope();preview();draw(p.key)
  const saved=cursors.get(p.key)
  activePane().scrollTop=saved?.scroll||0
- el('preview').scrollTop=0;syncPreview()
+ el('preview').scrollTop=0;viewport.refresh()
  const list=el('items'),active=list.querySelector('.selected')
  if(active){
   const r=active.getBoundingClientRect(),bounds=list.getBoundingClientRect()
@@ -1019,7 +1028,7 @@ el('publish').onclick=beginPublish
 el('view').onclick=()=>post('view',{url:current.link})
 el('copy').onclick=()=>{post('copy',{url:current.link});toast('글 링크를 복사했어요.')}
 const compactWindow=()=>innerWidth<760
-const sidebar=createSidebar(el,post)
+const sidebar=createSidebar(el,post,viewport.preserve)
 const railOpen=sidebar.overlayOpen
 function setSidebar(open){
  if(open)hideMenus()
@@ -1209,18 +1218,22 @@ function mode(value,paint=true){
  el('plainImage').hidden=!isPlain()||value==='preview'
  el('sync').hidden=value!=='split'
  if(paint&&current){painted=null;preview()}
- if(value==='split')syncPreview()
+ if(!paint&&value==='split')syncPreview()
 }
-for(const b of el('modes').querySelectorAll('button'))b.onclick=()=>mode(b.dataset.mode)
+for(const b of el('modes').querySelectorAll('button'))b.onclick=()=>viewport.preserve(()=>mode(b.dataset.mode))
 function toggleFocus(){
  if(!current)return
+ viewport.preserve(switchFocus)
+}
+function switchFocus(){
  if(!el('settings').hidden)properties.close(false)
  focused=!focused
  if(focused)previousMode=el('panes').dataset.mode
  el('shell').classList.toggle('focused',focused)
  el('exitFocus').hidden=!focused
- mode(focused?'edit':previousMode)
- if(el('panes').dataset.mode!=='preview')focusBody()
+ const next=focused?'edit':previousMode
+ if(el('panes').dataset.mode!==next)mode(next)
+ if(next!=='preview'&&document.activeElement!==activePane()&&!markedTarget)focusBody()
 }
 el('focus').onclick=el('focusQuick').onclick=el('exitFocus').onclick=toggleFocus
 const resizeTitle=createTitleEditor(el('title'),()=>{
@@ -1248,26 +1261,27 @@ for(const b of el('language').querySelectorAll('button'))b.onclick=safeAction(as
   bodyField.value=compact(useOriginal?original.body:'')
   save=!!original&&next!==original.format||visual.changed
  }else{writingFormat=next;save=true}
+ viewport.reset()
  painted=null;writingUI();mode(next==='markdown'?'split':'edit');resizeTitle()
+ viewport.refresh()
  if(save||current.unsaved)change()
  focusBody()
 })
 function zoomText(delta){
- zoom=delta?Math.max(-3,Math.min(8,zoom+delta)):0
- el('editor').style.setProperty('--zoom',zoom+'px')
- el('textSizeDown').disabled=zoom<=-3;el('textSizeUp').disabled=zoom>=8
- syncPreview()
+ const value=delta?Math.max(-3,Math.min(8,zoom+delta)):0
+ if(value===zoom)return
+ viewport.preserve(()=>{
+  zoom=value
+  el('editor').style.setProperty('--zoom',zoom+'px')
+  el('textSizeDown').disabled=zoom<=-3;el('textSizeUp').disabled=zoom>=8
+ })
 }
+// Don't blur a writing surface or finish marked text when using the mouse.
+for(const id of ['textSizeDown','textSizeUp','focus','focusQuick','exitFocus'])
+ el(id).addEventListener('mousedown',e=>e.preventDefault())
 el('textSizeDown').onclick=()=>zoomText(-1)
 el('textSizeUp').onclick=()=>zoomText(1)
-
-function syncPreview(){
- if(el('sync').getAttribute('aria-pressed')!=='true'||el('panes').dataset.mode!=='split')return
- const box=el('preview')
- const pane=activePane(),ratio=pane.scrollTop/Math.max(1,pane.scrollHeight-pane.clientHeight)
- box.scrollTop=ratio*(box.scrollHeight-box.clientHeight)
-}
-el('visualBody').onscroll=bodyField.onscroll=syncPreview
+function syncPreview(){viewport.sync()}
 el('sync').onclick=()=>{
  const active=el('sync').getAttribute('aria-pressed')==='true'
  el('sync').setAttribute('aria-pressed',String(!active));syncPreview()
@@ -1794,7 +1808,7 @@ function runCommand(action){
  else if(action==='toggleFocus')toggleFocus()
  else if(['edit','split','preview'].includes(action)){
   if(focused)toggleFocus()
-  mode(action)
+  viewport.preserve(()=>mode(action))
  }else if(action==='publish')beginPublish()
  else if(action==='next')searchBody(true,1)
  else if(action==='prev')searchBody(true,-1)
