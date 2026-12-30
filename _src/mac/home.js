@@ -41,6 +41,7 @@ function layoutStatus(text=''){
 function layoutChanged(message='편집 중 · 자동 저장 대기'){
  layoutGeneration++
  layoutDirty=true;confirmLayout=false;revertLayout=false;layoutStatus(message)
+ activeDocument()
  queueLayoutSave()
 }
 function queueLayoutSave(){
@@ -58,7 +59,7 @@ async function writeLayout(publish=false){
  const next=await api(publish?'publishHome':'saveHome',{rev:layoutState.rev,input:layoutValues()})
  // Always advance the on-disk revision, even if the user has kept typing.
  layoutState={...layoutState,...next}
- if(layoutGeneration===generation)layoutDirty=false
+ if(layoutGeneration===generation){layoutDirty=false;activeDocument()}
  return next
 }
 function autosaveLayout(){
@@ -93,6 +94,7 @@ function loadLayout(state){
  clearTimeout(layoutTimer)
  layoutCheckpoint=state;layoutComposing=false
  layoutState=state;layoutDirty=false;confirmLayout=false;revertLayout=false
+ activeDocument()
  for(const field of ['motto','bio','limit','cv'])el(field).value=state.config[field]
  el('activity').checked=state.config.activity
  el('pin').replaceChildren(new Option('고정하지 않음',''),...state.pins.map(p=>authoredOption(p.title,p.slug)))

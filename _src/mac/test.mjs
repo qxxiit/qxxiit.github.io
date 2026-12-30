@@ -68,10 +68,17 @@ test('Opening old drafts keeps their scope and bytes when creating a new private
   const fresh=await send({action:'new',format:'rich'})
   const reopened=desk(),{items}=await reopened({action:'list'})
   assert.equal(items.find(p=>p.key===fresh.key).visibility,'private')
+  const restore=key=>reopened({action:'open',key,restoringTab:true})
+  assert.equal((await restore(old[0].key)).visibility,'public')
+  await assert.rejects(restore(old[1].key),/자동으로 복원/)
+  await assert.rejects(restore(fresh.key),/자동으로 복원/)
   for(const {key,path,bytes,visibility} of old){
    assert.equal((await reopened({action:'open',key})).visibility,visibility)
    assert.equal(fs.readFileSync(path,'utf8'),bytes)
   }
+  // Simulate the public draft being locked between list and open.
+  fs.writeFileSync(old[0].path,JSON.stringify({...JSON.parse(old[0].bytes),secret:true,visibility:'private'}))
+  await assert.rejects(restore(old[0].key),/자동으로 복원/)
  }finally{process.chdir(cwd);fs.rmSync(base,{recursive:true,force:true})}
 })
 

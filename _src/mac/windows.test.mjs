@@ -29,7 +29,7 @@ function element(id){
   close(){this.open=false;this.onclose?.()},showModal(){this.open=true}
  }
 }
-async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,initialSidebar,timed=false,items=[doc('A'),doc('B')],opened}={}){
+async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,initialSidebar,timed=false,items=[doc('A'),doc('B')],opened,restoringTab=false,initialTabActive=true}={}){
  const calls=[],nodes=new Map()
  function get(id){
   if(!nodes.has(id))nodes.set(id,element(id))
@@ -37,10 +37,10 @@ async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,ini
  }
  const visual={load(s){this.value=s},text:'body',body(){return this.value},expanded(){return this.value},focus:noop,changed:false}
  get('startup').hidden=false
- const win={...element('window'),webkit:{messageHandlers:{editor:{postMessage:m=>calls.push(m)}}},documentWindow:true,initialDocumentKey,initialGrouped,initialSidebar}
+ const win={...element('window'),webkit:{messageHandlers:{editor:{postMessage:m=>calls.push(m)}}},documentWindow:true,initialDocumentKey,initialGrouped,initialSidebar,restoringTab,initialTabActive,getSelection:()=>null}
  get('rail').append(...['railPin','railResize','search','librarySort','libraryMenu','items'].map(get))
  const document={
-  body:get('wrapper'),getElementById:get,createElement:element,activeElement:get('title'),addEventListener:noop,
+  ...element('document'),body:get('wrapper'),getElementById:get,createElement:element,activeElement:get('title'),
   querySelector:()=>null,querySelectorAll:()=>[...nodes.values()].filter(x=>x.open)
  }
  // Only sidebar tests advance a virtual clock. Save tests trigger editor actions directly.
@@ -63,13 +63,15 @@ async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,ini
  respond('list',{items})
  if(initialDocumentKey){
   await turn()
-  assert.equal(last('claimDocument').key,initialDocumentKey)
-  respond('claimDocument',true)
-  await turn()
-  respond('open',opened||doc(initialDocumentKey))
+  if(!count('skipRestore')){
+   assert.equal(last('claimDocument').key,initialDocumentKey)
+   respond('claimDocument',true)
+   await turn()
+   respond('open',opened||doc(initialDocumentKey))
+  }
  }
  await start
- assert.ok(last('ready'))
+ assert.equal(count('ready')+count('skipRestore'),1)
  return {calls,win,get,count,last,respond,title,row,visual,document}
 }
 
@@ -85,6 +87,7 @@ async function withBlankPost(){
  respond('list',{items:[{...doc('A'),title:'',rev:0},doc('B')]})
  await opening
  assert.equal(last('activeDocument').key,'C')
+ assert.equal(last('activeDocument').placeholder,true)
  assert.ok(row('C'))
  return app
 }
@@ -127,6 +130,7 @@ test('A first autosave creates the post exactly once even when the title is clea
  assert.equal(last('save').create,true)
  assert.equal(last('save').input.title,'')
  respond('save',{rev:1});await turn()
+ assert.equal(last('activeDocument').placeholder,false)
  title('Next thought')
  const change=row('B').onclick({})
  assert.equal(count('save'),2)
@@ -165,7 +169,7 @@ test('Explicit save and moving an untouched post to a new tab both materialize i
   assert.equal(count('openWindow'),0)
   respond('save',{rev:1});await request
   assert.ok(row('C'))
-  if(action==='openTab')assert.equal(last('openWindow').key,'C')
+  if(action==='openTab')assert.equal(last('moveDocument').key,'C')
   else assert.equal(last('activeDocument').key,'C')
  }
 })
@@ -203,7 +207,8 @@ test('Rich completion honors composition, arrows, Escape, and Command-click in t
  const target={closest:()=>({getAttribute:()=>inserted.href})}
  paper.fire('click',{target,metaKey:true})
  assert.equal(last('openWindow').key,'B')
- get('preview').fire('click',{target,metaKey:true,altKey:true})
+ assert.equal(last('openWindow').tab,true)
+ get('preview').fire('click',{target,metaKey:true})
  assert.equal(last('openWindow').tab,true)
  assert.equal(count('save'),0)
 })
@@ -255,7 +260,7 @@ test('Document windows start in edit mode, keep the sidebar in empty tabs, and d
  assert.equal(get('panes').dataset.mode,'edit')
  row('B').onclick({metaKey:true})
  assert.equal(last('openWindow').key,'B')
- assert.equal(last('openWindow').tab,false)
+ assert.equal(last('openWindow').tab,true)
  row('B').onclick({metaKey:true,altKey:true})
  assert.equal(last('openWindow').tab,true)
  row('B').oncontextmenu({preventDefault:noop})
@@ -527,7 +532,7 @@ test('Save failure aborts closing, and a late reply cannot reopen a trashed docu
  assert.equal(get('openTab').disabled,true)
 })
 
-test('Move releases ownership immediately before the new tab request, only after a successful save',async()=>{
+test('Moving to a new window or tab keeps the same WebView and ownership after a successful save',async()=>{
  const {calls,get,last,count,respond,title}=await editor(null)
  const opening=get('new').onclick()
  await turn();respond('new',doc('C'));await turn()
@@ -538,13 +543,18 @@ test('Move releases ownership immediately before the new tab request, only after
  const failed=get('openWindow').onclick()
  respond('save',null,false);await failed
  assert.equal(get('title').value,'Moving')
- assert.equal(count('openWindow'),0)
+ assert.equal(count('moveDocument'),0)
  const move=get('openTab').onclick()
  respond('save',{rev:2});await move
- assert.equal(last('activeDocument').key,null)
- assert.equal(last('openWindow').key,'C')
- assert.equal(last('openWindow').tab,true)
- assert.deepEqual(calls.slice(-2).map(c=>c.action),['activeDocument','openWindow'])
+ assert.equal(last('activeDocument').key,'C')
+ assert.equal(last('moveDocument').key,'C')
+ assert.equal(last('moveDocument').tab,true)
+ assert.deepEqual(calls.slice(-2).map(c=>c.action),['activeDocument','moveDocument'])
+ await get('openWindow').onclick()
+ assert.equal(last('moveDocument').tab,false)
+ assert.equal(last('moveDocument').key,'C')
+ assert.equal(get('title').value,'Moving')
+ assert.equal(count('openWindow'),0)
  assert.equal(get('shell').classList.contains('collapsed'),false)
 })
 
@@ -567,4 +577,134 @@ test('Show the affected posts before GitHub login. Continuing from that dialog n
  get('trashApply').onclick()
  assert.ok(get('login').open)
  assert.equal(count('trash'),0)
+})
+
+const publicDoc=key=>({...doc(key),visibility:'public',secret:false,live:true,liveVisibility:'public',draft:false})
+
+test('Session restoration requires a fresh public listing and a matching public open result',async()=>{
+ const visible=publicDoc('A')
+ for(const row of [null,doc('A'),{...visible,liveVisibility:'protected'},{...visible,secret:undefined},
+  {...visible,visibility:undefined},{...visible,requiresExposureConsent:true}]){
+  const {count}=await editor('A',{restoringTab:true,items:row?[row]:[]})
+  assert.equal(count('skipRestore'),1)
+  for(const command of ['claimDocument','open','activeDocument','save'])assert.equal(count(command),0)
+ }
+ const stale=await editor('A',{restoringTab:true,items:[visible],opened:doc('A')})
+ assert.ok(stale.last('open').restoringTab)
+ assert.equal(stale.count('skipRestore'),1)
+ assert.equal(stale.count('activeDocument'),0)
+ assert.equal(stale.last('cancelClaim').key,'A')
+ const restored=await editor('A',{restoringTab:true,items:[visible],opened:visible})
+ assert.equal(restored.count('skipRestore'),0)
+ assert.equal(restored.last('activeDocument').locked,false)
+ assert.equal(restored.last('activeDocument').dirty,false)
+})
+
+test('The native tab sees unsaved edits, title, lock state and the last successful revision',async()=>{
+ const {get,last,title,respond,win}=await editor('A',{opened:publicDoc('A')})
+ assert.equal(last('activeDocument').locked,false)
+ get('body').oninput({target:get('body')})
+ assert.equal(last('activeDocument').dirty,true)
+ title('첫 제목')
+ const first=get('saveDoc').onclick()
+ title('새 제목')
+ get('visibility').value='protected';get('visibility').onchange()
+ assert.equal(last('activeDocument').locked,true)
+ respond('save',{rev:2});await turn()
+ assert.equal(last('activeDocument').title,'새 제목')
+ assert.equal(last('activeDocument').dirty,true)
+ respond('save',null,false);await first
+ assert.equal(last('activeDocument').dirty,true)
+ const retry=get('saveDoc').onclick()
+ respond('save',{rev:3});await retry
+ assert.equal(last('activeDocument').dirty,false)
+ win.libraryChanged({action:'trash',key:'A'})
+ const cleared=last('activeDocument')
+ assert.equal(cleared.key,null)
+ assert.equal(cleared.title,'')
+ assert.equal(cleared.locked,false)
+})
+
+test('Ten live tabs survive rapid switches without reloading, replacing selection or moving scroll',async()=>{
+ const tabs=await Promise.all(Array.from({length:10},(_,i)=>editor('post'+i,{initialTabActive:i===0})))
+ for(const [i,app] of tabs.entries()){
+  const {get,document,visual}=app
+  visual.load=()=>assert.fail('Switching tabs must not erase the undo stack')
+  const input=document.activeElement=get('title')
+  input.selectionStart=i;input.selectionEnd=i+1;input.selectionDirection='backward'
+  input.setSelectionRange=(a,b,d)=>Object.assign(input,{selectionStart:a,selectionEnd:b,selectionDirection:d})
+  input.focus=()=>{document.activeElement=input}
+  get('visualBody').scrollTop=488+i
+  get('preview').scrollTop=906+i
+ }
+ for(let round=0;round<5;round++)for(const [i,{win,get,document,count}] of tabs.entries()){
+  win.setTabActive(true)
+  const input=get('title')
+  assert.equal(document.activeElement,input)
+  assert.deepEqual([input.selectionStart,input.selectionEnd,input.selectionDirection],[i,i+1,'backward'])
+  assert.equal(get('visualBody').scrollTop,488+i)
+  assert.equal(get('preview').scrollTop,906+i)
+  assert.equal(count('open'),1)
+  assert.equal(count('save'),0)
+  win.setTabActive(false)
+  document.activeElement=document.body
+  input.selectionStart=input.selectionEnd=0
+  get('visualBody').scrollTop=get('preview').scrollTop=0
+ }
+})
+
+test('Rich range direction is restored, while an in-progress Hangul syllable stays untouched',async()=>{
+ const {win,get,document,last,count,title,respond}=await editor()
+ const paper=document.activeElement=get('visualBody')
+ const anchor=element('anchor'),end=element('end')
+ paper.append(anchor,end)
+ const selection={rangeCount:1,anchorNode:anchor,anchorOffset:4,focusNode:end,focusOffset:2}
+ let restored=0
+ selection.setBaseAndExtent=(...args)=>{restored++;assert.deepEqual(args,[anchor,4,end,2])}
+ win.getSelection=()=>selection
+ win.setTabActive(false)
+ selection.anchorOffset=0
+ win.setTabActive(true)
+ assert.equal(restored,1)
+ document.fire('compositionstart',{target:paper})
+ assert.equal(last('composing').active,true)
+ title('입력 중')
+ win.fire('blur')
+ win.setTabActive(false)
+ document.activeElement=document.body
+ paper.focus=()=>assert.fail('Do not disturb a marked range')
+ await win.finishEditing('composition')
+ assert.equal(last('close').saved,false)
+ assert.equal(count('save'),0)
+ win.setTabActive(true)
+ assert.equal(restored,1)
+ document.activeElement=paper
+ document.fire('compositionend',{target:paper})
+ assert.equal(last('composing').active,false)
+ const done=win.finishEditing('finish')
+ respond('save',{rev:2})
+ await done
+ assert.equal(last('close').saved,true)
+})
+
+test('Switching while publishing keeps each reply in its original WebView and leaves Cmd-1 and Cmd-2 intact',async()=>{
+ const a=await editor('A',{opened:publicDoc('A')}),b=await editor('B')
+ const publishing=a.get('publishForm').onsubmit({preventDefault:noop})
+ assert.equal(a.last('publish').key,'A')
+ a.win.setTabActive(false);b.win.setTabActive(true)
+ for(const [code,mode] of [['Digit2','split'],['Digit1','edit']]){
+  b.document.onkeydown({code,metaKey:true,preventDefault:noop,target:b.get('visualBody')})
+  assert.equal(b.get('panes').dataset.mode,mode)
+ }
+ b.title('다른 탭')
+ const writing=b.get('saveDoc').onclick()
+ assert.equal(b.last('save').input.key,'B')
+ b.respond('save',{rev:2});await writing
+ assert.equal(b.last('activeDocument').dirty,false)
+ assert.equal(a.count('save'),0)
+ a.respond('publish',{rev:2});await turn()
+ a.respond('list',{items:[publicDoc('A')]});await publishing
+ assert.equal(a.get('saveState').textContent,'발행됨')
+ assert.equal(b.get('title').value,'다른 탭')
+ assert.equal(b.count('publish'),0)
 })

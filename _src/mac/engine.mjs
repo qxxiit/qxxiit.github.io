@@ -207,7 +207,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
    return record
   })
  }
- function data(key,withImages=false,revision,filtered=false){
+ function data(key,withImages=false,revision,filtered=false,restoring=false){
   if(!idOK(key))stop('잘못된 글 번호입니다.')
   if(!filtered&&(fs.existsSync(trashFile(key))||
     (key.startsWith('a-')&&basePosts.has(key)&&!list().some(row=>row.key===key)))){
@@ -225,6 +225,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
    p={key,slug,title,subject,date,tag,summary,body,created,originalId,format:knownFormat(format),secret:false,fixed:true,live:true,
     postId:postIdentity(source),headingRefs:source.headingRefs,headingSeq:source.headingSeq,...readingOptions({...archiveReading(source),...source}),...normalizePostOptions(source),version:oid(readSource(slug))}
   }else if(hidden.has(key)){
+   if(restoring)stop('자동으로 복원할 수 없는 글입니다.')
    const row=hidden.get(key)
    p={key,title:row.title,date:row.date,secret:true,group:row.group,slug:'',fixed:true,live:false}
    if(withImages)Object.assign(p,store.readDraft(key))
@@ -239,6 +240,11 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   Object.assign(p,{visibility,liveVisibility,liveId,group:labelFor(visibility),
    slugFixed:!!p.slugFixed||basePosts.has(key)||liveVisibility==='public',
    requiresExposureConsent:!p.secret&&liveVisibility!=='public'&&!!(p.requiresExposureConsent||liveId||hidden.has(key))})
+  // A post can become locked after the initial listing. Check the same
+  // snapshot we would return, before expanding attachments or backup photos.
+  if(restoring&&(p.secret||(p.live&&p.liveVisibility!=='public')||p.requiresExposureConsent)){
+   stop('자동으로 복원할 수 없는 글입니다.')
+  }
   // A draft URL is freely editable. Only the acknowledged URL identifies
   // the remote source until its replacement succeeds.
   p.liveSlug=liveVisibility==='public'?(p.liveSlug||p.publishedCard?.slug||p.slug):''
@@ -469,7 +475,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
   }
   return run(0)
  }
- async function handle({action,key,input,kind,pass,confirm,rev,format,defer,create,confirmExposure,confirmRelock}){
+ async function handle({action,key,input,kind,pass,confirm,rev,format,defer,create,confirmExposure,confirmRelock,restoringTab}){
   if(action==='demoTemplates')return demoTemplates()
   if(action==='linkIndex')return linkIndex()
   if(action==='list'){
@@ -513,7 +519,7 @@ export function desk(send=()=>{},fixture,progress=()=>{}){
    if(defer===true)return {...post,unsaved:true,rev:0}
    write(file(key),post);return data(key,true)
   }
-  if(action==='open')return data(key,true)
+  if(action==='open')return data(key,true,undefined,false,restoringTab===true)
   if(action==='history'){
    const current=data(key)
    const items=versions(key).filter(n=>n<(current.rev||0)).map(rev=>{

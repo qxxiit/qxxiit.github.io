@@ -56,8 +56,8 @@
   <div class="dropdown"><button id="fileButton" aria-controls="fileMenu" aria-expanded="false">원고 ⌄</button>
    <div id="fileMenu" class="popup" hidden>
     <button id="createDoc">새 글 <kbd>⌘N</kbd></button>
-    <button id="openWindow" disabled title="목록에서 ⌘클릭">새 창에서 열기</button>
-    <button id="openTab" disabled title="목록에서 ⌥⌘클릭">새 탭에서 열기</button>
+    <button id="openWindow" disabled>새 창에서 열기</button>
+    <button id="openTab" disabled title="목록에서 ⌘클릭">새 탭에서 열기</button>
     <hr>
     <button id="importDoc">원고 가져오기 <kbd>⌘O</kbd></button>
     <button id="exportDoc" disabled><span id="exportLabel">내보내기</span> <kbd>⇧⌘S</kbd></button>
@@ -119,7 +119,7 @@
         <label><span>먼저 읽기</span><select id="readBefore"></select></label>
         <label><span>이어 읽기</span><select id="readNext"></select></label>
        </div>
-       <p class="propertyHelp">본문에서 [[를 입력하면 글과 소제목을 찾을 수 있어요. ⌘클릭으로 새 창에서 여세요.</p>
+       <p class="propertyHelp">본문에서 [[를 입력하면 글과 소제목을 찾을 수 있어요. ⌘클릭으로 새 탭에서 여세요.</p>
        <p class="propertyHelp propertyAlert" role="status" id="linkIssues" hidden></p>
       </details>
       <div class="propertyPair">
@@ -262,7 +262,7 @@
   <section><h3>탐색</h3><dl>
    <dt>보관함 검색</dt><dd><kbd>⇧⌘F</kbd></dd>
    <dt>검색 결과 이동 · 열기</dt><dd><kbd>↑</kbd> <kbd>↓</kbd> <kbd>↵</kbd></dd>
-   <dt>목록에서 새 창 · 새 탭</dt><dd><kbd>⌘클릭</kbd> <kbd>⌥⌘클릭</kbd></dd>
+   <dt>목록에서 새 탭으로 열기</dt><dd><kbd>⌘클릭</kbd></dd>
    <dt>본문 찾기</dt><dd><kbd>⌘F</kbd></dd>
    <dt>다음 · 이전 결과</dt><dd><kbd>⌘G</kbd> <kbd>⇧⌘G</kbd></dd>
    <dt>찾아 바꾸기</dt><dd><kbd>⌥⌘F</kbd></dd>
@@ -272,7 +272,7 @@
    <dt>링크</dt><dd><kbd>⌘K</kbd></dd>
    <dt>글 또는 소제목 찾기</dt><dd><kbd>[[</kbd></dd>
    <dt>연결한 글 열기</dt><dd><kbd>⌘클릭</kbd></dd>
-   <dt>글꼴 찾기</dt><dd><kbd>⌘T</kbd></dd>
+   <dt>글꼴 찾기</dt><dd><kbd>⌥⌘T</kbd></dd>
    <dt>수식 · 코드</dt><dd><kbd>⇧⌘M</kbd> <kbd>⇧⌘C</kbd></dd>
    <dt>LaTeX 자동 변환</dt><dd><kbd>space</kbd> 또는 <kbd>tab</kbd></dd>
    <dt>실행 취소 · 다시 실행</dt><dd><kbd>⌘Z</kbd> <kbd>⇧⌘Z</kbd></dd>
@@ -282,7 +282,10 @@
    <dt>사이드바 접기 · 펼치기</dt><dd><kbd>⌘\</kbd></dd>
    <dt>집중 모드</dt><dd><kbd>⇧⌘D</kbd></dd>
    <dt>확대 · 축소 · 원래 크기</dt><dd><kbd>⌘+</kbd> <kbd>⌘−</kbd> <kbd>⌘0</kbd></dd>
-   <dt>창 닫기 · 최소화 · 가리기</dt><dd><kbd>⌘W</kbd> <kbd>⌘M</kbd> <kbd>⌘H</kbd></dd>
+   <dt>새 탭 · 탭 닫기</dt><dd><kbd>⌘T</kbd> <kbd>⌘W</kbd></dd>
+   <dt>닫은 탭 다시 열기</dt><dd><kbd>⇧⌘T</kbd></dd>
+   <dt>다음 탭</dt><dd><kbd>⌃Tab</kbd></dd>
+   <dt>최소화 · 가리기</dt><dd><kbd>⌘M</kbd> <kbd>⌘H</kbd></dd>
    <dt>키보드 단축키</dt><dd><kbd>⌘/</kbd></dd>
   </dl></section>
  </div>

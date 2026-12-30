@@ -253,7 +253,7 @@ window.secondaryText = text => {
  if((match=text.match(/^(.+) 삭제됨$/)))return 'Removed '+match[1]
  if((match=text.match(/^(.+) 문구 수정$/)))return 'Edit caption · '+match[1]
  if((match=text.match(/^(.+) · (위로|아래로|고정 해제|빼기|복원|고정|추가|제외)$/)))return match[1]+' · '+label(match[2])
- if((match=text.match(/^글꼴 · (.+?)(  ⌘T)?$/)))return 'Font · '+label(match[1])+(match[2]||'')
+ if((match=text.match(/^글꼴 · (.+?)(  ⌥⌘T)?$/)))return 'Font · '+label(match[1])+(match[2]||'')
  if((match=text.match(/^(.+) · 이 Mac에 없어 대체 글꼴로 표시합니다\.$/)))return match[1]+' · Not installed on this Mac. Preview uses a fallback font.'
  if((match=text.match(/^(직접 입력|분수|거듭제곱|아래 첨자|제곱근|합|적분|극한|행렬|LaTeX) 지우기$/)))return 'Remove '+label(match[1]).toLowerCase()
  if((match=text.match(/^붙여넣은 범위가 너무 커요\. 최대 (\d+)행, (\d+)열까지 가능합니다\.$/)))return 'Paste up to '+match[1]+' rows and '+match[2]+' columns here.'

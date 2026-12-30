@@ -98,33 +98,39 @@ libraryGrouped.onclick=()=>{
  window.setGrouped(!grouped)
  post('setGrouped',{enabled:grouped})
 }
+// Each tab owns its DOM, undo stack and active input method. The native
+// strip needs only the caption and two flags, never a serialized document.
+let lastTabState
+const restorable=p=>p?.visibility==='public'&&p.secret===false&&
+ (!p.live||p.liveVisibility==='public')&&!p.requiresExposureConsent
 function activeDocument(){
  const key=current?.key||null
  const title=key?el('title').value.trim():''
  el('openWindow').disabled=el('openTab').disabled=!key
- post('activeDocument',{key,title})
+ const locked=!!key&&(el('visibility').value!=='public'||!restorable(current))
+ const state={key,title,dirty:dirty||layoutDirty,locked,placeholder:!!current?.unsaved}
+ if(lastTabState&&Object.keys(state).every(k=>state[k]===lastTabState[k]))return
+ lastTabState=state
+ post('activeDocument',state)
 }
-function openElsewhere(key,asTab){
+function openElsewhere(key){
  if(!key||closing||working||publishing||loginBusy||document.querySelector('dialog[open]'))return
  hideMenus()
- post('openWindow',{key,tab:!!asTab})
+ post('openWindow',{key,tab:true})
 }
-// A menu command moves the selected document. A modifier-click on a list
-// item instead asks AppKit to focus its owner, without changing this pane.
+// Explicitly moving a document keeps this WebView and its ownership. A
+// Command-click instead opens or focuses a tab without changing this pane.
 window.openSelectedDocument=safeAction(async asTab=>{
  if(!current||closing||working||publishing||loginBusy||connecting||!el('startup').hidden||
-    importingFile||importingImages||document.querySelector('dialog[open]')||composingFields.has(document.activeElement))return
+    importingFile||importingImages||document.querySelector('dialog[open]')||markedTarget||composingFields.has(document.activeElement))return
  const owner=current
  working=true;el('desk').inert=true
  try{
   hideMenus()
   properties.commitKeywords()
-  // The destination window will open this document by its saved key.
   await saveDraft()
   if(current!==owner||closing)return
-  closeManuscript(asTab?'새 탭으로 옮겼어요.':'새 창으로 옮겼어요.')
-  post('openWindow',{key:owner.key,tab:!!asTab})
-  setSidebar(true);draw()
+  post('moveDocument',{key:owner.key,tab:!!asTab})
  }finally{working=false;el('desk').inert=false}
 })
 el('openWindow').onclick=()=>window.openSelectedDocument(false)
@@ -199,7 +205,8 @@ function libraryEntry(p){
   b.className='entry'+(current?.key===p.key?' selected':'')
   if(current?.key===p.key)b.setAttribute('aria-current','true')
   b.dataset.entry=p.key
-  b.onclick=e=>e.metaKey?openElsewhere(p.key,e.altKey):switchTo(p.key)
+  b.onmousedown=e=>{if(e.metaKey)e.preventDefault()}
+  b.onclick=e=>e.metaKey?openElsewhere(p.key):switchTo(p.key)
   b.oncontextmenu=e=>{
    e.preventDefault()
    if(!closing&&!working&&!publishing&&!loginBusy){sidebar.menuOpened();post('documentMenu',{key:p.key})}
@@ -584,9 +591,62 @@ function record(){
 function cancelAutosave(){
  clearTimeout(timer);clearTimeout(checkpoint);checkpoint=null
 }
+// A native tab switch can blur the WebView before the JavaScript notification
+// reaches it. Remember only live DOM references, never copy a field's value.
+let tabActive=window.initialTabActive!==false,tabBookmark=null,markedTarget=null
+function rememberTab(){
+ if(!tabActive||closing)return
+ const focus=document.activeElement
+ if((!focus||focus===document.body)&&tabBookmark?.owner===current)return
+ const scroll=[el('visualBody'),el('body'),el('preview'),focus].filter(Boolean).map(node=>[node,node.scrollTop,node.scrollLeft])
+ const mark=tabBookmark={owner:current,focus,scroll}
+ if(!focus||markedTarget)return
+ if(typeof focus.selectionStart==='number'){
+  mark.input=[focus.selectionStart,focus.selectionEnd,focus.selectionDirection]
+ }else if(focus===el('visualBody')){
+  const sel=window.getSelection()
+  if(sel?.rangeCount&&focus.contains(sel.anchorNode)&&focus.contains(sel.focusNode))
+   mark.range=[sel.anchorNode,sel.anchorOffset,sel.focusNode,sel.focusOffset]
+ }
+}
+window.setTabActive=active=>{
+ if(tabActive===active)return
+ if(!active)rememberTab()
+ tabActive=active
+ if(!active)return
+ const mark=tabBookmark
+ tabBookmark=null
+ if(!mark||closing||current!==mark.owner)return
+ const {focus,input,range,scroll}=mark
+ // Never reset a marked range. Doing so commits the current Hangul syllable.
+ if(!markedTarget&&focus?.isConnected&&!focus.closest('[hidden],dialog:not([open])')){
+  if(focus!==document.activeElement&&focus!==document.body)focus.focus({preventScroll:true})
+  if(input&&(focus.selectionStart!==input[0]||focus.selectionEnd!==input[1]||focus.selectionDirection!==input[2]))
+   focus.setSelectionRange(...input)
+  if(range&&focus.contains(range[0])&&focus.contains(range[2])){
+   const selection=window.getSelection()
+   if(selection&&(selection.anchorNode!==range[0]||selection.anchorOffset!==range[1]||
+       selection.focusNode!==range[2]||selection.focusOffset!==range[3]))selection.setBaseAndExtent(...range)
+  }
+ }
+ for(const [node,top,left] of scroll)if(node.isConnected){
+  if(node.scrollTop!==top)node.scrollTop=top
+  if(node.scrollLeft!==left)node.scrollLeft=left
+ }
+}
+window.addEventListener('blur',rememberTab)
+document.addEventListener('compositionstart',event=>{
+ markedTarget=event.target
+ post('composing',{active:true})
+},true)
+document.addEventListener('compositionend',event=>{
+ if(markedTarget!==event.target)return
+ markedTarget=null
+ post('composing',{active:false})
+},true)
 function autosave(){
  if(!dirty||saving||closing)return
- if(composingFields.has(document.activeElement)){
+ if(markedTarget||composingFields.has(document.activeElement)){
   clearTimeout(timer);timer=setTimeout(autosave,500)
   return
  }
@@ -617,7 +677,6 @@ async function flush(automatic=false){
    }
    Object.assign(current,doc,res,{draft:true})
    if(readingList)readAgain=true
-   activeDocument()
    if(before===version){
     el('slug').value=current.slug||''
     scope()
@@ -627,6 +686,7 @@ async function flush(automatic=false){
     el('saveState').textContent=automatic?'자동 저장됨':'Mac에 저장됨'
     el('saveState').title='이 Mac에 저장 · '+new Date().toLocaleTimeString('en-GB')
    }
+   activeDocument()
    const row=entries.find(x=>x.key===doc.key)
    if(row)Object.assign(row,{updated:res.updated??Date.now(),tag:doc.tag,subject:doc.subject,series:doc.series,part:doc.part,keywords:doc.keywords,title:doc.title,suggestedTitle:doc.title.trim()?'':titleIdea(doc.body,doc.format),date:doc.date,draft:true,secret:doc.secret,rev:res.rev,visibility:scopeOf(current),liveVisibility:liveScopeOf(current),slug:current.slug||''})
    draw()
@@ -647,7 +707,7 @@ async function flush(automatic=false){
 function change(event){
  if(!current)return
  dirty=true;version++
- if(event?.target===el('title'))activeDocument()
+ activeDocument()
  el('saveState').textContent='편집 중'
  el('saveState').removeAttribute('title')
  clearTimeout(timer);clearTimeout(previewTimer)
@@ -675,6 +735,7 @@ function enterVisual(format,body,doc){
 }
 function closeManuscript(message){
  cancelAutosave();clearTimeout(previewTimer);closeSearch()
+ tabBookmark=null
  current=original=painted=null;dirty=false;images.clear();version++
  postEditor.reset(null)
  focused=false;el('shell').classList.remove('focused');el('exitFocus').hidden=true
@@ -691,6 +752,7 @@ function closeManuscript(message){
 }
 function show(p){
  cancelAutosave();el('saveState').removeAttribute('title')
+ tabBookmark=null
  clearTimeout(previewTimer);current=p;dirty=false
  postEditor.reset(p)
  painted=null;hideMenus();closeSearch()
@@ -731,7 +793,7 @@ function show(p){
  }
  activeDocument()
 }
-async function loadDocument(key,imported=null){
+async function loadDocument(key,imported=null,restoringTab=false){
  // Reserve before reading, and keep the old document's ownership until
  // show() reports the new key. A competing window is focused by AppKit.
  const request=opening={key,cancelled:false}
@@ -741,7 +803,8 @@ async function loadDocument(key,imported=null){
    reserved=await api('claimDocument',{key})
    if(!reserved||request.cancelled)return false
   }
-  const p=key?await api('open',{key}):await api('new',{format:imported?.format||'rich',defer:!imported})
+  const p=key?await api('open',restoringTab?{key,restoringTab:true}:{key}):await api('new',{format:imported?.format||'rich',defer:!imported})
+  if(restoringTab&&(p?.key!==key||!restorable(p)))return false
   if(!key){
    request.key=p.key;reserved=true
    p.format=imported?.format||'rich'
@@ -765,7 +828,7 @@ async function loadDocument(key,imported=null){
   if(reserved)post('cancelClaim',{key:request.key})
  }
 }
-const switchTo=safeAction(async (key,imported=null)=>{
+const switchTo=safeAction(async (key,imported=null,restoringTab=false)=>{
  if(closing||working||publishing||loginBusy||document.querySelector('dialog[open]'))return
  if(key&&key===current?.key){
   if(railOpen()){setSidebar(false);returnToPaper()}
@@ -780,7 +843,7 @@ const switchTo=safeAction(async (key,imported=null)=>{
  working=true;el('desk').inert=true
  try{
   await flush()
-  if(!await loadDocument(key,imported))return
+  if(!await loadDocument(key,imported,restoringTab))return
  }finally{working=false;el('desk').inert=false}
  if(railOpen())setSidebar(false)
  if(!key||current.draft){
@@ -1794,7 +1857,7 @@ window.finishEditing=async token=>{
  }
  const focus=document.activeElement
  const busy=working||publishing||loginBusy||layoutBusy||importingImages||importingFile||
-  layoutComposing||composingFields.has(focus)||document.querySelector('dialog.qxInsert[open]')||
+  layoutComposing||markedTarget||composingFields.has(focus)||document.querySelector('dialog.qxInsert[open]')||
   [...pending.values()].some(p=>!['save','saveHome','list','revision','demoTemplates','linkIndex'].includes(p.action))
  if(busy){
   toast('진행 중인 작업이나 입력을 마친 뒤 다시 닫아 주세요.')
@@ -1851,12 +1914,18 @@ window.startEditor=async()=>{
   el('rail').inert=el('top').inert=false
   el('startup').hidden=true;el('welcome').hidden=false
   if(window.initialDocumentKey){
-   await switchTo(window.initialDocumentKey)
+   const key=window.initialDocumentKey,restore=window.restoringTab===true
+   // A previously public article may have been locked or deleted while the
+   // app was closed. Require fresh positive evidence before requesting it.
+   if(restore&&!restorable(entries.find(p=>p.key===key))){post('skipRestore');return}
+   await switchTo(key,null,restore)
+   if(restore&&!current){post('skipRestore');return}
    if(!current)setSidebar(true)
   }
   post('ready')
  }catch(error){
   connecting=false
+  if(window.restoringTab)post('restoreFailed')
   el('saveState').textContent='목록 확인 필요'
   startupHelp(error.message)
  }finally{connecting=false;clearTimeout(warn)}

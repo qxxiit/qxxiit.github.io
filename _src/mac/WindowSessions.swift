@@ -1,5 +1,76 @@
 import Foundation
 
+// A tab keeps its identity across moves and asynchronous saves. The order is
+// local to one window, while DocumentSessions owns the app-wide key claims.
+struct TabOrder {
+    private(set) var ids: [UUID] = []
+    private(set) var selected: UUID?
+
+    mutating func add(_ id: UUID, select: Bool = true) {
+        if !ids.contains(id) { ids.append(id) }
+        if select || selected == nil { selected = id }
+    }
+    mutating func select(_ id: UUID) {
+        if ids.contains(id) { selected = id }
+    }
+    mutating func move(_ id: UUID, to index: Int) {
+        guard let old = ids.firstIndex(of:id) else { return }
+        ids.remove(at:old)
+        ids.insert(id,at:min(max(0,index),ids.count))
+    }
+    mutating func remove(_ id: UUID) {
+        guard let index = ids.firstIndex(of:id) else { return }
+        ids.remove(at:index)
+        if selected == id { selected = ids.indices.contains(index) ? ids[index] : ids.last }
+    }
+    func next(_ offset: Int) -> UUID? {
+        guard let selected = selected, let index = ids.firstIndex(of:selected) else { return nil }
+        return ids[(index + offset % ids.count + ids.count) % ids.count]
+    }
+}
+
+// Persist only eligible keys. Their current visibility must be checked
+// against the local library again before any restored tab loads a document.
+struct RestoredWindow: Codable {
+    let keys: [String]
+    let selected: Int
+    let library: Bool
+
+    init?(tabs: [(key:String?,locked:Bool)], selectedIndex: Int, library: Bool) {
+        let locked = Set(tabs.compactMap { $0.locked ? $0.key : nil })
+        var keys: [String] = []
+        var seen: Set<String> = []
+        var selected = 0
+        for (index,tab) in tabs.enumerated() {
+            // If selection was omitted, prefer the next surviving tab.
+            if index == selectedIndex { selected = keys.count }
+            guard let key = tab.key, !key.isEmpty,
+                  key.rangeOfCharacter(from:.whitespacesAndNewlines) == nil,
+                  !locked.contains(key) else { continue }
+            if seen.insert(key).inserted {
+                keys.append(key)
+            } else if index == selectedIndex {
+                selected = keys.firstIndex(of:key) ?? 0
+            }
+        }
+        guard !keys.isEmpty else { return nil }
+        self.keys = keys
+        self.selected = min(selected,keys.count-1)
+        self.library = library
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy:CodingKeys.self)
+        let keys = try values.decode([String].self,forKey:.keys)
+        let selected = try values.decode(Int.self,forKey:.selected)
+        let library = try values.decode(Bool.self,forKey:.library)
+        guard let snapshot = Self(tabs:keys.map { ($0,false) },selectedIndex:selected,library:library) else {
+            throw DecodingError.dataCorruptedError(forKey:.keys,in:values,debugDescription:"Empty tab session")
+        }
+        self = snapshot
+    }
+}
+
 // Touched on the main thread. Reserve the destination before the asynchronous
 // read begins, keeping the previous manuscript until switching really succeeds.
 struct DocumentSessions {

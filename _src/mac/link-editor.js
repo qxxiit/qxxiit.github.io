@@ -96,12 +96,12 @@ export function createPostEditor(){
   n.textContent=name||'제목 없음'
   return n
  }
- async function showTarget(target,asTab=false){
+ async function showTarget(target){
   const owner=current
   if(!ready&&request)await request
   if(owner!==current)return
   const row=index.get(target.id)
-  if(row)openElsewhere(row.key,asTab)
+  if(row)openElsewhere(row.key)
   else toast('연결된 원고를 찾을 수 없어요.')
  }
  function describe(anchor){
@@ -110,7 +110,7 @@ export function createPostEditor(){
   const row=index.get(ref.id)
   const missing=ready&&(!row||ref.heading&&!row.headings.some(h=>h.id===ref.heading))
   anchor.classList.toggle('lostLink',!!missing)
-  anchor.title=window.editorText(missing?'연결된 글이나 소제목을 확인하세요.':'⌘클릭으로 새 창에서 열기')
+  anchor.title=window.editorText(missing?'연결된 글이나 소제목을 확인하세요.':'⌘클릭으로 새 탭에서 열기')
   if(row&&!missing){
    const text=label(row,ref.heading)
    if(anchor.textContent!==text)anchor.textContent=text
@@ -127,7 +127,7 @@ export function createPostEditor(){
    b.className='mentionRow'
    if(interactive){
     b.type='button'
-    b.onclick=e=>showTarget(row,e.altKey)
+    b.onclick=()=>showTarget(row)
    }
    b.append(nameNode(row.title,'strong'))
    for(const ref of refs){
@@ -415,7 +415,7 @@ export function createPostEditor(){
    parsePostHref(href)||(legacy&&rows.find(row=>row.liveSlug===legacy.slug))
   if(!ref)return
   e.preventDefault();e.stopImmediatePropagation()
-  showTarget(ref,e.altKey)
+  showTarget(ref)
  },true)
  el('slug').addEventListener('focus',()=>{
   slugImpact()

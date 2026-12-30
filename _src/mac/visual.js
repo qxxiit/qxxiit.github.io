@@ -671,13 +671,14 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
    return
   }
   if(e.key==='Escape'&&!context.hidden){clearItem();return}
-  if(!e.metaKey||e.ctrlKey||e.altKey)return
+  if(!e.metaKey||e.ctrlKey)return
   const key=e.code?.replace(/^Key/,'').toLowerCase()
-  if(!e.shiftKey&&key==='t'&&window.webkit?.messageHandlers?.editor){
+  if(e.altKey&&!e.shiftKey&&key==='t'&&window.webkit?.messageHandlers?.editor){
    e.preventDefault();e.stopPropagation()
    if(!e.repeat)openFonts()
    return
   }
+  if(e.altKey)return
   const op=e.shiftKey?{z:'redo',m:'math',c:'code',x:'strikeThrough'}[key]:{b:'bold',i:'italic',u:'underline',z:'undo',y:'redo',k:'link'}[key]
   if(!op)return
   e.preventDefault();e.stopPropagation()
@@ -717,12 +718,12 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
  const font=button('',openFonts,'글꼴')
  font.classList.add('qx-face')
  font.setAttribute('aria-haspopup','dialog');font.setAttribute('aria-expanded','false')
- if(window.webkit?.messageHandlers?.editor)font.setAttribute('aria-keyshortcuts','Meta+T')
+ if(window.webkit?.messageHandlers?.editor)font.setAttribute('aria-keyshortcuts','Alt+Meta+T')
  function showFont(family){
   if(font.value===family)return
   font.value=family; font.textContent=fontLabel[family]||family
   font.style.fontFamily=family
-  font.title='글꼴 · '+font.textContent+(font.hasAttribute('aria-keyshortcuts')?'  ⌘T':'')
+  font.title='글꼴 · '+font.textContent+(font.hasAttribute('aria-keyshortcuts')?'  ⌥⌘T':'')
   font.setAttribute('aria-description',font.textContent)
  }
  showFont('system-ui')

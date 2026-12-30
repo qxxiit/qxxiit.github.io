@@ -17,7 +17,7 @@ const machine=process.arch==='arm64'?'arm64':'x86_64'
 const swift=['-swift-version','5','-module-cache-path',path.join(os.tmpdir(),'qx-swift-mod-cache'),'-target',machine+'-apple-macosx14.0']
 try{
  for(const f of [bin,ui,path.join(engine,'mac')])fs.mkdirSync(f,{recursive:true})
- run('/usr/bin/swiftc',...swift,'mac/WindowSessions.swift','mac/Main.swift','-o',path.join(bin,'QxxiitEditor'))
+ run('/usr/bin/swiftc',...swift,'mac/WindowSessions.swift','mac/TabStrip.swift','mac/EditorWindow.swift','mac/Main.swift','-o',path.join(bin,'QxxiitEditor'))
  const icon=path.join(dir,'Qxxiit.iconset')
  fs.mkdirSync(icon)
  run('/usr/bin/swiftc',...swift,'mac/Icon.swift','-o',path.join(dir,'icon'))
