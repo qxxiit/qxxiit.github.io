@@ -5,10 +5,14 @@ nav.querySelector('.active')?.setAttribute('aria-current','page')
 function menuOpen(on){
  menu.setAttribute('aria-expanded',String(on))
  nav.classList.toggle('open',on)
+ // The navigation precedes its trigger in the desktop tab order.
+ if(on)nav.querySelector('a[href]')?.focus({preventScroll:true})
 }
 menu.onclick=()=>menuOpen(!nav.classList.contains('open'))
 document.addEventListener('click',ev=>{if(!ev.target.closest('header'))menuOpen(false)})
-document.addEventListener('focusin',ev=>{if(!ev.target.closest('header'))menuOpen(false)})
+document.addEventListener('focusin',ev=>{
+ if(nav.classList.contains('open')&&ev.target!==menu&&!nav.contains(ev.target))menuOpen(false)
+})
 q('#theme').onclick=()=>{
  const root=document.documentElement
  root.dataset.theme=root.dataset.theme==='dark'?'light':'dark'

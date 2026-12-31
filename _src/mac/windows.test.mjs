@@ -751,6 +751,43 @@ test('Unpublished filter, VoiceOver labels, deployment retry and the tab use the
  assert.equal(last('activeDocument').publication.label,'Published')
 })
 
+test('A local edit stays unpublished in the tab and sidebar when a previous deployment is retried',async()=>{
+ const now=Date.now(),receipt={sentAt:now-publicationHelpers.deploymentWait-1,different:false,result:'waiting'}
+ const p={...publicDoc('A'),publication:receipt}
+ const {get,row,last,respond,win,title}=await editor('A',{items:[p],opened:p})
+ const badge=()=>row('A').children[1].children[1]
+ const retry=()=>get('items').children.find(b=>b.dataset.recheck==='A')
+ const toggle=get('libraryPending')
+ assert.equal(toggle.textContent,'안 올린 글 0편')
+ title('Newer local title')
+ assert.equal(last('activeDocument').dirty,true)
+ assert.equal(badge().dataset.state,'modified')
+ assert.equal(toggle.textContent,'안 올린 글 1편')
+ toggle.onclick()
+ const writing=get('saveDoc').onclick()
+ respond('save',{rev:2,publication:{...receipt,different:true}})
+ await writing
+ const tab=last('activeDocument')
+ assert.equal(tab.dirty,false)
+ assert.equal(tab.publication.state,'modified')
+ assert.equal(tab.publication.detail,row('A').getAttribute('aria-description'))
+ assert.match(tab.publication.detail,/이전 버전 배포 확인 필요/)
+ assert.equal(row('A').children[1].children[2].textContent,'이전 버전 배포 확인 필요')
+ assert.equal(retry().textContent,'이전 버전 다시 확인')
+ win.editorLanguage='en';win.publicationLanguageChanged()
+ assert.equal(badge().textContent,'Modified')
+ assert.equal(retry().textContent,'Recheck previous version')
+ const check=retry().onclick()
+ assert.equal(retry().textContent,'Checking…')
+ respond('checkPublications',{items:[{key:'A',rev:2,publication:{...receipt,different:true,result:'match',reflectedAt:now}}]})
+ await check
+ assert.equal(retry(),undefined)
+ assert.equal(badge().dataset.state,'modified')
+ assert.equal(last('activeDocument').publication.state,'modified')
+ assert.equal(toggle.textContent,'1 unpublished')
+ assert.doesNotMatch(badge().title,/previous deployment/)
+})
+
 test('Unsaved edits and undo reach a sibling sidebar before the Mac save finishes',async()=>{
  const p={...publicDoc('A'),date:'2026-12-30',subject:'Notes',tag:'Example',slug:'example'}
  const source=new TextEncoder().encode(publicationHelpers.publicationText(p))

@@ -2,6 +2,20 @@ import test from 'node:test'
 import {richText,validateRich} from './assets/rich.mjs'
 import assert from 'node:assert/strict'
 import {esc,plainSearchText,render,textImageLine} from './render.mjs'
+import {articleSummary} from './assets/excerpts.mjs'
+
+test('Korean A* mentions retain literal stars in prose, outlines, previews and excerpts',()=>{
+ const line='UCS는 7개, A*는 4개를 탐색한다. A*의 비용을 비교한다.'
+ for(const [locked,editing] of [[false,false],[true,false],[true,true]]){
+  const {html,toc}=render('## A*와 A*의 조건\n\n'+line,locked,'markdown',editing)
+  assert.equal(toc[0].text,'A*와 A*의 조건')
+  assert.ok(html.includes('<p>'+line+'</p>'))
+ }
+ assert.equal(articleSummary({body:line}),line.split('. ')[0]+'.')
+ const source='*A*와 A*의 *비용*, A*는 **최적**이다. [A*로](./A*로) `A*는 A*의`'
+ assert.equal(render(source).html,'<p><em>A</em>와 A*의 <em>비용</em>, A*는 <strong>최적</strong>이다. <a href="./A*로" rel="noopener">A*로</a> <code>A*는 A*의</code></p>\n')
+ assert.equal(render('A*강조*와 x*y*z').html,'<p>A<em>강조</em>와 x<em>y</em>z</p>\n')
+})
 
 test('Plain text preserves spaces and newlines without activating Markdown, HTML, math or demos',()=>{
  const body='\n  첫 문장\n둘째 문장\n\n\n\t# 제목\n---\n1. 목록\n**굵게** $x$\n[D](https://example.org)\n<script>alert("A & B")</script>\n<DenoiseDemo />   \n'

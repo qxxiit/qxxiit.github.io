@@ -305,6 +305,8 @@ html[data-theme=dark] .meta .course{color:color-mix(in srgb,var(--tag) 40%,white
  .reading>aside{display:none}
  .openToc{display:inline-flex}
  .readerDock{bottom:calc(16px + env(safe-area-inset-bottom))}
+ /* Retain the dock's geometry for collision checks and its keyboard tab stops. */
+ .readerDock.overLab:not(:focus-within){opacity:0;pointer-events:none}
  .reading~footer,body:has(.reading) footer{padding-bottom:86px}
  .historyTitle{gap:9px;font-size:12px}
  .calendar{min-width:745px}

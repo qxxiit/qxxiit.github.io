@@ -396,6 +396,7 @@ function articleTools(post){
  outline.append(percent);aside.replaceChildren(outline,toc)
  const dock=make('div','readerDock'),top=go('#','↑','goTop'),open=make('button','openToc','목차')
  top.setAttribute('aria-label','맨 위로');dock.append(open,top);document.body.append(dock)
+ const labs=all('.lab',box)
  const sheet=make('dialog','tocSheet'),close=make('button','','닫기')
  sheet.setAttribute('aria-label','목차')
  const sheetHead=make('div','flex','목차');sheetHead.append(close)
@@ -431,6 +432,13 @@ function articleTools(post){
   const text=Math.round(100*ratio)+'%'
   if(percent.textContent!==text||open.textContent==='목차'){percent.textContent=text;open.textContent='목차 · '+text}
   top.hidden=scrollY<380
+  if(labs.length){
+   const rect=dock.getBoundingClientRect()
+   dock.classList.toggle('overLab',labs.some(lab=>{
+    const r=lab.getBoundingClientRect()
+    return rect.top<r.bottom&&rect.bottom>r.top&&rect.left<r.right&&rect.right>r.left
+   }))
+  }
   let n=0
   for(let j=0;j<heads.length;j++)if(heads[j].getBoundingClientRect().top<=Math.min(150,innerHeight*.26))n=j
   if(ratio===1)n=heads.length-1

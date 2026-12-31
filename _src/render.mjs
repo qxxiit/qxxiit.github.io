@@ -75,6 +75,16 @@ function renderPlainText(source,locked){
  }
  return {html:html+esc(source.slice(start))+'</div>',toc:[]}
 }
+// In Korean prose two mentions such as "A*는 ... A*의" can form one
+// emphasis span. Consume just the literal star in this context, keeping
+// Markdown offsets, inline code, formulae and link targets intact.
+export const searchAlgorithmStar={
+ name:'searchAlgorithmStar',level:'inline',tokenizer(s,tokens){
+  if(!/^\*[가-힣]+(?![가-힣*])/.test(s))return
+  const previous=tokens.at(-1)
+  if(previous?.type==='text'&&/(?:^|[^\w])A$/.test(previous.raw))return {type:'text',raw:'*',text:'*'}
+ }
+}
 export function render(source,locked=false,format='markdown',editing=false,localPreview=false,onBlocks){
  if(format==='rich')return renderRich(source,locked,editing,esc,math)
  if(format==='text')return renderPlainText(source,locked||editing)
@@ -114,6 +124,7 @@ export function render(source,locked=false,format='markdown',editing=false,local
    if(editing)return '<pre data-language="'+esc(lang||'code')+'"><code>'+esc(text)+'</code></pre>'
    return '<pre><small>'+esc(lang||'code')+'</small><button class="copy">복사</button><code>'+paint(text)+'</code></pre>'}
  },extensions:[
+ searchAlgorithmStar,
  // Korean particles can follow punctuation in bold text without a space.
  // Keep standard Markdown behavior in all other contexts.
  {name:'koreanStrong',level:'inline',tokenizer(s){

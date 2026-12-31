@@ -6,6 +6,38 @@ import {join} from 'node:path'
 import {createHash} from 'node:crypto'
 import {build,postIdentity} from '../build.mjs'
 import {probeDeployment,publicProof} from './deployment.mjs'
+import {deploymentWait,needsPublication,publicationView} from './publication-state.js'
+
+test('Editing a newer version stays independent of the previous Pages check',()=>{
+ const sentAt=Date.UTC(2026,11,30,3)
+ const view=(patch={},age=20000,english=false)=>publicationView({
+  live:true,publication:{sentAt,different:true,result:'waiting',...patch}
+ },english,false,sentAt+age)
+ const same=view({different:false})
+ assert.equal(same.state,'uploading')
+ assert.equal(needsPublication(same.state),false)
+ const newer=view()
+ assert.equal(newer.label,'수정됨')
+ assert.equal(needsPublication(newer.state),true)
+ assert.equal(newer.canRetry,false)
+ assert.match(newer.detail,/이전 버전 배포 중/)
+ const offline=view({result:'offline',offline:true,checkedAt:sentAt+1000,lastPending:true})
+ assert.equal(offline.state,'modified')
+ assert.match(offline.notice,/이전 버전 배포 미확인 .*오프라인 .*마지막 확인 올리는 중/)
+ for(const result of ['waiting','error','offline']){
+  const delayed=view({result,offline:result==='offline'},deploymentWait,true)
+  assert.equal(delayed.label,'Modified')
+  assert.match(delayed.detail,/Check previous deployment/)
+  assert.equal(delayed.canRetry,true)
+  assert.equal(needsPublication(delayed.state),true)
+ }
+ assert.equal(view({failed:true}).state,'failed')
+ const reflected=view({result:'match'})
+ assert.equal(reflected.state,'modified')
+ assert.equal(reflected.notice,'')
+ assert.equal(reflected.canRetry,false)
+ assert.equal(view({result:'match',different:false}).state,'published')
+})
 
 function mockPages(files){
  const calls=[]

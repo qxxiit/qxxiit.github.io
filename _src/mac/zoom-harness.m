@@ -10,7 +10,7 @@
 @implementation Probe
 + (NSString *)webScriptNameForSelector:(SEL)s {
     if (s == @selector(top:)) return @"top";
-    if (s == @selector(width:)) return @"width";
+    if (s == @selector(size:height:)) return @"size";
     if (s == @selector(mark:)) return @"mark";
     if (s == @selector(commit:)) return @"commit";
     return nil;
@@ -23,8 +23,8 @@
     NSRect r = [self.client firstRectForCharacterRange:NSMakeRange(offset, 1)];
     return self.web.bounds.size.height - NSMaxY([self.web.window convertRectFromScreen:r]);
 }
-- (void)width:(int)width {
-    [self.web.window setContentSize:NSMakeSize(width, 900)];
+- (void)size:(int)width height:(int)height {
+    [self.web.window setContentSize:NSMakeSize(width, height)];
 }
 - (void)mark:(NSString *)s {
     [self.client setMarkedText:s selectedRange:NSMakeRange(s.length, 0)];

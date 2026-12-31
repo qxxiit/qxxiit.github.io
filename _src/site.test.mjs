@@ -55,7 +55,7 @@ function fixture(t,withFigures=false){
    {originalId:60,tag:'CSED342',postId:postIdentity({slug:'tistory-60'})})
  }
  add('tistory-73','AI','Custom author title')
- add('denoising','Playground','Denoiser','<DenoiseDemo />')
+ add('denoising','Playground','Denoiser','## Predict\n\n<DenoiseDemo />\n\n## Explanation')
  add('dice-game','Playground','Dice game','<ValueIterationDemo gamma={1} />',withFigures?
   {tag:'CSED342',series:'Game demos'}:{postId:postIdentity({key:'unrelated-demo'})})
  add('third-lab','Playground','Other lab')
@@ -151,8 +151,9 @@ function checks(){
  const out=document.querySelector('output')
  function check(value,label){if(!value)throw Error(label)}
  const frame=document.querySelector('iframe')
- async function page(name,width){
+ async function page(name,width,height=844){
   frame.width=width
+  frame.height=height
   await new Promise(resolve=>{frame.onload=resolve;frame.src=name+'.html'})
   const doc=frame.contentDocument
   check(doc.documentElement.scrollWidth<=width+1,name+' overflow at '+width+'px, measured '+doc.documentElement.scrollWidth)
@@ -172,6 +173,15 @@ function checks(){
      const button=home(sel)
      check(button.offsetWidth>=44&&button.offsetHeight>=44,'touch target '+sel)
     }
+    const menu=home('#menu'),doc=menu.ownerDocument
+    menu.focus();menu.click()
+    check(doc.activeElement===home('#primaryNav a'),'menu opens on first link '+width)
+    home('#primaryNav a+a').focus()
+    check(menu.getAttribute('aria-expanded')==='true','menu stays open across links')
+    doc.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+    check(doc.activeElement===menu&&menu.getAttribute('aria-expanded')==='false','Escape restores menu trigger')
+    menu.click();home('#find').focus()
+    check(menu.getAttribute('aria-expanded')==='false','menu closes on focus exit')
    }
    home('#find').click()
    check(home('#finder').open,'open search')
@@ -230,7 +240,23 @@ function checks(){
     range.value=discount;range.oninput()
     check(demo('.lab output').textContent.includes(decision),'discount '+discount)
    }
-   for(const name of ['denoising','notes','research','about','cv','tistory-72'])await page(name,width)
+   if(width<650){
+    const predict=await page('denoising',width,540)
+    const dock=predict('.readerDock'),lab=predict('.lab').getBoundingClientRect()
+    const rect=dock.getBoundingClientRect()
+    check(rect.width&&rect.top<lab.bottom&&rect.bottom>lab.top,'demo crosses dock at '+width)
+    check(getComputedStyle(dock).opacity==='0'&&getComputedStyle(dock).pointerEvents==='none','demo unobstructed '+width)
+    predict('.openToc').focus()
+    check(dock.ownerDocument.activeElement===predict('.openToc'),'keyboard access to dock')
+    if(dock.ownerDocument.hasFocus())check(getComputedStyle(dock).opacity==='1','focused dock is visible')
+    predict('.openToc').click()
+    check(predict('.tocSheet').open,'open mobile outline')
+    predict('.tocSheet button').click()
+    check(!predict('.tocSheet').open,'close mobile outline')
+   }
+   const article=await page('denoising',width,1100)
+   check(getComputedStyle(article('.readerDock')).opacity==='1','dock visible clear of demo')
+   for(const name of ['notes','research','about','cv','tistory-72'])await page(name,width)
   }
  }
  run().then(()=>out.textContent='PASS',err=>out.textContent='FAIL '+err.message)

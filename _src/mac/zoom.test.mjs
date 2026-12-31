@@ -92,7 +92,7 @@ async function checks(){
   if(!end){
    const first=y(),line=parseFloat(getComputedStyle(visual).lineHeight)
    let max=0
-   for(const op of [()=>probe.width(1100),()=>probe.width(1710),
+   for(const op of [()=>probe.size(1100,900),()=>probe.size(1710,900),
     ()=>window.setSidebarPreferences({width:420}),()=>window.setSidebarPreferences({width:260}),
     ()=>$('focus').click(),()=>$('exitFocus').click()]){
     op();await settle()
@@ -187,6 +187,25 @@ async function checks(){
  $('textSizeUp').click()
  document.querySelector('#visualBar [data-cmd=undo]').click()
  check(visual.querySelector('p').textContent===original,'Undo history lost after zoom')
+ // A multiline title must leave room for the editor in both window styles.
+ probe.size(600,585)
+ await settle()
+ check(innerWidth===600&&innerHeight===585,'Compact viewport unavailable')
+ const title=$('title')
+ for(const article of [false,true]){
+  $('shell').classList.toggle('article-window',article)
+  for(const lines of [2,3]){
+   title.value='한'.repeat(lines===2?45:75)
+   title.dispatchEvent(new Event('input',{bubbles:true}))
+   await settle()
+   const label=(article?'Article':'Library')+' with '+lines+' title lines'
+   check(Math.round(title.clientHeight/parseFloat(getComputedStyle(title).lineHeight))===lines,label+' did not wrap as expected')
+   check(title.scrollHeight<=title.clientHeight+1,label+' clipped title')
+   for(const id of ['top','paper','visualBar','bottom'])
+    check($(id).scrollWidth<=$(id).clientWidth+1,label+' overflowed '+id)
+   check(visual.clientHeight>=300,label+' left only '+visual.clientHeight+'px to write')
+  }
+ }
  return results
 }
 

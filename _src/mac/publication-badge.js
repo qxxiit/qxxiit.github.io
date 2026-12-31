@@ -23,9 +23,10 @@ function publicationEntry(button,meta,tag,info,recheck){
  retry.className='publicationRetry'
  retry.dataset.recheck=button.dataset.entry
  retry.setAttribute('translate','no')
- retry.textContent=window.editorLanguage==='en'?'Check again':'다시 확인'
+ const english=window.editorLanguage==='en'
+ retry.textContent=info.previous?(english?'Recheck previous version':'이전 버전 다시 확인'):(english?'Check again':'다시 확인')
  if(info.checking){
-  retry.textContent=window.editorLanguage==='en'?'Checking…':'확인 중…'
+  retry.textContent=english?'Checking…':'확인 중…'
   retry.setAttribute('aria-disabled','true')
  }
  const title=button.children[0]

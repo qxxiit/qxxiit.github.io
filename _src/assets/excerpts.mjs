@@ -1,6 +1,6 @@
 import {Marked} from '../vendor/marked.mjs'
 import {validateRich} from './rich.mjs'
-import {textImageLine} from '../render.mjs'
+import {searchAlgorithmStar,textImageLine} from '../render.mjs'
 
 // Display copy for imported notes, never written back to an author's draft.
 // Match the original title as well as the slug so a rename retires the copy.
@@ -35,7 +35,7 @@ const archiveExcerpts=new Map([
  ["tistory-1",["First Post","After successfully abandoning several websites, I somehow ended up starting another blog."]]
 ])
 
-const excerptLexer=new Marked({gfm:true})
+const excerptLexer=new Marked({gfm:true,extensions:[searchAlgorithmStar]})
 // Keep a marker for inline formulas and code. Removing just the expression
 // could reverse the meaning of a sentence or leave an orphaned Korean particle.
 function excerptProse(node){
