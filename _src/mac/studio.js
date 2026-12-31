@@ -163,6 +163,36 @@ function addCategory(list,group,index,folded,reveal){
  list.append(header,panel)
  return panel
 }
+const librarySearch=createLibrarySearch(keys=>api('libraryIndex',{keys}),()=>{
+ if(el('search').value.trim())draw()
+},()=>{
+ const list=el('items'),message='본문 검색을 불러올 수 없어요. 다시 입력해 주세요.'
+ list.setAttribute('aria-busy','false')
+ if(!list.children.length)list.textContent=message
+ else toast(message)
+})
+function searchCurrent(){
+ return isVisual()?{format:'rich',body:visual.body()}:{format:writingFormat,body:el('body').value}
+}
+async function openLibraryMatch(key,term){
+ await switchTo(key)
+ if(!term||current?.key!==key||closing||working||publishing||loginBusy||document.querySelector('dialog[open]'))return
+ if(el('panes').dataset.mode==='preview')mode('split')
+ // Reuse the existing find controls and highlights. Image descriptions and
+ // formula source may match the index without being editable text nodes.
+ el('findBar').hidden=false
+ el('find').value=term
+ matchIndex=0;visitedMatch=false
+ searchBody(true)
+ if(!matchPositions.length){
+  closeSearch()
+  if(isVisual()){
+   const atom=[...el('visualBody').querySelectorAll('img[alt],[data-qx-node]')].find(node=>
+    (node.alt||node.dataset.qxNode||'').normalize().toLowerCase().includes(term.toLowerCase()))
+   atom?.scrollIntoView({block:'center'})
+  }
+ }
+}
 function draw(reveal){
  const term=el('search').value.normalize().trim().toLowerCase(),search=term.split(/\s+/)
  // Show every match, even in a folded category. Filtering never changes
@@ -172,7 +202,11 @@ function draw(reveal){
  const folded=term||tab!=='all'?filteredFolds:folds
  // An untouched new post belongs to this window only. Swapping the current
  // document drops its placeholder without deleting anything from the library.
- const rows=current?.unsaved&&!entries.some(p=>p.key===current.key)?[current,...entries]:entries
+ const allRows=current?.unsaved&&!entries.some(p=>p.key===current.key)?[current,...entries]:entries
+ const rows=term&&dirty&&current?allRows.map(p=>p.key===current.key?
+  {...p,title:el('title').value,subject:el('subject').value,tag:el('tag').value,slug:el('slug').value}:p):allRows
+ if(!term)librarySearch.invalidate()
+ const matches=new Map(),match=term&&librarySearch.search(rows,current,version,searchCurrent)
  const states=new Map(rows.map(p=>[p.key,publications.view(p)]))
  const shown=rows.filter(x=>{
   const {state,label}=states.get(x.key)
@@ -182,19 +216,25 @@ function draw(reveal){
   // Status keywords match whole words. "published" must not match "unpublished".
   const labels=[scopeNames[scope],scope,label.toLowerCase(),state,needsPublication(state)?'미발행 unpublished':'',
    x.secret?'잠긴 글 locked':'',x.tag?.trim()?'':'미분류 uncategorized'].join(' ').split(' ')
-  return search.every(word=>query.includes(word)||labels.includes(word))
+  if(!term)return true
+  const missing=search.filter(word=>!query.includes(word)&&!labels.includes(word))
+  if(!missing.length)return true
+  const hit=match(x,missing)
+  if(hit)matches.set(x.key,hit)
+  return !!hit
  })
  const left=rows.filter(p=>needsPublication(states.get(p.key).state)).length
  el('counts').textContent=shown.length+'편'
  el('libraryPending').textContent=window.editorLanguage==='en'?left+' unpublished':'안 올린 글 '+left+'편'
  el('libraryPending').setAttribute('aria-pressed',String(tab==='pending'))
  const list=el('items'),scroll=list.scrollTop
+ list.setAttribute('aria-busy',String(librarySearch.loading))
  const focusedRow=list.contains(document.activeElement)?document.activeElement.dataset:null
  list.replaceChildren()
  const groups=grouped?manuscriptGroups(shown,librarySort.value):[{rows:sortManuscripts(shown,librarySort.value)}]
  for(const [index,group] of groups.entries()){
   const target=grouped?addCategory(list,group,index,folded,reveal):list
-  for(const p of group.rows)target.append(libraryEntry(p,states.get(p.key)))
+  for(const p of group.rows)target.append(libraryEntry(p,states.get(p.key),matches.get(p.key)))
  }
  list.scrollTop=scroll
  if(focusedRow){
@@ -205,15 +245,15 @@ function draw(reveal){
   ;(target||el('search')).focus({preventScroll:true})
   target?.scrollIntoView({block:'nearest'})
  }
- if(!shown.length)list.textContent='조건에 맞는 글이 없습니다.'
+ if(!shown.length)list.textContent=librarySearch.loading?'본문을 검색하는 중…':'조건에 맞는 글이 없습니다.'
 }
-function libraryEntry(p,info){
+function libraryEntry(p,info,hit){
   const b=document.createElement('button'),title=document.createElement('strong'),meta=document.createElement('small'),tag=document.createElement('span')
   b.className='entry'+(current?.key===p.key?' selected':'')
   if(current?.key===p.key)b.setAttribute('aria-current','true')
   b.dataset.entry=p.key
   b.onmousedown=e=>{if(e.metaKey)e.preventDefault()}
-  b.onclick=e=>e.metaKey?openElsewhere(p.key):switchTo(p.key)
+  b.onclick=e=>e.metaKey?openElsewhere(p.key):openLibraryMatch(p.key,hit?.term)
   b.oncontextmenu=e=>{
    e.preventDefault()
    if(!closing&&!working&&!publishing&&!loginBusy){sidebar.menuOpened();post('documentMenu',{key:p.key})}
@@ -226,7 +266,17 @@ function libraryEntry(p,info){
   const day=p.date?.replaceAll('-','.')||'날짜 미정'
   meta.append(label+' · '+day,tag)
   if(Number.isFinite(p.updated))b.title='최근 수정 '+libraryTime.format(p.updated)+' · 발행일 '+day
-  b.append(title,meta)
+  b.append(title)
+  if(hit){
+   const snippet=document.createElement('span'),mark=document.createElement('mark')
+   snippet.className='searchSnippet'
+   snippet.setAttribute('translate','no')
+   mark.textContent=hit.term
+   snippet.append(hit.before,mark,hit.after)
+   b.append(snippet)
+   b.dataset.match=hit.term
+  }
+  b.append(meta)
   return publicationEntry(b,meta,tag,info,()=>publications.recheck(p.key))
 }
 function connection(){
@@ -276,6 +326,8 @@ function refresh(startup=false){
  return readingList
 }
 window.libraryChanged=({action,key})=>{
+ librarySearch.invalidate(key)
+ postMap.refresh()
  if(key&&['trash','purgeTrash'].includes(action)){
   if(opening?.key===key)opening.cancelled=true
   cursors.delete(key);publications.discard(key)
@@ -472,6 +524,18 @@ const properties=(()=>{
   el('previewTitle').textContent=locked?'':el('title').value.trim()||'제목 없음'
   el('previewDescription').textContent=locked?'':summary||suggestedSummary()||[el('tag').value,el('subject').value].filter(Boolean).join(' · ')
  }
+ el('aiSummary').onclick=safeAction(async()=>{
+  const owner=current,revision=version,button=el('aiSummary')
+  if(!owner||button.disabled)return
+  const source={format:writingFormat,body:isVisual()?visual.body():el('body').value}
+  button.disabled=true;button.setAttribute('aria-busy','true')
+  try{
+   const suggestion=await localSummaryCandidate(source,el('title').value,suggestedSummary(),()=>owner===current&&revision===version&&!panel.hidden&&!closing)
+   if(!suggestion)return
+   if(owner!==current||revision!==version||panel.hidden){toast(studyText('글이 바뀌어 적용하지 않았어요.','The post changed. Suggestion discarded.'));return}
+   el('summary').value=suggestion;refreshPreview();change()
+  }finally{button.disabled=false;button.removeAttribute('aria-busy')}
+ })
  el('fillSummary').onclick=()=>{
   const sentence=suggestedSummary()
   if(!sentence){toast('요약에 사용할 본문을 먼저 적어 주세요.');return}
@@ -766,6 +830,7 @@ function closeManuscript(message){
  cancelAutosave();clearTimeout(previewTimer);closeSearch()
  tabBookmark=null
  current=original=painted=null;dirty=false;images.clear();version++
+ librarySearch.clearActive()
  postEditor.reset(null)
  focused=false;el('shell').classList.remove('focused');el('exitFocus').hidden=true
  visual.load('{"v":1,"children":[]}','rich')
@@ -774,7 +839,7 @@ function closeManuscript(message){
  el('editor').hidden=el('modes').hidden=el('settings').hidden=true
  el('copy').hidden=el('view').hidden=true
  el('welcome').hidden=false
- for(const id of ['saveDoc','exportDoc','showFind','revisions','focus','trashDoc','publish'])el(id).disabled=true
+ for(const id of ['saveDoc','exportDoc','showFind','showCitations','revisions','focus','trashDoc','publish'])el(id).disabled=true
  el('publish').textContent='발행'
  el('saveState').removeAttribute('title');el('saveState').textContent=message
  activeDocument()
@@ -803,7 +868,7 @@ function show(p){
  writingUI()
  mode('edit',false)
  el('editor').hidden=el('modes').hidden=false;el('welcome').hidden=true
- for(const id of ['saveDoc','exportDoc','showFind','revisions','focus','trashDoc'])el(id).disabled=false
+ for(const id of ['saveDoc','exportDoc','showFind','showCitations','revisions','focus','trashDoc'])el(id).disabled=false
  for(const f of fields)el(f).value=f==='body'?(isVisual()?'':compact(p.body||'')):p[f]||''
  resizeTitle()
  el('body').setSelectionRange(0,0)
@@ -936,6 +1001,7 @@ function confirmPublication(){
  el('send').dataset.shortConfirmed='false'
  el('send').textContent=p.secret?'잠그고 발행':'공개 발행'
  el('confirm').showModal()
+ publicationReviewPanel.open(p)
  if(p.secret)el('first').focus()
  else if(expose)el('scopeApproval').focus()
 }
@@ -964,7 +1030,7 @@ const beginPublish=safeAction(async()=>{
 })
 el('publishForm').onsubmit=async ev=>{
  ev.preventDefault()
- if(publishing||closing||!current)return
+ if(publishing||closing||!current||el('send').disabled)return
  const owner=current
  if(!el('approvalRow').hidden&&!el('scopeApproval').checked){el('scopeApproval').focus();return}
  const consent=!el('approvalRow').hidden&&el('scopeApproval').checked
@@ -1012,7 +1078,10 @@ el('first').oninput=el('second').oninput=()=>{
  el('send').dataset.shortConfirmed='false'
  el('send').textContent='잠그고 발행'
 }
-el('confirm').onclose=()=>{el('first').value=el('second').value=''}
+el('confirm').onclose=()=>{
+ el('first').value=el('second').value=''
+ publicationReviewPanel.clear()
+}
 el('confirm').oncancel=e=>{if(publishing)e.preventDefault()}
 el('login').oncancel=e=>{if(loginBusy)e.preventDefault()}
 el('cancel').onclick=()=>el('confirm').close()
@@ -1091,10 +1160,10 @@ el('search').onkeydown=el('items').onkeydown=async e=>{
  if(e.key==='Enter'){
   if(heading)return // Use the disclosure button's native action.
   e.preventDefault()
-  const key=(row||rows[0])?.dataset.entry
+  const {entry:key,match}=(row||rows[0])?.dataset||{}
   if(!key||e.repeat||working)return
-  await switchTo(key)
-  if(current?.key===key&&!working)returnToPaper()
+  await openLibraryMatch(key,match)
+  if(current?.key===key&&!working&&!match)returnToPaper()
   return
  }
  const targets=heading||!rows.length?[...list.querySelectorAll('.categoryHeading')]:rows
@@ -1144,6 +1213,7 @@ const autoMath=qxAutoButton(el('autoMath'),window.initialAutoMath!==false,enable
 })
 const markdownMath=qxMarkdownMath(autoMath,replaceSelection)
 const postEditor=createPostEditor()
+const postMap=createPostMap()
 const visual=createVisual({autoMath,paper:el('visualBody'),bar:el('visualBar'),notify:toast,onChange:change,
  describeLink:postEditor.describe,
  onFiles:files=>files?addImages([...files]).catch(report):el('pick').click()})
@@ -1247,19 +1317,27 @@ for(const b of el('language').querySelectorAll('button'))b.onclick=safeAction(as
  if(next==='rich'){
   enterVisual(writingFormat,expand(bodyField.value),current)
  }else if(isVisual()){
+  let copied
   if((!original||visual.changed)&&!visual.empty){
+   const owner=current
+   const conversion=next==='markdown'?markdownCopy(visual.expanded(),current.images):null
    const ask=el('copyAs');ask.returnValue=''
+   ask.querySelector('h2').textContent=conversion?'Markdown으로 복사할까요?':'텍스트만 복사할까요?'
+   ask.querySelector('p').textContent=conversion?'현재 원고를 보관하고 제목, 본문과 글 속성을 새 비공개 초안으로 복사해요. 공개 주소와 읽기 순서는 복사하지 않아요.':'현재 서식 원고는 그대로 보관해요. 글자만 복사한 새 잠금 초안을 엽니다. 그림, 수식과 데모 등은 원본에 남아요.'
+   for(const item of ask.querySelectorAll('[data-note]'))item.hidden=!conversion?.notes.includes(item.dataset.note)
    ask.showModal()
    await new Promise(resolve=>ask.addEventListener('close',resolve,{once:true}))
-   if(ask.returnValue!=='ok'||!current)return
-   const doc={title:el('title').value,body:visual.plain,format:next,secret:true}
+   if(ask.returnValue!=='ok'||current!==owner)return
+   const doc={title:el('title').value,body:conversion?.body??visual.plain,format:next,secret:true}
+   if(conversion)Object.assign(doc,properties.values(),{subject:el('subject').value,tag:el('tag').value,summary:el('summary').value})
    await switchTo(null,doc)
-   if(current?.format!==next||current.body!==doc.body)return
+   if(current===owner||current?.format!==next||current.body!==doc.body)return
+   copied=doc.body
   }
   const useOriginal=original&&!visual.changed
   writingFormat=next
-  bodyField.value=compact(useOriginal?original.body:'')
-  save=!!original&&next!==original.format||visual.changed
+  bodyField.value=compact(copied??(useOriginal?original.body:''))
+  save=copied===undefined&&(!!original&&next!==original.format||visual.changed)
  }else{writingFormat=next;save=true}
  viewport.reset()
  painted=null;writingUI();mode(next==='markdown'?'split':'edit');resizeTitle()
@@ -1501,13 +1579,31 @@ bodyField.onpaste=e=>{
  if(e.clipboardData.files.length){e.preventDefault();addImages([...e.clipboardData.files]).catch(report)}
  else if(!isPlain())pasteLink(e)
 }
+// Save the chosen pages before closing the review. A failed first save
+// keeps all edits available and leaves no empty file in the library.
+async function saveStudyDraft(doc){
+ await flush()
+ const pendingDraft=await api('new',{format:'rich',defer:true})
+ try{
+  const input={...pendingDraft,...doc,visibility:'private',secret:true}
+  await api('save',{input,create:true})
+  return pendingDraft.key
+ }finally{post('cancelClaim',{key:pendingDraft.key})}
+}
 const importFile=safeAction(async file=>{
  if(!file||closing||working||publishing||loginBusy||importingFile||importingImages||document.querySelector('dialog[open]'))return
- if(!isWritingFile(file.name)||file.size>24000000)throw Error('24MB 이하의 .txt, .md 또는 .qxxiit 파일을 선택하세요.')
+ const pdf=/\.pdf$/i.test(file.name)
+ if(/\.goodnotes$/i.test(file.name))throw Error(studyProblem('pdfInvalid'))
+ if(!pdf&&(!isWritingFile(file.name)||file.size>24000000))throw Error('24MB 이하의 .txt, .md 또는 .qxxiit 파일을 선택하세요.')
  importingFile=true
  try{
-  const doc=fileDraft(file.name,await file.arrayBuffer())
-  await switchTo(null,doc)
+  if(pdf){
+   const key=await importStudy(file,saveStudyDraft)
+   if(key){
+    tab='all';selected('filter','tab',tab);el('search').value=''
+    await refresh();await switchTo(key)
+   }
+  }else await switchTo(null,fileDraft(file.name,await file.arrayBuffer()))
  }finally{importingFile=false}
 })
 const filesIn=e=>Array.from(e.dataTransfer?.types||[]).includes('Files')
@@ -1527,7 +1623,7 @@ document.addEventListener('drop',e=>{
  e.preventDefault()
  if(!el('startup').hidden||document.querySelector('dialog[open]'))return
  const files=[...e.dataTransfer.files]
- if(files.length===1&&isWritingFile(files[0].name))return importFile(files[0])
+ if(files.length===1&&(isWritingFile(files[0].name)||/\.(pdf|goodnotes)$/i.test(files[0].name)))return importFile(files[0])
  if(files.some(f=>!f.type.startsWith('image/'))){toast('텍스트 파일은 한 번에 한 편씩 가져오세요.');return}
  if(!current){toast('이미지를 넣을 원고를 먼저 여세요.');return}
  if(el('panes').dataset.mode==='preview')mode(writingFormat==='markdown'?'split':'edit')

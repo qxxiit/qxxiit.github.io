@@ -241,6 +241,15 @@ function qxMathForm(body,old,report,submit){
   symbols.append(b)
  }
  const reset=qxAction('비우기',()=>{parts=[{type:'input',values:['']}];draw(0)})
+ if(old.tex&&old.tag==='math'&&!old.new){
+  const before=qxEl('div','ix-equation')
+  before.tabIndex=0
+  try{before.innerHTML=katex.renderToString(old.tex,{displayMode:old.block!==false,throwOnError:true,trust:false,maxSize:20,maxExpand:600,strict:'ignore',macros:{...lectureMacros}})}
+  catch{before.textContent=old.tex}
+  before.translate=false
+  const tex=qxHint(old.tex);tex.translate=false
+  body.append(qxEl('details','ix-compare',qxEl('summary','','원본과 비교'),before,tex))
+ }
  body.append(qxRow(placement,reset),preview,templates,rows,symbols,qxHint('줄바꿈은 Enter, 적용은 ⌘Enter. \\frac, \\sqrt, \\sum 뒤에서 Tab을 누르면 괄호가 생겨요. 다시 누르면 다음 칸으로 이동합니다.'))
  draw(0)
  return ()=>state
@@ -402,7 +411,7 @@ function qxChartForm(body,old,report,submit){
 // Each type keeps its fields while switching. A template is copied into the
 // dialog, never linked to the article or to another copy of the template.
 function qxDemoForm(body,old,report,submit){
- const types=[['PlotDemo','함수식과 슬라이더'],['QuizDemo','객관식 퀴즈'],['StepsDemo','단계별 설명'],
+ const types=[['PlotDemo','함수식과 슬라이더'],['CompareDemo','여러 함수 비교 실험'],['QuizDemo','객관식 퀴즈'],['StepsDemo','단계별 설명'],
   ['FunctionDemo','기본 함수 변형'],['DenoiseDemo','확산 모델의 예측'],['ValueIterationDemo','가치 반복과 주사위']]
  const kind=qxChoices(types,old.kind||'PlotDemo',key=>select(key))
  const caption=qxInput(old.caption||'',{maxLength:500,placeholder:'데모 아래에 표시할 설명 (선택)'})
@@ -478,9 +487,40 @@ function qxDemoForm(body,old,report,submit){
    draw();box.append(list,add)
    tip='독자가 한 단계씩 넘기며 읽을 수 있어요. 최대 20단계까지 추가할 수 있어요.'
    read=()=>({steps:rows.map(s=>({title:s.title.value,body:s.body.value}))})
-  }else if(key==='PlotDemo'){
-   const examples=[['시그모이드','1/(1+exp(-a*(x-b)))'],['파동','a*sin(b*x+c)'],['가우스','exp(-((x-a)^2)/(2*b^2))']]
+  }else if(key==='PlotDemo'||key==='CompareDemo'){
+   const compare=key==='CompareDemo'
+   const examples=compare?[
+    ['함수와 접선',[['f','x^2'],['g','2*a*x-a^2']]],
+    ['파동 합성',[['f','sin(x)'],['g','a*sin(b*x+c)'],['f + g','sin(x)+a*sin(b*x+c)']]],
+    ['시그모이드와 미분',[['f','1/(1+exp(-a*(x-b)))'],["f′",'a*exp(-a*(x-b))/(1+exp(-a*(x-b)))^2']]]
+   ]:[['시그모이드','1/(1+exp(-a*(x-b)))'],['파동','a*sin(b*x+c)'],['가우스','exp(-((x-a)^2)/(2*b^2))']]
    const expr=qxInput(seed.expression??examples[0][1],{maxLength:256,placeholder:'예) a*x^2+b*x+c'})
+   const curves=[],curveList=qxEl('div','ix-data')
+   function appendCurve(name,expression){
+    curves.push({label:qxInput(name,{maxLength:60}),expr:qxInput(expression,{maxLength:256})})
+   }
+   const add=qxAction('＋ 곡선 추가',()=>{
+    const name=['f','g','h','k'].find(name=>!curves.some(c=>c.label.value===name))
+    appendCurve(name,'x')
+    drawCurves();curves.at(-1).expr.select();preview()
+   })
+   function drawCurves(){
+    curveList.replaceChildren(...curves.map(({label,expr},i)=>{
+     const remove=qxAction('−',()=>{
+      curves.splice(i,1);drawCurves();curves[Math.min(i,curves.length-1)].label.focus();preview()
+     })
+     remove.disabled=curves.length===2
+     remove.setAttribute('aria-label',i+1+'번 곡선 삭제')
+     return qxEl('div','ix-curve',qxLabel('곡선 이름',label),qxLabel('함수식  y =',expr),remove)
+    }))
+    add.disabled=curves.length>=4
+   }
+   function setCurves(pairs){
+    curves.length=0
+    for(const [name,expression] of pairs)appendCurve(name,expression)
+    drawCurves()
+   }
+   if(compare)setCurves(seed.curves?.map(c=>[c.name,c.expression])??examples[0][1])
    const num=n=>qxInput(String(n),{type:'number',step:'any'})
    const lower=num(seed.xmin??-6),upper=num(seed.xmax??6)
    const labels={min:'최소',max:'최대',step:'간격',value:'시작값'}
@@ -494,33 +534,41 @@ function qxDemoForm(body,old,report,submit){
      entry.setAttribute('aria-label',name+' '+text)
      line.append(qxLabel(text,entry))
     }
-    variables.set(name,{line,fields})
+    const label=qxInput(p.label??'',{maxLength:60})
+    if(compare)line.append(qxLabel(name+' 슬라이더 설명 (선택)',label))
+    variables.set(name,{line,fields,label})
    }
    const examplesBar=qxEl('div','ix-templates',...examples.map(([label,source],index)=>qxAction(label,()=>{
-    expr.value=source
-    for(const [name,{fields}] of variables){
-     const value=name==='a'?Number(index!==2):name==='b'?Number(index!==0):0
-     fields.min.value=index===2&&name==='b'?0.1:-5
+    if(compare)setCurves(source)
+    else expr.value=source
+    for(const [name,{fields,label}] of variables){
+     const value=compare?(name==='a'?1:name==='b'&&index===1?2:0):
+      name==='a'?Number(index!==2):name==='b'?Number(index!==0):0
+     label.value=''
+     fields.min.value=!compare&&index===2&&name==='b'?0.1:-5
      fields.max.value=5;fields.step.value=0.1;fields.value.value=value
     }
     lower.value=-6;upper.value=6;preview()
    })))
-   box.append(qxLabel('함수식  y =',expr),examplesBar,qxHint('x와 a, b, c를 조합하면 슬라이더가 생겨요. 곱셈은 2*x, 제곱은 x^2로 써 주세요.'),
+   if(compare)box.append(curveList,add)
+   else box.append(qxLabel('함수식  y =',expr))
+   box.append(examplesBar,qxHint('x와 a, b, c를 조합하면 슬라이더가 생겨요. 곱셈은 2*x, 제곱은 x^2로 써 주세요.'),
     qxEl('div','ix-domain',qxLabel('x 최솟값',lower),qxLabel('x 최댓값',upper)),...Array.from(variables.values(),v=>v.line))
    const help=qxEl('details','',qxEl('summary','','쓸 수 있는 함수와 상수'),qxHint('sin, cos, tan, asin, acos, atan, sqrt, abs, exp, ln, log, log10, floor, ceil, round, min, max, pow, pi, e'))
    box.append(help)
    read=()=>{
-    const params=[]
-    for(const [name,{line,fields}] of variables){
-     line.hidden=!expr.value.match(/\b[abc]\b/g)?.includes(name)
-     if(!line.hidden)params.push({name,...Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.valueAsNumber]))})
+    const params=[],spec=compare?{curves:curves.map(c=>({name:c.label.value,expression:c.expr.value}))}:{expression:expr.value}
+    const used=(compare?spec.curves.map(c=>c.expression).join(' '):expr.value).match(/\b[abc]\b/g)||[]
+    for(const [name,{line,fields,label}] of variables){
+     line.hidden=!used.includes(name)
+     if(!line.hidden)params.push({name,...(compare&&label.value.trim()?{label:label.value}:{}),...Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.valueAsNumber]))})
     }
-    return {expression:expr.value,xmin:lower.valueAsNumber,xmax:upper.valueAsNumber,params}
+    return {...spec,xmin:lower.valueAsNumber,xmax:upper.valueAsNumber,params}
    }
    adjust=lab=>{
     for(const p of JSON.parse(lab.dataset.spec).params)variables.get(p.name).fields.value.value=p.value
    }
-   tip='a, b, c 슬라이더로 시작값을 정하세요. x를 움직이면 그 지점의 함수값이 보여요.'
+   tip=compare?'최대 네 곡선이 슬라이더를 공유해요. x를 움직이면 각 함수값과 두 곡선일 때의 차이를 볼 수 있어요.':'a, b, c 슬라이더로 시작값을 정하세요. x를 움직이면 그 지점의 함수값이 보여요.'
   }else if(key==='FunctionDemo'){
    const fn=qxChoices([['sine','사인 함수'],['quadratic','이차함수'],['linear','일차함수'],['gaussian','가우스 함수']],seed.fn||'sine',()=>{})
    let {amplitude=1,shift=0,offset=0}=seed
@@ -675,7 +723,7 @@ function qxLinkForm(body,old){
 function qxImageForm(body,old,report,submit){
  let src=old.src
  const alt=qxInput(old.alt||'',{placeholder:'사진을 설명하는 짧은 문구',maxLength:500})
- const width=qxInput(Math.min(100,Math.max(10,Number(old.width)||100)),{type:'range',min:10,max:100,step:1})
+ const width=qxInput(Math.min(100,Math.max(1,Number(old.width)||100)),{type:'range',min:1,max:100,step:1})
  const value=qxEl('output'),preview=qxEl('div','ix-imagePreview'),img=qxEl('img')
  img.alt=''
  const size=()=>{value.textContent=width.value+'%';img.style.width=width.value+'%'}
@@ -702,12 +750,20 @@ function qxImageForm(body,old,report,submit){
  }
  width.oninput=size
  const presets=qxRow(...[25,50,75,100].map(n=>qxAction(n+'%',()=>{width.value=n;size()})))
+ const initial=old.previewSrc||old.src
+ if(initial&&/^data:image\/(?:png|jpeg|gif|webp|avif);base64,/i.test(initial)){
+  const before=qxEl('img');before.src=initial;before.alt=old.alt||'';before.style.width=(old.width||100)+'%'
+  const altText=qxEl('span','',' · '+(old.alt||'—'));altText.translate=false
+  body.append(qxEl('details','ix-compare',qxEl('summary','','원본과 비교'),qxEl('div','ix-imagePreview',before),qxEl('div','ix-hint',qxEl('strong','','원본 대체 설명'),altText)))
+ }
  body.append(qxLabel('파일 선택',file),preview,qxRow(qxLabel('너비',width),value,presets),qxLabel('대체 텍스트',alt))
  show(old.previewSrc||src)
  submit.disabled=!src
  return ()=>{
   if(!src)qxError('이미지를 선택하세요.')
-  return {tag:'img',src,alt:alt.value,width:Number(width.value)}
+  const node={tag:'img',src,alt:alt.value,width:Number(width.value)}
+  if(old.fits&&!old.fits(node))qxError('첨부하면 본문이 24MB를 넘어요. 이미지 크기를 줄여 주세요.')
+  return node
  }
 }
 

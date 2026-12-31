@@ -101,6 +101,10 @@ dialog.qxInsert.ix-demo{width:min(970px,96vw)}
 .ix-demo .ix-variable{grid-template-columns:16px repeat(4,minmax(0,1fr));align-items:end}
 .ix-demo .ix-variable b{font:italic 18px/36px Georgia,serif}
 .ix-demo .ix-variable input{padding:7px 5px;font-variant-numeric:tabular-nums}
+.ix-demo .ix-variable>.ix-field:nth-child(6){grid-column:2/-1}
+.ix-demo .ix-curve{display:grid;grid-template-columns:minmax(68px,1fr) minmax(0,2.5fr) 34px;align-items:end;gap:7px}
+.ix-demo .ix-curve button{padding:8px 0}
+.ix-demo .ix-curve .ix-field:nth-child(2) input{font-family:var(--mono)}
 .ix-demo .ix-library{border-bottom:1px solid var(--line);padding:2px 0 12px}
 .ix-demo summary{font-size:13px;cursor:pointer;color:var(--muted)}
 .ix-demo .ix-library summary{font-weight:650;color:var(--ink)}

@@ -216,28 +216,58 @@ function qxStepsLab(el,{steps}){
 
 function qxPlotLab(el,node){
  const {expression,xmin,xmax,params}=node
- const fn=compilePlot(expression)
+ const comparing=node.kind==='CompareDemo'
+ const en=typeof window!=='undefined'&&window.editorLanguage==='en'
+ const curves=(comparing?node.curves:[{name:'y',expression}]).map(({name,expression},i)=>({
+  name,expression,fn:compilePlot(expression),color:['var(--red)','#2b80ba','#279265','#9e69c2'][i],
+  dash:['','10 6','3 4','12 4 3 4'][i]
+ }))
+ const description=curves.map(c=>c.name+' = '+c.expression).join(', ')
  const head=qxLabPart(el,'div','demoActions')
- qxLabPart(head,'div','demoFormula','y = '+expression)
- const reset=qxLabPart(head,'button','','초기화')
+ qxLabPart(head,'div',comparing?'demoCompareTitle':'demoFormula',comparing?(en?'Compare curves':'함수 비교'):description)
+ const reset=qxLabPart(head,'button','',en?'Reset':'초기화')
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
  svg.setAttribute('viewBox','0 0 540 256')
  svg.setAttribute('role','img')
- svg.setAttribute('aria-label','y = '+expression+', x 범위 '+xmin+' ~ '+xmax)
+ svg.setAttribute('aria-label',description+(en?', x range ':', x 범위 ')+xmin+' ~ '+xmax)
  el.append(svg)
  const note=qxLabPart(el,'div','demoNote')
  note.setAttribute('role','status')
- function slider(name,min,max,step,value){
+ let difference
+ if(comparing){
+  const legend=qxLabPart(el,'div','demoLegend')
+  for(const curve of curves){
+   const row=qxLabPart(legend,'div','demoCurve')
+   const sample=document.createElementNS('http://www.w3.org/2000/svg','svg')
+   sample.setAttribute('viewBox','0 0 30 4')
+   sample.setAttribute('aria-hidden','true')
+   sample.innerHTML='<path d="M0 2h30" stroke-width="3" stroke="'+curve.color+'" stroke-dasharray="'+(curve.dash||'none')+'"/>'
+   row.append(sample)
+   const label=qxLabPart(row,'div','',curve.name)
+   qxLabPart(label,'div','demoExpression',curve.expression)
+   curve.out=qxLabPart(row,'output','')
+   curve.out.setAttribute('aria-label',curve.name)
+  }
+  if(curves.length===2){
+   const row=qxLabPart(legend,'div','demoDifference')
+   const label=curves[1].name+' − '+curves[0].name
+   qxLabPart(row,'span','',label)
+   difference=qxLabPart(row,'output','')
+   difference.setAttribute('aria-label',label)
+  }
+ }
+ function slider(name,min,max,step,value,label){
+  if(label)qxLabPart(el,'div','demoParamLabel',label)
   const row=qxLabPart(el,'label','demoSlider')
   qxLabPart(row,'span','',name)
   const input=qxLabPart(row,'input','')
   Object.assign(input,{type:'range',name,min,max,step,defaultValue:String(value)})
   input.value=input.defaultValue
-  input.setAttribute('aria-label',name==='x'?'그래프에서 살펴볼 x 좌표':name)
+  input.setAttribute('aria-label',name==='x'?(en?'Inspect x on the graph':'그래프에서 살펴볼 x 좌표'):label?name+' · '+label:name)
   const out=qxLabPart(row,'output','')
   return {input,out}
  }
- const controls=params.map(p=>slider(p.name,p.min,p.max,p.step,p.value))
+ const controls=params.map(p=>slider(p.name,p.min,p.max,p.step,p.value,p.label))
  const probe=slider('x',xmin,xmax,(xmax-xmin)/1000,(xmin+xmax)/2)
  const values={}
  const fmt=n=>String(Number(n.toPrecision(6)))
@@ -247,12 +277,18 @@ function qxPlotLab(el,node){
  let bottom,top,startMin,startMax
  const py=y=>220-200*(y-bottom)/(top-bottom)
  function inspect(){
-  const x=Number(probe.input.value),y=fn(x,values)
-  probe.out.textContent=fmt(x)+' → '+(valid(y)?'y = '+fmt(y):'표시 범위 밖')
-  const ox=px(x),oy=py(y)
-  const show=oy>=20&&oy<=220
-  svg.querySelector('g.demoProbe').innerHTML='<path stroke="var(--red)" opacity=".6" stroke-dasharray="4 4" d="M'+ox+' 20v200"/>'+
-   (show?'<circle cx="'+ox+'" cy="'+oy+'" r="5" fill="var(--red)" stroke="var(--paper)" stroke-width="2"/>':'')
+  const x=Number(probe.input.value),ox=px(x)
+  const ys=curves.map(c=>c.fn(x,values))
+  const display=y=>valid(y)?fmt(y):(en?'Out of range':'표시 범위 밖')
+  probe.out.textContent=comparing?fmt(x):fmt(x)+' → '+(valid(ys[0])?'y = ':'')+display(ys[0])
+  if(difference)difference.textContent=display(ys.every(valid)?ys[1]-ys[0]:NaN)
+  let marks='<path stroke="currentColor" opacity=".6" stroke-dasharray="4 4" d="M'+ox+' 20v200"/>'
+  curves.forEach(({color,out},i)=>{
+   const y=ys[i],oy=py(y)
+   if(out)out.textContent=display(y)
+   if(valid(y)&&oy>=20&&oy<=220)marks+='<circle cx="'+ox+'" cy="'+oy+'" r="5" fill="'+color+'" stroke="var(--paper)" stroke-width="2"/>'
+  })
+  svg.querySelector('g.demoProbe').innerHTML=marks
  }
  function draw(){
   controls.forEach(({input,out},i)=>{
@@ -262,9 +298,11 @@ function qxPlotLab(el,node){
    if(el.dataset.editing==='true')params[i].value=n
   })
   if(el.dataset.editing==='true')el.dataset.spec=JSON.stringify(node)
-  const samples=Array.from({length:433},(_,i)=>fn(xmin+(xmax-xmin)*(i/432),values))
-  const ys=samples.filter(valid).sort((a,b)=>a-b)
-  note.textContent=ys.length?'':'이 범위에는 표시할 함수값이 없어요. 범위나 매개변수를 조정하세요.'
+  for(const c of curves)c.samples=Array.from({length:433},(_,i)=>c.fn(xmin+(xmax-xmin)*(i/432),values))
+  const ys=curves.flatMap(c=>c.samples).filter(valid).sort((a,b)=>a-b)
+  const absent=curves.filter(c=>!c.samples.some(valid)).map(c=>c.name)
+  note.textContent=!ys.length?(en?'No values in this range. Adjust the range or parameters.':'이 범위에는 표시할 함수값이 없어요. 범위나 매개변수를 조정하세요.'):
+   absent.length?absent.join(', ')+(en?' · No values in this range':' · 이 범위에서 정의되지 않아요.'):''
   // Clip isolated poles without losing the scale of the rest of the curve.
   // Keep the starting scale as a reference when changing a slider.
   const cut=Math.floor(ys.length*.02)
@@ -280,7 +318,7 @@ function qxPlotLab(el,node){
   if(ys.length&&startMin===undefined){startMin=lo-margin;startMax=hi+margin}
   bottom=Math.min(lo-margin,startMin??Infinity)
   top=Math.max(hi+margin,startMax??-Infinity)
-  let grid='',labels='',d='',previous
+  let grid='',labels=''
   for(let i=0;i<=4;i++){
    const x=92+i*108,y=220-i*50
    grid+='M'+x+' 20v200M92 '+y+'h432'
@@ -290,21 +328,25 @@ function qxPlotLab(el,node){
    }
   }
   const axes=(xmin<0&&xmax>0?'M'+px(0)+' 20v200':'')+(bottom<0&&top>0?'M92 '+py(0)+'h432':'')
-  samples.forEach((value,i)=>{
-   const y=py(value)
-   if(!valid(value)||y<20||y>220){previous=undefined;return}
-   // A jump across an asymptote should not draw a vertical connecting line.
-   if(previous!==undefined&&Math.abs(previous-y)>90){
-    const mid=py(fn(xmin+(xmax-xmin)*((i-.5)/432),values))
-    if(!Number.isFinite(mid)||Math.abs(mid-(previous+y)/2)>30)previous=undefined
-   }
-   d+=(previous===undefined?'M':'L')+(92+i)+' '+y.toFixed(2)
-   previous=y
-  })
+  const paths=curves.map(({samples,fn,color,dash})=>{
+   let d='',previous
+   samples.forEach((value,i)=>{
+    const y=py(value)
+    if(!valid(value)||y<20||y>220){previous=undefined;return}
+    // A jump across an asymptote should not draw a vertical connecting line.
+    if(previous!==undefined&&Math.abs(previous-y)>90){
+     const mid=py(fn(xmin+(xmax-xmin)*((i-.5)/432),values))
+     if(!Number.isFinite(mid)||Math.abs(mid-(previous+y)/2)>30)previous=undefined
+    }
+    d+=(previous===undefined?'M':'L')+(92+i)+' '+y.toFixed(2)
+    previous=y
+   })
+   return '<path fill="none" stroke="'+color+'" stroke-dasharray="'+(dash||'none')+'" stroke-linejoin="round" stroke-width="3" d="'+d+'"/>'
+  }).join('')
   // SVG markup contains only calculated numbers and fixed strings.
   svg.innerHTML='<g fill="currentColor" font-size="14">'+labels+'</g>'+
    '<path d="'+grid+'" stroke="currentColor" opacity=".14"/><path d="'+axes+'" stroke="currentColor" opacity=".55"/>'+
-   '<path fill="none" stroke="var(--red)" stroke-linejoin="round" stroke-width="3" d="'+d+'"/><g class="demoProbe"></g>'
+   paths+'<g class="demoProbe"></g>'
   inspect()
  }
  for(const {input} of controls)input.oninput=draw

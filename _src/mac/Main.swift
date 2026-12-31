@@ -398,6 +398,7 @@ final class ManuscriptTab: NSObject, WKNavigationDelegate, WKScriptMessageHandle
             ?? (isDocument ? ui("새 탭","New Tab") : ui("보관함","Library"))
         return TabStrip.Item(id:id,title:caption,dirty:dirty,locked:locked,publication:publication)
     }
+    private let studyImport = StudyImport()
     private let manuscriptOrders = ["recent","newest","oldest","title"]
     var preparing: Bool { closeToken != nil }
 
@@ -610,6 +611,16 @@ final class ManuscriptTab: NSObject, WKNavigationDelegate, WKScriptMessageHandle
         guard let cmd = message.body as? [String:Any],let action = cmd["action"] as? String else {return}
         let key = cmd["key"] as? String ?? (cmd["input"] as? [String:Any])?["key"] as? String
         switch action {
+        case "studyPDFOpen","studyPDFPage","studyPDFClose":
+            studyImport.handle(cmd) { [weak self] result in self?.deliver(result) }
+            return
+        case "studySummary":
+            guard let requestID=cmd["id"] as? Int else {return}
+            let sample=cmd["text"] as? String ?? ""
+            StudySummary.generate(sample,english:cmd["english"] as? Bool == true) { [weak self] answer in
+                self?.deliver(["id":requestID,"ok":true,"value":answer ?? ""])
+            }
+            return
         case "restoreFailed":
             startupFailed = true
             editor.remember()

@@ -185,6 +185,15 @@ html[data-theme=dark] :is(.logo,.vault-title) img{filter:invert(1)}
 .lab .demoPage{margin-block:16px;padding:16px;background:var(--paper);border-radius:8px}
 .lab .demoNote:not(:empty){margin-top:12px;border-left:3px solid var(--red);padding:2px 12px}
 .lab .demoFormula{font:1em/1.5 var(--mono);min-width:0;flex:1 1 9em}
+.lab .demoCompareTitle{font-weight:650}
+.lab .demoLegend{display:grid;gap:8px;font-size:.94em}
+.lab .demoCurve,.lab .demoDifference{display:grid;grid-template-columns:26px minmax(0,1fr) minmax(0,auto);gap:8px;align-items:baseline}
+.lab .demoCurve svg{width:26px;height:4px;margin:0;align-self:start;margin-top:.72em}
+.lab .demoLegend output{font-variant-numeric:tabular-nums;color:inherit;text-align:right;max-width:10em}
+.lab .demoExpression{font:.93em/1.4 var(--mono);color:var(--muted)}
+.lab .demoDifference{padding-top:8px;border-top:1px solid var(--line)}
+.lab .demoDifference span{grid-column:1/3}
+.lab .demoParamLabel{margin-top:12px;font-weight:600}
 .lab label.demoSlider{margin:10px 0 0;display:grid;grid-template-columns:1em minmax(0,1fr) auto;gap:8px;font:14px var(--mono)}
 .lab .demoSlider input[type=range]{width:100%;min-width:0;min-height:32px;margin:0}
 .lab .demoSlider output{min-width:4em;max-width:13em;text-align:right}
@@ -612,3 +621,18 @@ dialog.postPreview .previewContent{max-height:calc(88dvh - 100px)}
  .articleConnections .readingPath .post-link{flex-direction:column;gap:2px}
 }
 @media print{.postPreview,.articleConnections{display:none!important}}
+
+.projects+.pageCopy{margin:32px 0 52px;max-width:72ch}
+.studyGuides{margin:0 0 28px}
+.studyGuides h2{font-size:16px;margin-bottom:10px}
+.studyGuides>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 26px;align-items:start}
+.studyGuides details{border-top:1px solid var(--line)}
+.studyGuides summary{cursor:pointer;display:flex;gap:8px;min-height:48px;align-items:center;font-size:14px;font-weight:560}
+.studyGuides summary::-webkit-details-marker{display:none}
+.studyGuides summary:before{content:"＋";color:var(--red);font-weight:600}
+.studyGuides details[open] summary:before{content:"−"}
+.studyGuides small{margin-left:auto;white-space:nowrap}
+.studyGuides ol{padding-left:2.6em;margin:0 0 12px;color:var(--muted);font-size:14px}
+.studyGuides a{display:flex;align-items:center;min-height:40px;padding:5px 0;color:var(--ink)}
+.studyGuides :is(summary,a):hover{color:var(--red)}
+@media(max-width:740px){.studyGuides>div{grid-template-columns:1fr}.studyGuides a{min-height:44px}}

@@ -1,6 +1,6 @@
 // Shared by the editor, article compiler and offline reader. Only the
 // operators and functions below can be called by an authored expression.
-export const qxDemoKinds=['QuizDemo','StepsDemo','PlotDemo']
+export const qxDemoKinds=['QuizDemo','StepsDemo','PlotDemo','CompareDemo']
 const qxPlotFns={
  sin:Math.sin,cos:Math.cos,tan:Math.tan,asin:Math.asin,acos:Math.acos,atan:Math.atan,
  exp:Math.exp,log:Math.log,ln:Math.log,log10:Math.log10,sqrt:Math.sqrt,abs:Math.abs,
@@ -101,22 +101,38 @@ export function demoIssue(node){
   }
   return ''
  }
- if(!qxDemoFields(node,fields.concat('expression','xmin','xmax','params')))return '함수 그래프 항목을 확인하세요.'
- let fn
- try{fn=compilePlot(node.expression)}catch(error){return error.message}
+ const compare=node.kind==='CompareDemo'
+ if(!qxDemoFields(node,fields.concat(compare?'curves':'expression','xmin','xmax','params')))return '함수 그래프 항목을 확인하세요.'
+ const variables=new Set()
+ if(compare){
+  if(!Array.isArray(node.curves)||node.curves.length<2||node.curves.length>4)return '곡선은 2개에서 4개까지 입력하세요.'
+  const labels=new Set()
+  for(const curve of node.curves){
+   if(!qxDemoFields(curve,['name','expression'])||!qxDemoText(curve.name,60))return '각 곡선 이름을 60자 이내로 입력하세요.'
+   const label=curve.name.trim().normalize('NFC')
+   if(labels.has(label))return '곡선마다 다른 이름을 입력하세요.'
+   labels.add(label)
+  }
+ }
+ try{
+  for(const {expression} of compare?node.curves:[node]){
+   for(const name of compilePlot(expression).variables)variables.add(name)
+  }
+ }catch(error){return error.message}
  if(!qxDemoBound(node.xmin)||!qxDemoBound(node.xmax)||node.xmax-node.xmin<1e-8)return 'x 범위를 −1,000,000에서 1,000,000 사이로 입력하고 최댓값을 최솟값보다 크게 설정하세요.'
  if(!Array.isArray(node.params)||node.params.length>3)return '슬라이더는 3개까지 쓸 수 있어요.'
  const names=new Set()
  for(const p of node.params){
-  if(!qxDemoFields(p,['name','min','max','step','value'])||!['a','b','c'].includes(p.name)||names.has(p.name))return '슬라이더 이름은 a, b, c를 한 번씩만 쓸 수 있어요.'
+  if(!qxDemoFields(p,compare?['name','min','max','step','value','label']:['name','min','max','step','value'])||!['a','b','c'].includes(p.name)||names.has(p.name))return '슬라이더 이름은 a, b, c를 한 번씩만 쓸 수 있어요.'
+  if(p.label!==undefined&&!qxDemoText(p.label,60))return '슬라이더 설명은 60자 이내로 입력하세요.'
   names.add(p.name)
   const {name,min,max,step,value}=p
   if(![min,max,step,value].every(qxDemoBound)||min>=max||value<min||value>max)return name+'의 범위와 시작값을 확인하세요. 시작값은 최솟값과 최댓값 사이에 있어야 해요.'
   if(step<=0||step>max-min+Number.EPSILON*Math.max(Math.abs(min),Math.abs(max))||(max-min)/step>10000.000001||min+step===min||max-step===max)return name+'의 간격을 양수로 정하고, 전체 범위를 1~10,000칸으로 나누세요.'
   const offset=(value-min)/step
   if(Math.abs(offset-Math.round(offset))>1e-6)return name+'의 시작값을 최솟값부터 지정한 간격에 맞춰 입력하세요.'
-  if(!fn.variables.has(name))return '함수식에 '+name+'을 넣거나 해당 슬라이더를 빼세요.'
+  if(!variables.has(name))return '함수식에 '+name+'을 넣거나 해당 슬라이더를 빼세요.'
  }
- for(const name of fn.variables)if(!names.has(name))return name+' 슬라이더의 범위와 시작값을 설정하세요.'
+ for(const name of variables)if(!names.has(name))return name+' 슬라이더의 범위와 시작값을 설정하세요.'
  return ''
 }

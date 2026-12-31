@@ -21,6 +21,7 @@ test('Mac demo templates stay local, validated and reusable across editor sessio
   const send=desk(),list=()=>send({action:'demoTemplates'})
   const quiz={tag:'demo',kind:'QuizDemo',question:'1+1?',choices:['1','2'],answer:1}
   const plot={tag:'demo',kind:'PlotDemo',expression:'sin(x)',xmin:-5,xmax:5,params:[]}
+  const compare={tag:'demo',kind:'CompareDemo',curves:[{name:'f',expression:'x'},{name:'g',expression:'x^2'}],xmin:-2,xmax:2,params:[]}
   const save=(name,node=quiz)=>send({action:'saveDemoTemplate',name,node})
   const remove=name=>send({action:'removeDemoTemplate',name})
   assert.deepEqual(await list(),[])
@@ -37,6 +38,9 @@ test('Mac demo templates stay local, validated and reusable across editor sessio
   assert.deepEqual(await save(two.name,plot),[two,one])
   assert.deepEqual(await desk()({action:'demoTemplates'}),[two,one])
   assert.deepEqual(await remove(one.name),[two])
+  await save('함수 비교',compare)
+  assert.deepEqual((await desk()({action:'demoTemplates'}))[0].node,compare)
+  assert.deepEqual(await remove('함수 비교'),[two])
   await assert.rejects(remove(one.name),/찾을 수 없어요/)
   const limit='🌙'.repeat(50)
   await save(limit,{tag:'demo',kind:'ValueIterationDemo',gamma:.7})
@@ -492,6 +496,7 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    assert.equal(head(),before)
    const photo={tag:'img',src:'data:image/webp;base64,'+original.images['./media/p12-01.webp'],alt:'실험',width:60}
    const examples=[
+    {tag:'demo',kind:'CompareDemo',curves:[{name:'f',expression:'x'},{name:'g',expression:'x^2'}],xmin:-2,xmax:2,params:[]},
     {tag:'demo',kind:'PlotDemo',expression:'a*sin(x)',xmin:-3,xmax:3,params:[{name:'a',min:-5,max:5,step:.1,value:1.1}]},
     {tag:'demo',kind:'QuizDemo',question:'1 + 1?',choices:['1','2'],answer:1,explanation:'하나 더하기 하나'},
     {tag:'demo',kind:'StepsDemo',steps:[{title:'시작',body:'첫 단계'},{title:'계속',body:'다음 단계'}]}

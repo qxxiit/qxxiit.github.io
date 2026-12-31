@@ -246,6 +246,8 @@ if(q('#entries')){
   day.hidden=!date
   tagChip.hidden=!keyword
   const filtered=!!(topic||date||course.value||words.length||series||keyword||onlySaved||order.value!=='recent')
+  const guides=collection?.querySelector('.studyGuides')
+  if(guides)guides.hidden=filtered
   clearAll.hidden=!filtered
   clearAll.textContent=expanded?(startClosed?'Notes로 돌아가기':'기본 목록으로'):'필터 초기화'
   // Local bookmarks belong to this browser.

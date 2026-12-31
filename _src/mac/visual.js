@@ -4,6 +4,7 @@ import {richFonts,richText,richWords,richContrast} from '../assets/rich.mjs'
 import {hydrate} from '../assets/labs.js'
 import {openInsert,qxChartFromGrid} from './insert.js'
 import {checkRichManuscript} from './writing.mjs'
+import {citationToken} from './citations.js'
 
 // The editable DOM is a view. Only structured text, constrained formatting
 // and explicit widgets are saved. Never save HTML, a live demo or form state.
@@ -121,6 +122,12 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
  }
  function prepare(root){
   root.querySelectorAll('pre>button.copy,pre>small').forEach(e=>e.remove())
+  // A Markdown checkbox is otherwise removed by the rich input sanitizer.
+  // Keep the state as editable text and the column alignment as safe CSS.
+  for(const box of root.querySelectorAll('li input[type=checkbox][disabled]'))box.replaceWith(box.checked?'☑':'☐')
+  for(const cell of root.querySelectorAll('th[align],td[align]')){
+   if(/^(left|center|right)$/.test(cell.align))cell.style.textAlign=cell.align
+  }
   // Keep generated labels out of history, dirty checks and the saved source.
   if(describeLink)for(const link of root.querySelectorAll('a[href^="#qx-"]')){
    linkChildrenOnDisk.set(link,readNodes(link))
@@ -338,6 +345,37 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
   }
  }
  function insert(nodes){clearItem();edit(()=>insertAt(nodes))}
+ function insertCitation({marker,heading,entry,url}){
+  const saved=(liveRange()||range)?.cloneRange()
+  if(saved&&within(saved.endContainer)){
+   const parent=nodeOf(saved.endContainer)
+   if(parent.closest('pre,code'))throw Error('코드 밖에 커서를 놓고 인용하세요.')
+   const link=parent.closest('a,[contenteditable=false]')
+   if(link&&within(link))saved.setEndAfter(link)
+   saved.collapse(false)
+  }
+  clearItem()
+  // A marker and its bibliographic entry are one undoable edit. Inserting
+  // after a selection never replaces the text the author just selected.
+  edit(()=>{
+   if(saved&&within(saved.endContainer))select(saved)
+   const end=saved?.endContainer
+   insertAt([end?.nodeType===3?citationToken(end.data,saved.endOffset,marker):' '+marker])
+   if(heading){
+    const h=make('h2')
+    h.textContent=heading;paper.append(h)
+   }
+   if(entry){
+    const p=make('p')
+    p.textContent=entry
+    if(url){
+     const a=make('a');a.href=url;a.textContent=url
+     p.append(' ',a)
+    }
+    paper.append(p)
+   }
+  })
+ }
  function insertImages(urls){
   const images=urls.map(src=>({tag:'p',children:[{tag:'img',src:stash(src),alt:'이미지',width:100}]}))
   insert(images)
@@ -371,6 +409,13 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
    }
   }
   if(kind==='image'&&!existing){onFiles();return}
+  if(kind==='image'&&replace){
+   existing.fits=node=>{
+    const bytes=s=>new TextEncoder().encode(s).length
+    const img={...node,src:files.get(node.src)||node.src}
+    return bytes(expanded())-bytes(JSON.stringify(picture(replace,true)))+bytes(JSON.stringify(img))<=24000000
+   }
+  }
   openInsert(kind,existing||null,node=>{
    if(bookmark&&within(bookmark.startContainer))range=bookmark
    if(node.tag==='a'){
@@ -880,7 +925,7 @@ export function createVisual({paper,bar,notify,onChange,onFiles,allowLocalMedia=
   if(td&&within(td))selectCell(td)
   else if(cell)clearItem()
  })
- return {load,insert,insertImages,format,dialog,focus,find,replace,undo,select,expanded,body,
+ return {load,insert,insertImages,insertCitation,format,dialog,focus,find,replace,undo,select,expanded,body,
   get changed(){return modified&&slot!==body()},get selected(){return liveRange()?.toString()||''},
   get text(){return richText(body())},get plain(){
    const tmp=paper.cloneNode(true)

@@ -121,10 +121,11 @@ export const loadHome=()=>normalizeHome(JSON.parse(fs.readFileSync(fs.existsSync
 export function cvPage(config){
  const {html}=render(config.cv)
  const {name,affiliation}=config.pages.about
- const {github,cvEmail}=config.homepage
+ const {github,cvEmail,instagram}=config.homepage
+ const contact=!cvEmail&&instagram?'<a href="'+e(instagram)+'">Contact · '+e(instagram.slice(8).replace(/\/$/,''))+'</a>':''
  const email=cvEmail?'<a href="mailto:'+e(cvEmail)+'">'+e(cvEmail)+'</a>':''
  const profile=github?'<a href="'+e(github)+'">'+e(github.slice(8))+'</a>':''
- return `<div class="cv"><div class="cvHead"><div><div class="eyebrow">CURRICULUM VITAE</div><h1>${e(name||"qxxiit")}</h1><p>${e(affiliation)}</p><div class="cvContacts">${email}${profile}</div></div><button type="button" id="printCV">Print / Save PDF ↗</button></div><article class="prose">`+html+'</article></div>'
+ return `<div class="cv"><div class="cvHead"><div><div class="eyebrow">CURRICULUM VITAE</div><h1>${e(name||"qxxiit")}</h1><p>${e(affiliation)}</p><div class="cvContacts">${email}${profile}${contact}</div></div><button type="button" id="printCV">Print / Save PDF ↗</button></div><article class="prose">`+html+'</article></div>'
 }
 export function activityBlock(entries,title='Writing activity'){
  return `<section class="activity" aria-labelledby="activityHeading"><div class="historyTitle"><h2 id="activityHeading">${e(title)}</h2><span><b>${entries.length}</b> public ${entries.length===1?'post':'posts'}</span><output class="dayHint" aria-live="polite"></output><select id="yearChoice" aria-label="Publication year"></select></div><div class="gridScroll"><div class="calendar"></div></div></section>`

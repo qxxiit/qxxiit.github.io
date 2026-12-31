@@ -11,7 +11,10 @@ import {storeFor} from '../access-store.mjs'
 import {normalizeHome} from '../home.mjs'
 import {titleIdea,migratedSource,normalizePostOptions,readingOptions} from './writing.mjs'
 import {validateRich} from '../assets/rich.mjs'
+import {libraryIndexable,libraryText} from './library-search.js'
 import {deliveryStore,fingerprint} from './delivery.mjs'
+import {publicationReview} from './publication-review.mjs'
+import {citationSource,citationKey} from './citations.js'
 import {loginInfo,login,oid,publish,publishHome,publishLocked,withdrawPost,stop,checkPlacements,dropPlacement} from './publisher.mjs'
 
 const base='.private/studio/'
@@ -20,6 +23,7 @@ const trashDir=base+'trash/'
 const trashFile=key=>trashDir+key+'.json'
 const profile=base+'profile.json'
 const templateFile=base+'demo-templates.json'
+const citationsFile=base+'citations.json'
 const write=(path,object)=>{
  const temp=path+'.'+randomUUID()+'.tmp'
  try{
@@ -73,7 +77,7 @@ function connections(p){
 // Each native request runs in its own Node process. Keep the version check,
 // remote write and local acknowledgement inside a single document lock.
 async function withLock(key,work,deliveryOnly=false){
- if(key!=='home'&&key!=='demo-templates'&&!idOK(key))stop('잘못된 글 번호입니다.')
+ if(key!=='home'&&key!=='demo-templates'&&key!=='citations'&&!idOK(key))stop('잘못된 글 번호입니다.')
  const path=base+key+(deliveryOnly?'.delivery.lock':'.lock')
  try{
   if(process.platform==='darwin'&&fs.existsSync('/usr/bin/shlock')){
@@ -82,6 +86,31 @@ async function withLock(key,work,deliveryOnly=false){
   }else fs.writeFileSync(path,String(process.pid),{flag:'wx',mode:0o600})
  }catch{stop('다른 창에서 저장 또는 발행 중이에요. 잠시 후 다시 시도하세요.')}
  try{return await work()}finally{fs.rmSync(path,{force:true})}
+}
+function citationLibrary({action,input}){
+ let items=[]
+ if(fs.existsSync(citationsFile)){
+  try{
+   const data=read(citationsFile)
+   if(!Array.isArray(data)||data.length>500)throw Error()
+   items=data.map(citationSource)
+  }catch{stop('이 Mac의 참고문헌을 읽을 수 없어요. 기존 목록은 유지됩니다.')}
+ }
+ if(action==='citations')return items
+ let source
+ try{source=citationSource(input)}catch(error){stop(error.message)}
+ const key=citationKey(source)
+ const index=items.findIndex(item=>citationKey(item)===key)
+ if(action==='saveCitation'){
+  if(index!==-1)stop('이미 저장한 출처입니다. 목록에서 선택하세요.')
+  if(items.length>=500)stop('참고문헌은 500개까지 저장할 수 있어요.')
+  items.unshift(source)
+ }else{
+  if(index<0||JSON.stringify(items[index])!==JSON.stringify(source))stop('목록이 바뀌었습니다. 다시 열어 주세요.')
+  items.splice(index,1)
+ }
+ write(citationsFile,items)
+ return items
 }
 function templateName(value){
  const name=typeof value==='string'?value.trim().normalize():''
@@ -135,7 +164,7 @@ function versions(key){
  if(!fs.existsSync(dir))return []
  return fs.readdirSync(dir).filter(f=>/^\d+\.json$/.test(f)).map(f=>Number(f.slice(0,-5))).sort((a,b)=>b-a)
 }
-function snapshot(before,path){
+function snapshot(before,path,publishedRevision){
  const {key,rev=0,images,link,...post}=before
  if(!post.title&&(!post.body||post.body===blankRich&&post.format==='rich'))return
  const dir=historyDir(key),target=dir+rev+'.json'
@@ -158,13 +187,17 @@ function snapshot(before,path){
   return {file,stat:fs.statSync(file)}
  })
  const keep=new Set(files.slice(0,5))
+ // Keep the last acknowledged copy in the existing bounded history, even
+ // when several autosaves occur in the same five-minute interval.
+ const pinned=files.find(f=>f.file===dir+publishedRevision+'.json')
+ if(pinned)keep.add(pinned)
  let previous=-Infinity
  for(const entry of files.slice(5).reverse()){
   if(entry.stat.mtimeMs-previous<300000)continue
   keep.add(entry);previous=entry.stat.mtimeMs
  }
  let count=0,bytes=0
- for(const entry of files){
+ for(const entry of pinned?[pinned,...files.filter(f=>f!==pinned)]:files){
   const {file,stat:{size}}=entry
   if(!keep.has(entry)||count>=30||(count>0&&bytes+size>64*1024*1024)){
    fs.unlinkSync(file);continue
@@ -287,7 +320,7 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
   }
   return {...p,...normalizePostOptions(p),link:p.live?url(p):null,prepared:!!hidden.get(key)?.ready}
  }
- function list(withPublication=false,trash=trashRecords(),links=false){
+ function list(withPublication=false,trash=trashRecords(),links=false,searchKeys=null){
   const drafts=new Set(fs.readdirSync(docs).filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5)).filter(idOK))
   const keys=new Set([...basePosts.keys(),...hidden.keys(),...drafts])
   for(const row of trash){
@@ -296,11 +329,21 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
   }
   const rows=[...keys].map(k=>{
    const p=data(k,false,undefined,true),{key,title,live,draft,body,format,prepared}=p
+   // Preserve identities for alias suppression, but never load sealed
+   // bodies, archived photos or locked text for a library search.
+   if(searchKeys){
+    const entry={key,postId:p.postId,rev:p.rev||0}
+    if(searchKeys.has(key)&&libraryIndexable(p))entry.text=libraryText(p)
+    return entry
+   }
+   if(links==='map'&&!libraryIndexable(p))return {key,postId:p.postId}
    const suggestedTitle=title?.trim()?'':titleIdea(body,format||'markdown')
    if(links){
     // Never load a sealed body, attachments or a backup's photos to build
     // the picker. Live references can differ from a pending local edit.
     const {headings,refs}=connections(p)
+    if(links==='map')return {key,postId:p.postId,title:title||suggestedTitle,slug:p.slug,liveSlug:p.liveSlug,
+     tag:p.tag,subject:p.subject,draft:p.draft,headings,refs,liveRefs:[],updated:p.updated,date:p.date}
     const isPublic=p.liveVisibility==='public'
     const source=isPublic&&p.draft&&basePosts.get('a-'+p.liveSlug)
     const snapshot=source&&!p.publishedRefs&&postIdentity(source)===p.postId?connections({...archiveReading(source),...source}):null
@@ -318,11 +361,12 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
   return rows.filter(p=>drafts.has(p.key)||!basePosts.has(p.key)||!known.has(p.postId))
    .sort((a,b)=>(b.updated||0)-(a.updated||0)||String(b.date).localeCompare(String(a.date)))
  }
- function linkIndex(){
-  const rows=list(false,trashRecords(),true)
+ function linkIndex(map=false){
+  const rows=list(false,trashRecords(),map?'map':true).filter(row=>row.refs)
+  const visible=new Set(rows.map(row=>row.postId))
   const ids=new Map(rows.filter(row=>row.liveSlug).map(row=>[row.liveSlug,row.postId]))
   for(const row of rows)if(row.slug&&!ids.has(row.slug))ids.set(row.slug,row.postId)
-  const resolve=refs=>refs.map(ref=>ref.slug?{id:ids.get(ref.slug),heading:ref.heading,kind:ref.kind}:ref).filter(ref=>ref.id)
+  const resolve=refs=>refs.map(ref=>ref.slug?{id:ids.get(ref.slug),heading:ref.heading,kind:ref.kind}:ref).filter(ref=>ref.id&&(!map||visible.has(ref.id)))
   return rows.map(({postId:id,date,updated,refs,liveRefs,...row})=>({...row,id,refs:resolve(refs),liveRefs:resolve(liveRefs)}))
  }
  function publicCards(){
@@ -413,7 +457,10 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
   }
   const before=create?blankDraft(key,input.format):data(key,hidden.has(key)&&!fs.existsSync(file(key)))
   const p={...before}
-  if(before.live)p.release=delivery.receipt(before)
+  if(before.live){
+   p.release=delivery.receipt(before)
+   if(!before.draft)p.release={...p.release,rev:before.rev||0}
+  }
   if(before.liveVisibility==='public'&&!before.draft){
    p.publishedCard=publicCard(before)
    const {headings,refs}=connections(before)
@@ -457,7 +504,7 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
   }
   delete p.images;delete p.prepared
   p.draft=true;p.rev=(p.rev||0)+1;p.savedAt=p.updated=Date.now()
-  snapshot(before,file(p.key))
+  snapshot(before,file(p.key),p.release?.rev)
   write(file(p.key),p)
   return {...status(p),publication:delivery.info(p),headingRefs:p.headingRefs,headingSeq:p.headingSeq}
  }
@@ -511,7 +558,14 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
    return delivery.check(keys)
   }
   if(action==='demoTemplates')return demoTemplates()
+  if(action==='citations')return citationLibrary({action})
   if(action==='linkIndex')return linkIndex()
+  if(action==='postMap')return linkIndex(true)
+  if(action==='libraryIndex'){
+   if(!Array.isArray(keys)||!keys.every(idOK))stop('확인할 글을 다시 선택하세요.')
+   return list(false,trashRecords(),false,new Set(keys)).filter(row=>row.text!=null)
+    .map(({key,rev,text})=>({key,rev,text}))
+  }
   if(action==='list'){
    const records=trashRecords()
    const trash=records.filter(p=>!p.purged).sort((a,b)=>b.deletedAt-a.deletedAt)
@@ -556,6 +610,22 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
   if(action==='open'){
    const p=data(key,true,undefined,false,restoringTab===true)
    return {...p,publication:delivery.info(p)}
+  }
+  if(action==='reviewPublication'){
+   const p=data(key)
+   if((p.rev||0)!==rev)stop('글이 바뀌었습니다. 먼저 다시 열어 주세요.')
+   let previous=null
+   if(p.live){
+    // Local copies only. Never decrypt a protected post, download a
+    // manuscript or use an unrelated autosave to reconstruct the baseline.
+    try{
+     previous=p.draft?baseline(p):p
+     const receipt=p.release
+     if(previous&&receipt?.fingerprint&&
+      (receipt.version!==p.version||fingerprint(previous)!==receipt.fingerprint))previous=null
+    }catch{previous=null}
+   }
+   return publicationReview(previous,p)
   }
   if(action==='history'){
    const current=data(key)
@@ -604,6 +674,7 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
    return withLock(cmd.key,()=>trashCommand(cmd))
   }
   if(cmd.action==='saveDemoTemplate'||cmd.action==='removeDemoTemplate')return withLock('demo-templates',()=>editDemoTemplate(cmd))
+  if(cmd.action==='saveCitation'||cmd.action==='removeCitation')return withLock('citations',()=>citationLibrary(cmd))
   if(cmd.action==='saveHome'||cmd.action==='publishHome')return withLock('home',()=>handle(cmd))
   if(cmd.action==='save')return withLock(cmd.input?.key,()=>handle(cmd))
   if(cmd.action==='publish')return withLock(cmd.key,async()=>{

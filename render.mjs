@@ -1,4 +1,4 @@
-import {renderRich,richAtom} from './assets/rich.mjs'
+import {renderRich,richAtom,richText,validateRich} from './assets/rich.mjs'
 import {Marked} from './vendor/marked.mjs'
 import katex from './vendor/katex.mjs'
 export const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
@@ -85,6 +85,23 @@ export const searchAlgorithmStar={
   if(previous?.type==='text'&&/(?:^|[^\w])A$/.test(previous.raw))return {type:'text',raw:'*',text:'*'}
  }
 }
+// Charts and interactive demos have no portable Markdown equivalent. A
+// fenced specification remains readable in other editors. Only validated
+// rich widgets render here. Invalid or unfinished JSON stays literal code.
+function markdownWidget(source){
+ try{
+  const node=JSON.parse(source)
+  if(!['chart','demo'].includes(node?.tag)||node.children!==undefined)return
+  return validateRich({v:1,children:[node]})
+ }catch{}
+}
+export function markdownWidgetText(body){
+ if(!body.includes('qx-widget'))return body
+ return body.replace(/^ {0,3}(\x60{3,}|~{3,})[ \t]*qx-widget[ \t]*\r?\n([\s\S]*?)^ {0,3}\1[ \t]*\r?$/gm,(_,fence,json)=>{
+  const doc=markdownWidget(json)
+  return doc?richText(doc):' '
+ })
+}
 export function render(source,locked=false,format='markdown',editing=false,localPreview=false,onBlocks){
  if(format==='rich')return renderRich(source,locked,editing,esc,math)
  if(format==='text')return renderPlainText(source,locked||editing)
@@ -121,6 +138,10 @@ export function render(source,locked=false,format='markdown',editing=false,local
   image({href,text}){if(locked||editing)return '<img loading="lazy" alt="'+esc(text)+'" data-private="'+esc(href)+'">';return safe(href,true)?'<img loading="lazy" alt="'+esc(text)+'" src="'+esc(href)+'">':esc(text)},
   heading({depth,tokens}){let id='s'+(toc.length+1);toc.push({depth,text:outlineText(tokens),id});return '<h'+depth+' id="'+id+'">'+this.parser.parseInline(tokens)+'</h'+depth+'>'},
   code({lang,text}){
+   if(lang==='qx-widget'){
+    const widget=markdownWidget(text)
+    if(widget)return renderRich(widget,locked,editing,esc,math).html+'\n'
+   }
    if(editing)return '<pre data-language="'+esc(lang||'code')+'"><code>'+esc(text)+'</code></pre>'
    return '<pre><small>'+esc(lang||'code')+'</small><button class="copy">복사</button><code>'+paint(text)+'</code></pre>'}
  },extensions:[

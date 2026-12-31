@@ -42,6 +42,8 @@ function fixture(t,withFigures=false){
    fs.copyFileSync('../media/'+file,path.join(root,'media',file))
    return '![그림 '+(i+1)+'](./media/'+file+')\n\n*출처: CSED342 강의자료 (Hwanjo Yu)*'
   }).join('\n\n')
+  add('linear-notes','Study','Matrix notes',figures(24,1)+'\n\n![A & B](./media/p24-01.webp)',
+   {originalId:24,postId:postIdentity({slug:'tistory-24'})})
   for(const originalId of [57,59]){
    const article={originalId,title:'Example '+originalId,subject:'AI',tag:'CSED342',date:'2025-01-01'}
    sources.set('tistory-'+originalId,'---\n'+JSON.stringify(article)+'\n---\nExample text.')
@@ -128,6 +130,13 @@ test('Public excerpts match the feed and OG; redrawn figures retain their descri
  }
  assert.match(note,/<div data-nosnippet><p>An informal opening\.<\/p>/)
  assert.match(read('search.js'),/An informal opening/)
+ const scan=read('linear-notes.html')
+ const words=JSON.parse(read('search.js').slice('window.qxText='.length,-1))['linear-notes']
+ assert.match(scan,/alt="응용선형대수 필기.*LU 분해/)
+ assert.match(scan,/alt="A &amp; B"/)
+ assert.match(words,/rank-nullity/)
+ assert.match(words,/A & B/)
+ assert.doesNotMatch(words,/그림 1/)
  assert.match(mdp,/<span class="katex" data-nosnippet>/)
  assert.match(mdp,/An author caption\./)
  const rl=read('tistory-58.html'),games=read('games.html')
@@ -256,7 +265,18 @@ function checks(){
    }
    const article=await page('denoising',width,1100)
    check(getComputedStyle(article('.readerDock')).opacity==='1','dock visible clear of demo')
-   for(const name of ['notes','research','about','cv','tistory-72'])await page(name,width)
+   const notes=await page('notes',width)
+   const guides=notes('.studyGuides')
+   check(guides&&!guides.hidden,'learning paths visible')
+   const route=guides.querySelector('details')
+   route.open=true
+   check(route.querySelectorAll('a').length>=2&&guides.scrollWidth<=guides.clientWidth+1,'readable path')
+   const query=notes('.filters input')
+   query.value='rank-nullity';await query.oninput()
+   check(guides.hidden&&notes('#entries .row:not([hidden])')?.getAttribute('href')==='linear-notes.html','find handwritten note by alt')
+   query.value='';await query.oninput()
+   check(!guides.hidden&&route.open,'restore paths after search')
+   for(const name of ['research','about','cv','tistory-72'])await page(name,width)
   }
  }
  run().then(()=>out.textContent='PASS',err=>out.textContent='FAIL '+err.message)
@@ -285,4 +305,16 @@ test('Production UI at 320, 390 and 1280 px',{skip:chrome?false:'Chrome not inst
   const {stdout}=await promisify(execFile)(chrome,['--headless','--disable-background-networking','--no-first-run','--disable-extensions','--user-data-dir='+path.join(root,'chrome'),'--virtual-time-budget=25000','--dump-dom',url],{timeout:48000})
   assert.equal(stdout.match(/<output>(.*?)<\/output>/)?.[1],'PASS')
  }finally{server.closeAllConnections();server.close()}
+})
+
+test('Recommended paths respect visibility, direction, current titles and arbitrary cycles',async()=>{
+ const {readingGuides}=await import('./build.mjs')
+ const rows=['a','b','c','d'].map(slug=>({slug,url:slug+'.html',title:'<'+slug+'>',tag:'CS'}))
+ const guides=(rows,edges)=>readingGuides(rows,slug=>({readNextSlug:edges[slug]}))
+ const list=guides([...rows].reverse(),{a:'b',b:'c',c:'d'})
+ assert.match(list,/4편/)
+ assert.equal((list.match(/<details>/g)||[]).length,1)
+ assert.match(list,/a\.html.*&lt;a&gt;.*b\.html.*c\.html.*d\.html/)
+ assert.doesNotMatch(guides(rows.filter(p=>p.slug!=='b'),{a:'b',b:'c',c:'d'}),/[ab]\.html/)
+ assert.equal(guides(rows,{a:'b',b:'a',c:'c'}),'')
 })

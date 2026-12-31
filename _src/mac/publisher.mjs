@@ -476,8 +476,8 @@ async function lockedBytes(row,recovered,repo){
  const post=row.load()
  if(post.key!==(row.localKey??key)||post.secret!==true)stop('잠긴 글만 발행할 수 있어요.')
  checkPost(post)
- if(post.format==='rich'){
-  // An old reader would display the serialized document as Markdown.
+ if(post.format==='rich'||post.format!=='text'&&/^ {0,3}(?:\x60{3,}|~{3,})[ \t]*qx-widget\s*$/m.test(post.body)){
+  // An old reader would display the document or widget specification as text.
   for(const file of ['render.mjs','assets/demo.mjs','assets/rich.mjs','assets/charts.mjs','assets/locked.js','assets/labs.js']){
    if(repo.entries.get(file)!==oid(fs.readFileSync(path.join(source,file))))stop('블로그와 앱의 서식 버전이 달라요. 최신 버전을 확인하세요.')
   }

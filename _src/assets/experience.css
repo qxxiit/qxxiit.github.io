@@ -409,3 +409,18 @@ dialog.postPreview .previewContent{max-height:calc(88dvh - 100px)}
  .articleConnections .readingPath .post-link{flex-direction:column;gap:2px}
 }
 @media print{.postPreview,.articleConnections{display:none!important}}
+
+.projects+.pageCopy{margin:32px 0 52px;max-width:72ch}
+.studyGuides{margin:0 0 28px}
+.studyGuides h2{font-size:16px;margin-bottom:10px}
+.studyGuides>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 26px;align-items:start}
+.studyGuides details{border-top:1px solid var(--line)}
+.studyGuides summary{cursor:pointer;display:flex;gap:8px;min-height:48px;align-items:center;font-size:14px;font-weight:560}
+.studyGuides summary::-webkit-details-marker{display:none}
+.studyGuides summary:before{content:"＋";color:var(--red);font-weight:600}
+.studyGuides details[open] summary:before{content:"−"}
+.studyGuides small{margin-left:auto;white-space:nowrap}
+.studyGuides ol{padding-left:2.6em;margin:0 0 12px;color:var(--muted);font-size:14px}
+.studyGuides a{display:flex;align-items:center;min-height:40px;padding:5px 0;color:var(--ink)}
+.studyGuides :is(summary,a):hover{color:var(--red)}
+@media(max-width:740px){.studyGuides>div{grid-template-columns:1fr}.studyGuides a{min-height:44px}}

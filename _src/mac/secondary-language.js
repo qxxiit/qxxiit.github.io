@@ -172,6 +172,13 @@ Object.assign(window.editorTranslations ||= {}, {
 
  // Interactive demos. The sample values and reader preview are author content.
  '함수식과 슬라이더':'Function and sliders','객관식 퀴즈':'Multiple-choice quiz','단계별 설명':'Step-by-step explanation',
+ '여러 함수 비교 실험':'Compare functions','곡선 이름':'Curve name','＋ 곡선 추가':'＋ Add curve',
+ '함수와 접선':'Function and tangent','파동 합성':'Wave superposition','시그모이드와 미분':'Sigmoid and derivative',
+ '최대 네 곡선이 슬라이더를 공유해요. x를 움직이면 각 함수값과 두 곡선일 때의 차이를 볼 수 있어요.':'Up to four curves share sliders. Move x to compare the values. With two curves, you also see their difference.',
+ '곡선은 2개에서 4개까지 입력하세요.':'Add two to four curves.',
+ '각 곡선 이름을 60자 이내로 입력하세요.':'Give each curve a name of up to 60 characters.',
+ '곡선마다 다른 이름을 입력하세요.':'Give each curve a different name.',
+ '슬라이더 설명은 60자 이내로 입력하세요.':'Use up to 60 characters for each slider label.',
  '기본 함수 변형':'Function transformations','확산 모델의 예측':'Diffusion model prediction','가치 반복과 주사위':'Value iteration and dice',
  '데모 아래에 표시할 설명 (선택)':'Caption below the demo (optional)','독자 화면':'Reader preview','데모 종류':'Demo type',
  '질문':'Question','정답을 고르면 나타나는 해설':'Explanation shown after a correct answer','＋ 보기 추가':'＋ Add choice',
@@ -260,6 +267,8 @@ window.secondaryText = text => {
  if((match=text.match(/^(\d+)행 (\d+)열(에 숫자를 입력하세요\.)?$/)))return (match[3]?'Enter a number in row ':'Row ')+match[1]+', column '+match[2]+(match[3]?'.':'')
  if((match=text.match(/^(행|열|데이터 행|계열) (줄이기|늘리기|개수)$/)))return ({줄이기:'Decrease ',늘리기:'Increase ',개수:'Number of '})[match[2]]+label(match[1]).toLowerCase()
  if((match=text.match(/^(\d+)번을 정답으로 선택$/)))return 'Mark choice '+match[1]+' as correct'
+ if((match=text.match(/^(\d+)번 곡선 삭제$/)))return 'Remove curve '+match[1]
+ if((match=text.match(/^([abc]) 슬라이더 설명 \(선택\)$/)))return match[1]+' slider label (optional)'
  if((match=text.match(/^보기 (\d+) 삭제$/)))return 'Delete choice '+match[1]
  if((match=text.match(/^(\d+)단계(?: (제목|설명|위로|아래로|삭제))?$/)))return 'Step '+match[1]+(match[2]?' · '+label(match[2]):'')
  if((match=text.match(/^([abc]) (최소|최대|간격|시작값)$/)))return match[1]+' · '+label(match[2])

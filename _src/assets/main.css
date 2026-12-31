@@ -185,6 +185,15 @@ html[data-theme=dark] :is(.logo,.vault-title) img{filter:invert(1)}
 .lab .demoPage{margin-block:16px;padding:16px;background:var(--paper);border-radius:8px}
 .lab .demoNote:not(:empty){margin-top:12px;border-left:3px solid var(--red);padding:2px 12px}
 .lab .demoFormula{font:1em/1.5 var(--mono);min-width:0;flex:1 1 9em}
+.lab .demoCompareTitle{font-weight:650}
+.lab .demoLegend{display:grid;gap:8px;font-size:.94em}
+.lab .demoCurve,.lab .demoDifference{display:grid;grid-template-columns:26px minmax(0,1fr) minmax(0,auto);gap:8px;align-items:baseline}
+.lab .demoCurve svg{width:26px;height:4px;margin:0;align-self:start;margin-top:.72em}
+.lab .demoLegend output{font-variant-numeric:tabular-nums;color:inherit;text-align:right;max-width:10em}
+.lab .demoExpression{font:.93em/1.4 var(--mono);color:var(--muted)}
+.lab .demoDifference{padding-top:8px;border-top:1px solid var(--line)}
+.lab .demoDifference span{grid-column:1/3}
+.lab .demoParamLabel{margin-top:12px;font-weight:600}
 .lab label.demoSlider{margin:10px 0 0;display:grid;grid-template-columns:1em minmax(0,1fr) auto;gap:8px;font:14px var(--mono)}
 .lab .demoSlider input[type=range]{width:100%;min-width:0;min-height:32px;margin:0}
 .lab .demoSlider output{min-width:4em;max-width:13em;text-align:right}

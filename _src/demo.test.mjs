@@ -170,3 +170,58 @@ test('Dice decisions compare the same iteration across the discount boundary',()
  assert.equal(fields.input.value,'1')
  assert.doesNotMatch(result(),/quit|stay|동점/)
 })
+
+const comparison={
+ tag:'demo',kind:'CompareDemo',curves:[{name:'f',expression:'x^2'},{name:'접선',expression:'2*a*x-a^2'}],
+ xmin:-4,xmax:4,params:[{name:'a',label:'접점',min:-2,max:2,value:1,step:.5}]
+}
+test('Custom comparison plots validate every expression, shared slider and curve name',()=>{
+ const original=comparison.curves
+ const three={...comparison,curves:[...original,{name:'g',expression:'b*x'}],
+  params:[...comparison.params,{...comparison.params[0],name:'b',label:'기울기'}]}
+ assert.equal(demoIssue(comparison),'')
+ assert.equal(demoIssue(three),'')
+ assert.match(richText(doc(three)),/접선.*기울기/)
+ for(const bad of [
+  {...comparison,curves:[original[0]]},{...comparison,curves:Array(5).fill(original[0])},
+  {...comparison,curves:[...original,{name:'접선 ',expression:'x'}]},
+  {...comparison,curves:[...original,{name:' ',expression:'x'}]},
+  {...comparison,curves:[...original,{name:'g',expression:'x',html:'abc'}]},
+  {...comparison,curves:[...original,{name:'g',expression:'document.write(1)'}]},
+  {...comparison,params:[{...comparison.params[0],label:'x'.repeat(61)}]},
+  {...three,params:comparison.params},{...comparison,params:three.params}
+ ])assert.throws(()=>validateRich(doc(bad)))
+})
+test('Shared controls update both curves, probe values, difference and reset without changing the source',t=>{
+ const el=mount(t,comparison,true)
+ const [head,svg,,legend,,param,probe]=el.children
+ const original=svg.innerHTML
+ const read=()=>legend.children.map(row=>row.children.at(-1).textContent)
+ assert.deepEqual(read(),['0','-1','-1'])
+ assert.match(svg.innerHTML,/stroke-dasharray="10 6"/)
+ assert.equal(param.children[1].attrs['aria-label'],'a · 접점')
+ probe.children[1].value='1'
+ probe.children[1].oninput()
+ assert.deepEqual(read(),['1','1','0'])
+ param.children[1].value='2'
+ param.children[1].oninput()
+ assert.deepEqual(read(),['1','0','-1'])
+ assert.notEqual(svg.innerHTML,original)
+ assert.equal(JSON.parse(el.dataset.spec).params[0].value,2)
+ assert.equal(comparison.params[0].value,1)
+ head.children[1].onclick()
+ assert.deepEqual(read(),['0','-1','-1'])
+ assert.equal(svg.innerHTML,original)
+ assert.deepEqual(JSON.parse(el.dataset.spec),comparison)
+})
+test('Unavailable values are identified per curve and authored labels stay out of SVG markup',t=>{
+ const unsafe='<img src=x onerror="alert(1)">'
+ const node={...comparison,curves:[...comparison.curves,{name:unsafe,expression:'sqrt(-1)'},{name:'inverse',expression:'1/x'}]}
+ const el=mount(t,node)
+ const [,svg,note,legend]=el.children
+ assert.ok(note.textContent.includes(unsafe))
+ assert.equal(legend.children.length,4)
+ assert.match(legend.children[2].children.at(-1).textContent,/범위/)
+ assert.doesNotMatch(svg.innerHTML+svg.probe.innerHTML,/Infinity|NaN|<img/)
+ assert.doesNotMatch(render(doc(node),false,'rich').html,/<img/)
+})

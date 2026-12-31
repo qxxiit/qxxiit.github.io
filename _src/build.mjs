@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import {readSource,readSourceKey} from './post-source.mjs'
 import {createHash} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
-import {esc as e,render,plainSearchText} from './render.mjs'
+import {esc as e,render,plainSearchText,markdownWidgetText} from './render.mjs'
 import {loadHome,cvPage,activityBlock,rss,pagePosts} from './home.mjs'
 import {normalizeStudio} from './archive.mjs'
 import {richText} from './assets/rich.mjs'
@@ -85,7 +85,7 @@ const descriptions={
  locked:'비밀번호로 잠긴 글을 여세요.'
 }
 const searchText=body=>body.replace(/^ {0,3}\[[^\]\n]+\]:[ \t]*\S+.*$/gm,' ').replace(/!\[[^\]]*\]\([^)]+\)/g,' ').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/data:image\/[^)\s]+/gi,' ').replace(/^[#> |*-]+/gm,'').replace(/\s+/g,' ').normalize('NFC').trim()
-const indexedBody=p=>p.format==='rich'?richText(p.body):p.format==='text'?plainSearchText(p.body):searchText(p.body)
+const indexedBody=p=>p.format==='rich'?richText(p.body):p.format==='text'?plainSearchText(p.body):searchText(markdownWidgetText(p.body))
 const lexer=new Marked({gfm:true})
 const socialImage='<meta property="og:image" content="'+base+'assets/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="qxxiit">'
 function metadata(name,title,post,description){
@@ -128,6 +128,28 @@ function displayPost(p){
  const pair=archiveLabels.get(p.slug)
  return pair&&p.title===pair[0]?{...p,title:pair[1],aliases:[...(p.aliases||[]),p.title]}:p
 }
+// Use only explicit reading links. Hidden articles break the sequence.
+export function readingGuides(notes,view){
+ const visible=new Map(notes.map(p=>[p.slug,p])),links=new Map(),targets=new Set()
+ for(const p of notes){
+  const dest=view(p.slug).readNextSlug
+  if(dest!==p.slug&&visible.has(dest)){links.set(p.slug,dest);targets.add(dest)}
+ }
+ const sequences=[]
+ for(const [start] of links){
+  if(targets.has(start))continue
+  const seen=new Set(),chain=[]
+  for(let key=start;key&&!seen.has(key);key=links.get(key)){seen.add(key);chain.push(visible.get(key))}
+  sequences.push(chain)
+ }
+ if(!sequences.length)return ''
+ const group=chain=>{
+  const [head]=chain
+  const title=[head.tag,head.title].filter(Boolean).join(' · ')
+  return '<details><summary><span>'+e(title)+'</span><small>'+chain.length+'편</small></summary><ol>'+chain.map(p=>'<li><a href="'+e(p.url)+'">'+e(p.title)+'</a></li>').join('')+'</ol></details>'
+ }
+ return '<section class="studyGuides" aria-label="추천 학습 순서"><h2>추천 학습 순서</h2><div>'+sequences.sort((a,b)=>b.length-a.length).map(group).join('')+'</div></section>'
+}
 function archiveNote(p){
  if(!/^tistory-\d+$/.test(p.slug))return ''
  const why=p.slug==='tistory-38'?'아래 설치 방법은 당시 티스토리 Book Club 스킨을 기준으로 합니다.':
@@ -137,6 +159,102 @@ function archiveNote(p){
 // Keep the source, editor and full-text search intact. Snippet exclusions
 // apply to the published HTML only, including the TeX in MathML annotations.
 const noteIntros=new Set(['tistory-26','tistory-72','tistory-73'])
+// Descriptions of the published scans. Never overwrite an author's own alt
+// text, a replacement attachment, or a post that reused an imported slug.
+const scanDescriptions={
+ 24:[
+  '응용선형대수 필기. LU 분해와 rank-nullity 정리에서 출발해 열공간, 영공간, 정사영의 관계를 정리했다.',
+  '직교사영과 최소제곱법으로 선형 회귀를 구하고 행렬식, 여인수 전개, Cayley–Hamilton 정리와 고유값으로 이어지는 필기.',
+  '스펙트럼 분해와 대각화, 최소다항식의 관계. 아래쪽에는 복소수와 오일러 공식, 행렬 지수함수를 정리했다.',
+  '에르미트 내적과 정규행렬의 유니터리 대각화에서 특잇값 분해(SVD)를 구하는 절차와 양의 준정부호 조건으로 이어진다.',
+  '양의 정부호와 준정부호 행렬의 고유값 조건, 코시 부등식과 선도 주소행렬식 판별법을 적은 필기.'
+ ],
+ 26:['해가 지는 하늘 아래로 보이는 캠퍼스 건물과 불이 켜진 가로등.'],
+ 28:[
+  'Java 제네릭 와일드카드에서 물음표는 미지의 타입, extends는 상한, super는 하한을 지정한다.',
+  'Box 제네릭 타입의 상속 관계. Integer와 Number를 담는 상자에서 extends와 super의 화살표가 서로 다른 방향으로 이어진다.'
+ ],
+ 30:[
+  '객체 지향 계약 필기. 사전조건과 사후조건, 표현 불변식과 추상화 함수를 예제로 설명한다.',
+  '서브타입과 Java 제네릭의 와일드카드, PECS 원칙과 컴파일 오류 예시.',
+  '객체 설계 원칙. 단일 책임, 개방 폐쇄, 의존성 역전과 인터페이스 분리를 다룬다.',
+  '함수형 인터페이스와 Java Stream의 파이프라인, 필터와 매핑을 거쳐 결과를 얻는 흐름도.',
+  '클라이언트의 요구를 코드로 표현하고 메서드 호출과 별칭을 추론하는 Client Reasoning 필기.',
+  '연습 5. 객체 구조를 트리로 그려 표현 불변식과 추상화 함수, equals의 동작을 설명한다.',
+  'JUnit 테스트 작성 예시. 객체의 초기 상태를 준비한 뒤 호출 결과와 예상값을 비교한다.',
+  '연습 6. Observer 패턴과 MVC에서 셀의 값이 바뀔 때 등록된 관찰자와 화면에 통지되는 과정.',
+  '연습 7. 리스트 원소로 다중집합을 만드는 반복문의 불변식과 종료 조건을 검증한다.',
+  '가변 다중집합의 add와 remove가 표현 불변식과 사후조건을 보존하는 과정.',
+  'uniqueList가 각 원소를 한 번씩만 담는지 반복문 불변식과 종료 시점의 조건으로 확인한다.',
+  '불변 다중집합의 add와 remove가 원본을 유지하고 복사한 리스트로 새 객체를 반환하는 코드.',
+  'count가 리스트를 순회해 특정 값의 등장 횟수를 구하는 과정과 반복문 종료 증명.'
+ ],
+ 31:[
+  '그래프 이론. 그래프 종류와 차수, 부분 그래프와 이분 그래프를 예시로 비교한다.',
+  '인접 행렬과 인접 리스트, 그래프 연결성, 경로, 오일러 회로와 해밀턴 회로 정리.',
+  '수학적 귀납법과 강한 귀납법의 기초 단계와 귀납 단계를 예제 증명과 함께 정리했다.',
+  '재귀적 정의와 구조적 귀납법, 재귀 알고리즘과 병합 정렬의 흐름을 정리했다.',
+  '경우의 수 세기. 비둘기집 원리, 순열과 조합, 이항정리를 차례로 다룬다.',
+  '확률의 기본 개념과 조건부 확률, 독립 사건, 베이즈 정리와 기댓값을 적은 필기.',
+  '관계의 성질과 동치관계, 부분 순서, 관계의 합성과 폐포를 정리한 필기.',
+  '모델 적합. 벡터 미분을 이용해 직선을 적합하고 최소제곱법(OLS)과 총최소제곱법(TLS)을 비교한다.',
+  '이상치에 민감한 제곱 오차를 보완하는 강건한 손실함수와 RANSAC의 가설 생성 및 검증 과정.',
+  '이진 분류와 퍼셉트론의 구조. 계단 함수, 시그모이드, ReLU를 비교하고 경사하강법으로 가중치를 구한다.',
+  '연쇄법칙을 적용해 오차를 역전파하는 계산 그래프와 기본 경사하강법의 의사 코드.'
+ ],
+ 32:[
+  '푸시다운 오토마타(PDA)의 스택과 전이, 순간 기술, 입력을 받아들이는 조건을 정리했다.',
+  '문맥 자유 문법(CFG)과 푸시다운 오토마타 사이를 양방향으로 변환하는 구성법.',
+  '문맥 자유 문법의 정규형, 문맥 자유 언어의 펌핑 보조정리와 CYK 알고리즘 필기.',
+  '문맥 자유 언어의 닫힘 성질. 정규 언어와의 교집합 및 역준동형에 대한 구성을 그림으로 설명한다.',
+  '튜링 기계의 테이프, 헤드와 전이 함수, 언어의 수용과 정지 조건에 관한 필기.',
+  '튜링 기계의 상태 전이 예제와 비결정적 튜링 기계를 결정적 기계로 모사하는 방법.',
+  '결정 가능성과 언어들의 포함 관계. 재귀 언어와 재귀 열거 언어가 어떻게 구분되는지 정리했다.',
+  '튜링 기계의 인코딩과 언어를 열거하는 방법에 관한 필기.',
+  '대각선 논법과 보편 튜링 기계, 결정 불가능성과 라이스 정리의 관계를 설명한 필기.'
+ ],
+ 39:['4비트 정수 해석. 0000부터 0111까지는 부호 유무에 관계없이 같고, 1000부터 1111까지는 두 해석의 차이가 16이다.'],
+ 46:[
+  '이진 소수점 왼쪽의 각 비트는 1, 2, 4 순으로, 오른쪽은 1/2, 1/4 순으로 가중치가 변한다.',
+  '부동소수점 수직선. 0 가까이에 비정규수가 있고 양쪽으로 정규수와 무한대가 이어진다.',
+  '8비트 부동소수점 예시. 가장 작은 양의 비정규수는 1/512이고 가장 큰 유한 양수는 240이다.'
+ ],
+ 49:[
+  'CPU의 프로그램 카운터와 레지스터, 조건 코드가 메모리와 주소·명령·데이터를 주고받는 구조.',
+  'C 소스가 컴파일러와 어셈블러를 거쳐 목적 파일이 되고 링커가 정적 라이브러리와 결합해 실행 파일을 만든다.',
+  'x86-64의 정수 레지스터와 하위 32비트 이름을 나란히 표시한 표. 스택 포인터는 rsp다.',
+  'movq의 즉시값, 레지스터, 메모리 피연산자 조합. 한 명령으로 메모리 사이의 직접 복사는 할 수 없다.',
+  '두 메모리 위치의 값 0x232와 0x873을 레지스터를 거쳐 교환하는 과정을 명령별로 추적한 표.'
+ ],
+ 56:[
+  'S에서 G까지 A와 D를 거쳐 가는 경로. 각 간선 위에 원래 비용, 아래에 휴리스틱으로 조정한 비용을 표시했다.',
+  '맨해튼 거리 휴리스틱을 쓴 격자 탐색. 벽이 없으면 UCS 30칸과 A* 7칸, 벽이 있으면 각각 33칸과 28칸을 탐색한다.',
+  '일관성이 깨진 예. A에서 C로 가는 조정 비용이 −2라서 C를 먼저 확정하면 최적 비용 5 대신 비용 6인 경로를 고른다.'
+ ],
+ 59:['주사위 게임에서 에피소드가 늘어날 때 Monte Carlo, SARSA, Q-learning의 추정값과 기준값 11.67 및 12를 비교한 그래프.'],
+ 62:[
+  'x86-64 레지스터 배치. rsp는 스택 맨 위, rip는 명령 위치를 가리키며 CF, ZF, SF, OF가 조건을 기록한다.',
+  '뺄셈과 비교 명령을 수행한 뒤 레지스터 값과 네 조건 플래그가 변하는 순서를 나타낸 표.',
+  'switch의 case 값으로 점프 테이블을 인덱싱하고 대응하는 코드 블록으로 이동하는 과정.',
+  'C switch 문에서 여러 case가 같은 분기 주소를 공유하거나 다음 블록으로 이어지는 점프 테이블 예시.'
+ ],
+ 72:[
+  '푸리에 급수와 푸리에 변환을 비교하고 임펄스열로 연속 신호를 샘플링하는 과정과 샘플링 정리를 정리했다.',
+  '샘플링 주파수에 따라 스펙트럼 복사본이 분리되거나 겹치는 aliasing 그림과 보간, STFT 필기.',
+  '라플라스 변환의 정의와 역변환, 수렴 영역(ROC)이 신호의 시간 방향에 따라 달라지는 조건.',
+  '역라플라스 변환과 시간 이동 등 변환의 성질, 전달 함수와 선형 시불변 시스템에 관한 필기.',
+  '라플라스 변환표 아래에 모 웨이블릿의 이동과 스케일 변화, 역웨이블릿 변환과 허용 조건, 합성곱 표현을 정리했다.'
+ ]
+}
+function describeScan(post,html){
+ const id=post.originalId,descriptions=scanDescriptions[id]
+ if(!Array.isArray(descriptions)||postIdentity(post)!==postIdentity({slug:'tistory-'+id}))return html
+ return html.replace(/<img loading="lazy" alt="그림 (\d+)" src="\.\/media\/p(\d+)-(\d+)\.webp"/g,(match,n,file,index)=>{
+  const text=descriptions[n-1]
+  if(!text||+file!==id||index!==n.padStart(2,'0'))return match
+  return match.replace('alt="그림 '+n+'"','alt="'+e(text)+'"')
+ })
+}
 const courseFigures={
  55:[
   'quit은 10을 받고 종료한다. stay는 4를 받고 주사위가 1이나 2이면 종료하고, 3부터 6이면 계속한다.',
@@ -606,7 +724,8 @@ export function publicGraph(posts){
   // Keep all links for validation, but don't duplicate the same article
   // directly below a reciprocal reading path.
   const adjacent=new Set([row.before?.to,row.next?.to])
-  row.view.html=publicProse(row.p,row.view.html)
+  row.view.html=describeScan(row.p,publicProse(row.p,row.view.html))
+  row.view.readNextSlug=row.next?.to.p.slug
   row.view.connections=articleConnections({
    before:row.before&&card(row.before),next:row.next&&card(row.next),
    backlinks:[...row.incoming].filter(to=>!adjacent.has(to)).map(to=>card({to}))
@@ -663,7 +782,14 @@ export function build(local=false,sources,readPhoto=localPhoto){
  write('app.js','(()=>{'+demoJS+'\n'+js('labs')+'\n'+js('reading-time')+'\n'+js('main')+'\n'+js('reader')+'\n'+js('lightbox')+'})();')
  // A page view only needs metadata. Request the full text on the first search.
  write('catalog.js','window.catalog='+JSON.stringify(searchCatalog(listed,home,studio))+';')
- write('search.js','window.qxText='+JSON.stringify(Object.fromEntries(entries.map(p=>[p.slug,indexedBody(p)])))+';')
+ write('search.js','window.qxText='+JSON.stringify(Object.fromEntries(entries.map(p=>{
+  const plain=indexedBody(p)
+  const images=Array.from(view(p.slug).html.matchAll(/<img\b[^>]*? alt="([^"]+)"/g),m=>m[1])
+  const entities={'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'"}
+  const descriptions=[...new Set(images.map(label=>label.replace(/&(?:amp|lt|gt|quot|#39);/g,m=>entities[m])))]
+   .filter(label=>!plain.includes(label)).join(' ')
+  return [p.slug,descriptions?plain+' '+descriptions:plain]
+ })))+';')
  write('feed.xml',rss(entries))
  // Hash the final bytes including concatenated CSS and generated search data.
  const revisions=new Map()
@@ -698,8 +824,8 @@ export function build(local=false,sources,readPhoto=localPhoto){
   listed.filter(p=>p!==pin).slice(0,home.limit).map(recent).join('')+'</section>'+
   (extras?'<section>'+extras+'</section>':'')+'</div>'+(home.activity?activityBlock(entries,prefs.activityTitle):''))
  write('locked.html',versioned(head('Locked','Locked',local).replace('<head>',`<head><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'">`)+fs.readFileSync('locked-fragment.html','utf8').replace(/<a id="manage".*?<\/a>/,local?'$&':'<span id="manage" hidden></span>')+foot))
- page('notes',pages.notes.title,pageIntro(pages.notes)+'<div id="notesCollection"'+(pages.notes.showPosts?'':' hidden')+'>'+heading(pages.notes)+`<div class="flex filters"><input type="search" placeholder="제목, 본문, 과목 검색" aria-label="노트 검색"><select aria-label="과목"><option value="">모든 과목</option>${[...new Set(notes.map(p=>p.tag).filter(tag=>tag?.trim()))].sort().map(x=>'<option>'+e(x)+'</option>').join('')}</select><select id="order" aria-label="정렬"><option value="recent">최신순</option><option value="old">오래된순</option><option value="short">짧은 글부터</option></select><button id="favorites" aria-pressed="false" title="이 브라우저에 저장한 공개 글">책갈피</button><output aria-live="polite"></output></div><div class="topics" aria-label="주제별 보기"></div><section id="entries" data-ordered="${pages.notes.order.length>0}">${notes.map(row).join('')}</section></div>`,'Notes')
- page('research',pages.research.title,pageIntro(pages.research)+projectGrid(research)+
+ page('notes',pages.notes.title,pageIntro(pages.notes)+'<div id="notesCollection"'+(pages.notes.showPosts?'':' hidden')+'>'+heading(pages.notes)+readingGuides(notes,view)+`<div class="flex filters"><input type="search" placeholder="제목, 본문, 과목 검색" aria-label="노트 검색"><select aria-label="과목"><option value="">모든 과목</option>${[...new Set(notes.map(p=>p.tag).filter(tag=>tag?.trim()))].sort().map(x=>'<option>'+e(x)+'</option>').join('')}</select><select id="order" aria-label="정렬"><option value="recent">최신순</option><option value="old">오래된순</option><option value="short">짧은 글부터</option></select><button id="favorites" aria-pressed="false" title="이 브라우저에 저장한 공개 글">책갈피</button><output aria-live="polite"></output></div><div class="topics" aria-label="주제별 보기"></div><section id="entries" data-ordered="${pages.notes.order.length>0}">${notes.map(row).join('')}</section></div>`,'Notes')
+ page('research',pages.research.title,intro(pages.research.title,pages.research.intro)+projectGrid(research)+pageCopy(pages.research)+
   (studies.length?heading(pages.research)+studies.map(row).join(''):''),'Research')
  page('playground',pages.playground.title,pageIntro(pages.playground)+projectGrid(pages.playground.projects)+
   (labs.length?heading(pages.playground)+labs.map(experimentCard).join(''):''),'Playground')

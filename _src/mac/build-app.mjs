@@ -18,7 +18,7 @@ const machine=process.arch==='arm64'?'arm64':'x86_64'
 const swift=['-swift-version','5','-module-cache-path',path.join(os.tmpdir(),'qx-swift-mod-cache'),'-target',machine+'-apple-macosx14.0']
 try{
  for(const f of [bin,ui,path.join(engine,'mac')])fs.mkdirSync(f,{recursive:true})
- run('/usr/bin/swiftc',...swift,'mac/WindowSessions.swift','mac/TabStrip.swift','mac/EditorWindow.swift','mac/Main.swift','-o',path.join(bin,'QxxiitEditor'))
+ run('/usr/bin/swiftc',...swift,'mac/WindowSessions.swift','mac/TabStrip.swift','mac/EditorWindow.swift','mac/StudyImport.swift','mac/Main.swift','-o',path.join(bin,'QxxiitEditor'))
  const icon=path.join(dir,'Qxxiit.iconset')
  fs.mkdirSync(icon)
  run('/usr/bin/swiftc',...swift,'mac/Icon.swift','-o',path.join(dir,'icon'))
@@ -30,11 +30,11 @@ try{
  const sizes={icp4:'16x16',icp5:'32x32',icp6:'32x32@2x',ic07:'128x128',ic08:'256x256',ic09:'512x512',ic10:'512x512@2x',ic11:'16x16@2x',ic12:'32x32@2x',ic13:'128x128@2x',ic14:'256x256@2x'}
  const icons=Object.entries(sizes).map(([id,size])=>tag(id,fs.readFileSync(path.join(icon,'icon_'+size+'.png'))))
  fs.writeFileSync(path.join(resources,'Qxxiit.icns'),tag('icns',Buffer.concat(icons)))
- for(const file of ['post-source.mjs','mac/engine.mjs','mac/deployment.mjs','mac/delivery.mjs','mac/publication-state.js','mac/publisher.mjs','mac/writing.mjs','home.mjs','assets','vendor','build.mjs','archive.mjs','render.mjs','access-store.mjs','locked-fragment.html','package.json'])copy(file,path.join(engine,file))
+ for(const file of ['post-source.mjs','mac/engine.mjs','mac/deployment.mjs','mac/delivery.mjs','mac/publication-state.js','mac/publication-review.mjs','mac/citations.js','mac/publisher.mjs','mac/writing.mjs','mac/library-search.js','home.mjs','assets','vendor','build.mjs','archive.mjs','render.mjs','access-store.mjs','locked-fragment.html','package.json'])copy(file,path.join(engine,file))
  buildEditorUI(ui)
  run(process.execPath,'--check',path.join(ui,'bundle.js'))
  const esc=v=>v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
- const info={CFBundleExecutable:'QxxiitEditor',CFBundleName:'Qxxiit Editor',CFBundleDisplayName:'Qxxiit Editor',CFBundleIdentifier:'io.github.qxxiit.editor',CFBundleVersion:'30',CFBundleShortVersionString:'2.12.1',NSDocumentsFolderUsageDescription:'블로그 원고와 티스토리 백업을 읽고 편집한 초안을 이 Mac에 저장합니다.',CFBundlePackageType:'APPL',CFBundleIconFile:'Qxxiit.icns',LSMinimumSystemVersion:'14.0',NSPrincipalClass:'NSApplication',WorkspacePath:process.cwd()}
+ const info={CFBundleExecutable:'QxxiitEditor',CFBundleName:'Qxxiit Editor',CFBundleDisplayName:'Qxxiit Editor',CFBundleIdentifier:'io.github.qxxiit.editor',CFBundleVersion:'31',CFBundleShortVersionString:'2.13.0',NSDocumentsFolderUsageDescription:'블로그 원고와 티스토리 백업을 읽고 편집한 초안을 이 Mac에 저장합니다.',CFBundlePackageType:'APPL',CFBundleIconFile:'Qxxiit.icns',LSMinimumSystemVersion:'14.0',NSPrincipalClass:'NSApplication',WorkspacePath:process.cwd()}
  info.EditorFaces=richFonts.map(f=>['system-ui','monospace','serif','sans-serif'].includes(f)?'':f).join('|')
  fs.writeFileSync(path.join(root,'Info.plist'),'<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>'+Object.entries(info).map(([k,v])=>'<key>'+k+'</key><string>'+esc(v)+'</string>').join('')+'<key>NSHighResolutionCapable</key><true/></dict></plist>')
  run('/usr/bin/codesign','--force','--sign','-','--timestamp=none',path.dirname(root))

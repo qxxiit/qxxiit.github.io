@@ -5,11 +5,12 @@ import vm from 'node:vm'
 import {manuscriptGroups,manuscriptTitle,sortManuscripts} from './sort.js'
 import * as linkHelpers from '../assets/post-links.mjs'
 import * as publicationHelpers from './publication-state.js'
+import {createLibrarySearch,libraryIndexable} from './library-search.js'
 import {insideCode} from './typing.js'
 
 // Exercise the same scripts as WebKit. The fake native bridge responds
 // only when the test tells it to, so stale saves and opens are deterministic.
-const source=['link-editor.js','sidebar.js','publication-badge.js','publication-ui.js','title.js','textarea-layout.js','viewport.js','outline.js','studio.js','home.js'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')
+const source=['link-editor.js','post-map.js','sidebar.js','publication-badge.js','publication-ui.js','review-ui.js','title.js','textarea-layout.js','viewport.js','outline.js','studio.js','home.js'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')
  .replace(/^import .*$/gm,'').replace(/^export /gm,'')).join('\n')
 const turn=()=>new Promise(resolve=>setImmediate(resolve))
 const doc=key=>({key,title:'Test '+key,format:'rich',body:'{"v":1,"children":[]}',draft:true,secret:true,visibility:'private',rev:1})
@@ -43,13 +44,13 @@ async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,ini
  Object.assign(win,{MutationObserver:Observer,ResizeObserver:Observer,requestAnimationFrame:noop})
  get('rail').append(...['railPin','railResize','search','librarySort','libraryMenu','items'].map(get))
  const document={
-  ...element('document'),body:get('wrapper'),getElementById:get,createElement:element,createDocumentFragment:()=>element('fragment'),activeElement:get('title'),
+  ...element('document'),body:get('wrapper'),getElementById:get,createElement:element,createElementNS:(_,tag)=>element(tag),createDocumentFragment:()=>element('fragment'),activeElement:get('title'),
   querySelector:()=>null,querySelectorAll:()=>[...nodes.values()].filter(x=>x.open)
  }
  // Only sidebar tests advance a virtual clock. Save tests trigger editor actions directly.
  vm.runInNewContext(source,{
   window:win,document,queueMicrotask,setTimeout:timed?setTimeout:noop,clearTimeout:timed?clearTimeout:noop,createVisual:()=>visual,Option:class{},
-  innerHeight:585,innerWidth:width,insideCode,...linkHelpers,crypto,TextEncoder,...publicationHelpers,
+  innerHeight:585,innerWidth:width,createLibrarySearch,libraryIndexable,insideCode,...linkHelpers,crypto,TextEncoder,...publicationHelpers,
   readingTime:()=>1,titleIdea:()=>'',composingFields:new WeakSet(),qxAutoButton:noop,
   qxMarkdownMath:()=>({reset:noop}),sortManuscripts,manuscriptGroups,manuscriptTitle,migratedSource:()=>false
  })
@@ -892,4 +893,95 @@ test('Header keeps draft, modified or published through saves and language switc
  await failure
  a.win.publicationLanguageChanged()
  assert.equal(label(a),'저장 실패')
+})
+
+test('Library search combines metadata and Korean heading text and opens the first match on Enter',async()=>{
+ const pub={...doc('B'),title:'Diffusion demo',secret:false,visibility:'public',tag:'Research'}
+ const {win,get,respond,last,row,count,visual}=await editor(null,{items:[pub,doc('A')]})
+ const input=get('search'),list=get('items')
+ input.value='research '+'가중'.normalize('NFD');input.oninput()
+ assert.equal(list.getAttribute('aria-busy'),'true')
+ assert.deepEqual([...last('libraryIndex').keys],['B'])
+ input.value+='치';input.oninput()
+ assert.equal(count('libraryIndex'),1)
+ respond('libraryIndex',[{key:'B',rev:1,text:'1. 가중치 계산'}])
+ await turn()
+ assert.equal(list.getAttribute('aria-busy'),'false')
+ assert.equal(row('A'),undefined)
+ const excerpt=row('B').children[1]
+ assert.equal(excerpt.getAttribute('translate'),'no')
+ assert.equal(excerpt.children[1].textContent,'가중치')
+ assert.equal(row('B').children[0].textContent,pub.title)
+ row('B').onclick({metaKey:true})
+ assert.equal(last('openWindow').key,'B')
+ assert.equal(last('openWindow').tab,true)
+ const range={};let found
+ visual.find=term=>term==='가중치'?[range]:[]
+ visual.select=value=>{found=value}
+ list.querySelectorAll=()=>list.children.map(b=>{b.parentElement={hidden:false};return b})
+ const opening=input.onkeydown({target:input,key:'Enter',preventDefault:noop})
+ await turn();respond('claimDocument',true)
+ await turn();respond('open',{...pub,body:JSON.stringify({v:1,children:[{tag:'h2',children:['가중치 계산']}]})})
+ await opening
+ assert.equal(last('activeDocument').key,'B')
+ assert.equal(get('findBar').hidden,false)
+ assert.equal(get('find').value,'가중치')
+ assert.equal(found,range)
+ assert.equal(count('save'),0)
+ win.libraryChanged({action:'save',key:'B'})
+})
+
+test('Current unsaved text stays in the local WebView and a locked post stops matching when closed',async()=>{
+ const {get,row,respond,count,visual,title,calls}=await editor('A')
+ const input=get('search')
+ visual.value=JSON.stringify({v:1,children:[{tag:'h3',children:['비공개 검색어']}]})
+ title('Newest')
+ input.value='newest 검색어';input.oninput()
+ assert.equal(row('A').dataset.match,'검색어')
+ assert.equal(count('libraryIndex'),0)
+ assert.equal(count('save'),0)
+ assert.ok(!JSON.stringify(calls).includes('비공개 검색어'))
+ input.value='';input.oninput()
+ const opening=row('B').onclick({})
+ await turn();respond('save',{rev:2})
+ await turn();respond('claimDocument',true)
+ await turn();respond('open',doc('B'))
+ await opening
+ input.value='검색어';input.oninput()
+ assert.equal(row('A'),undefined)
+ assert.equal(count('libraryIndex'),0)
+})
+
+test('Map nodes and keyboard navigation use existing claims and a closed map discards late results',async()=>{
+ const {get,last,count,respond}=await editor(null)
+ const graph=[
+  {key:'A',id:'first',title:'First',refs:[{kind:'next',id:'second'}]},
+  {key:'B',id:'second',title:'Second',refs:[]}
+ ]
+ const request=get('openMap').onclick()
+ get('mapClose').onclick()
+ respond('postMap',graph);await request
+ assert.equal(get('mapPosts').children.length,0)
+ const show=get('openMap').onclick()
+ respond('postMap',graph);await show
+ const [one,two,rails]=get('mapPosts').children[0].children
+ assert.equal(one.getAttribute('aria-current'),'true')
+ assert.equal(rails.children.length,1)
+ two.focus=two.onfocus
+ one.onkeydown({key:'ArrowDown',preventDefault:noop})
+ assert.equal(two.getAttribute('aria-current'),'true')
+ assert.equal(two.tabIndex,0)
+ assert.equal(one.tabIndex,-1)
+ two.onclick({metaKey:true})
+ assert.equal(get('postMap').open,false)
+ assert.equal(last('openWindow').key,'B')
+ assert.equal(last('openWindow').tab,true)
+ assert.equal(count('save'),0)
+ const reopen=get('openMap').onclick()
+ respond('postMap',graph);await reopen
+ get('mapPosts').children[0].children[0].onclick({})
+ await turn()
+ assert.equal(last('claimDocument').key,'A')
+ respond('claimDocument',false);await turn()
+ assert.equal(count('open'),0)
 })

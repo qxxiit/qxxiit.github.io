@@ -109,6 +109,7 @@
   toggle.lang=code==='en'?'ko':'en'
   toggle.textContent=code==='en'?'한국어':'English'
   window.publicationLanguageChanged?.()
+  window.reviewLanguageChanged?.()
   window.outlineLanguageChanged?.()
   visit(document.body)
   if(typeof postEditor!=='undefined')postEditor.language()

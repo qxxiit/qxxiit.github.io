@@ -70,6 +70,8 @@ button.accent:hover{background:#a2382f;color:white}
 .categoryHeading small{font-size:11px;font-variant-numeric:tabular-nums;color:var(--muted)}
 .categoryRows{padding-left:8px}
 .entry{padding:12px 11px;width:100%;text-align:left;display:block;border-radius:9px;margin-bottom:2px}
+.entry .searchSnippet{display:-webkit-box;overflow:hidden;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:12px;line-height:1.45;margin-top:3px}
+.entry .searchSnippet mark{color:inherit;background:color-mix(in srgb,var(--red) 23%,transparent);text-decoration:underline;text-underline-offset:2px}
 .entry strong{display:-webkit-box;-webkit-line-clamp:2;overflow:hidden;-webkit-box-orient:vertical;font-size:14px;line-height:1.5;letter-spacing:-.2px;overflow-wrap:anywhere;font-weight:550}
 .entry small{display:flex;flex-wrap:wrap;align-items:center;gap:3px 7px;color:var(--muted);margin-top:5px;font:11px var(--sans);font-variant-numeric:tabular-nums}
 .publicationBadge{display:inline-flex;align-items:center;gap:5px;margin-left:auto;font-weight:550;white-space:nowrap}

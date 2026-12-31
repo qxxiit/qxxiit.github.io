@@ -94,6 +94,7 @@ export function richWords(node){
    if(node.kind==='QuizDemo')body=[node.caption,node.question,...node.choices].join(' ')
    else if(node.kind==='StepsDemo')body=[node.caption,...node.steps.flatMap(s=>[s.title,s.body])].join(' ')
    else if(node.kind==='PlotDemo')body=[node.caption,'y =',node.expression].join(' ')
+   else if(node.kind==='CompareDemo')body=[node.caption,...node.curves.flatMap(c=>[c.name,c.expression]),...node.params.map(p=>p.label)].join(' ')
    else body=node.caption||(node.kind==='DenoiseDemo'?'Denoiser':node.kind==='FunctionDemo'?'함수 그래프':'Value Iteration')
    break
   case 'chart':body=[node.title,...node.labels,...node.series.map(s=>s.name)].join(' ');break

@@ -1,0 +1,19 @@
+#citationDialog{width:min(540px,94vw);max-width:none;max-height:calc(100vh - 32px);padding:18px 22px;overflow:auto;color:var(--ink)}
+.citationHead{display:flex;align-items:center;justify-content:space-between}
+#citationHeading{margin:0;font:650 19px/1.4 var(--sans)}
+#citationDialog p{font-size:13px;line-height:1.5;margin:8px 0}
+#citationDialog input{margin:4px 0 8px;font-size:14px;padding:7px 9px}
+#citationList{max-height:36vh;overflow-y:auto;overscroll-behavior:contain}
+#citationDialog:has(details[open]) #citationList{max-height:16vh}
+#citationList>div{display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--line)}
+#citationList button:focus-visible{outline-offset:-2px}
+.citeSource{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 6px;text-align:left;flex:1;min-width:0;align-items:center;padding:8px}
+.citeSource strong,.citeSource span{overflow-wrap:anywhere}
+.citeSource span,.removeSource{font:12px/1.45 var(--sans);color:var(--muted)}
+.citeSource b{grid-column:2;grid-row:1/3;color:var(--red);font-weight:600}
+#citationNew summary{font-weight:600;font-size:13px;padding:9px 0;cursor:pointer}
+#citationNew summary:focus-visible{outline:2px solid var(--red)}
+.citationPeople{display:grid;gap:10px;grid-template-columns:1fr 110px}
+#citationForm .end{padding-top:5px}
+#citationStatus{font:13px/1.5 var(--sans);color:var(--red)}
+#citationStatus:not(:empty){margin-top:8px}

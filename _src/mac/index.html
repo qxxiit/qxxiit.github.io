@@ -15,7 +15,8 @@
    <button id="new" title="새 글  ⌘N" aria-label="새 글">＋</button>
   </div>
   <div id="railResize" role="separator" aria-orientation="vertical" tabindex="0" aria-controls="rail" aria-label="사이드바 너비" aria-valuemin="200" aria-valuemax="420" aria-valuenow="276" title="드래그 또는 ← →로 너비 조절 · 더블클릭 또는 Enter로 초기화"></div>
-  <input id="search" type="search" placeholder="제목 · 키워드 · 주제 · 시리즈 검색" aria-label="제목 · 키워드 · 주제 · 시리즈 검색" title="보관함 검색  ⇧⌘F" aria-keyshortcuts="Meta+Shift+F" aria-controls="items" aria-describedby="libraryHint">
+  <input id="search" type="search" placeholder="제목 · 본문 · 소제목 검색" aria-label="제목 · 본문 · 소제목 검색" autocomplete="off" spellcheck="false" title="보관함 검색  ⇧⌘F" aria-keyshortcuts="Meta+Shift+F" aria-controls="items" aria-describedby="libraryHint searchHint">
+  <span id="searchHint" hidden>제목, 본문, 소제목, 키워드, 주제, 시리즈를 검색합니다. 잠긴 글의 본문은 현재 열린 글에서만 찾습니다.</span>
   <div class="switch" id="filter"><button data-tab="all" class="chosen">전체</button><button data-tab="public">공개</button><button data-tab="protected">보호</button><button data-tab="private">비공개</button><button data-tab="draft">초안</button></div>
   <div id="libraryCount">
    <span id="counts" role="status"></span>
@@ -39,6 +40,10 @@
     <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l4-4 4 4"/></svg>
    </button>
    <div id="libraryMenu" class="popup" hidden>
+    <button id="openMap" aria-haspopup="dialog" aria-controls="postMap">
+     <svg aria-hidden="true" width="15" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 12 8 5M10 5l4 7M6 14h6"/><circle cx="9" cy="3" r="2.2"/><circle cx="3.5" cy="14" r="2.2"/><circle cx="14.5" cy="14" r="2.2"/></svg>
+     글 연결 지도
+    </button>
     <button id="openTrash" aria-haspopup="dialog" aria-controls="trashDialog">
      <svg aria-hidden="true" width="15" height="16" viewBox="0 0 16 17" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 4h13M5.5 4V2h5v2M3 4l.8 10c.05.6.5 1 1.1 1h6.2c.6 0 1.05-.4 1.1-1L13 4M6.5 7v5m3-5v5"/></svg>
      휴지통 <span id="trashCount">0편</span>
@@ -72,11 +77,12 @@
     <button id="trashDoc" disabled aria-haspopup="dialog">휴지통으로 이동…</button>
     <hr>
     <button id="showFind" disabled>본문에서 찾기 <kbd>⌘F</kbd></button>
+    <button id="showCitations" aria-haspopup="dialog" disabled>인용과 참고문헌…</button>
     <button id="focus" disabled>집중 모드 <kbd>⇧⌘D</kbd></button>
     <hr>
     <button id="showKeys" aria-keyshortcuts="Meta+/" aria-haspopup="dialog">키보드 단축키 <kbd>⌘/</kbd></button>
    </div>
-   <input id="mdFile" type="file" accept=".md,.markdown,.txt,.qxxiit" hidden>
+   <input id="mdFile" type="file" accept=".md,.markdown,.txt,.qxxiit,.pdf" hidden>
   </div>
   <span id="saveState" role="status">원고를 가져오는 중…</span>
   <div class="switch" id="modes" hidden><button data-mode="edit" title="편집  ⌘1">편집</button><button data-mode="split" class="chosen" title="나란히  ⌘2">나란히</button><button data-mode="preview" title="미리보기  ⌘3">미리보기</button></div>
@@ -154,6 +160,7 @@
       <div id="summaryField">
        <div class="propertyLabel"><label for="summary">요약</label>
         <button type="button" id="fillSummary" title="검색과 공유에 쓸 추천 요약 채우기">본문에서 가져오기</button>
+        <button type="button" id="aiSummary">기기 내 AI</button>
         <span class="propertyCount" id="summaryCount"></span>
        </div>
        <textarea id="summary" rows="3" aria-describedby="summaryCount" placeholder="글을 소개하는 문장을 적어 보세요."></textarea>
@@ -223,7 +230,7 @@
     <button id="retryLoad">다시 읽기</button>
    </div>
   </div>
-  <div id="welcome" hidden><img src="mark.svg" width="36" alt=""><h1>어떤 글을 쓸까요?</h1><p>새 글을 열어 바로 쓰거나 .qxxiit, .txt, .md 파일을 끌어 놓으세요.</p><p id="backupHint" hidden role="status">티스토리 백업을 찾지 못했어요. 잠긴 원고가 빠졌다면 private-backups 폴더와 접근 권한을 확인하세요.</p><div class="welcomeActions"><button id="fromBackup">잠긴 글 보기</button><button id="importStart">파일 가져오기</button><button id="start" class="accent">＋ 새 글 <kbd>⌘N</kbd></button></div><button id="resume" hidden>이어서 쓰기</button><button id="startConnect">GitHub 연결하기 ↗</button></div>
+  <div id="welcome" hidden><img src="mark.svg" width="36" alt=""><h1>어떤 글을 쓸까요?</h1><p>새 글을 쓰거나 .qxxiit, .txt, .md, 필기 PDF 파일을 끌어 놓으세요.</p><p id="backupHint" hidden role="status">티스토리 백업을 찾지 못했어요. 잠긴 원고가 빠졌다면 private-backups 폴더와 접근 권한을 확인하세요.</p><div class="welcomeActions"><button id="fromBackup">잠긴 글 보기</button><button id="importStart">파일 가져오기</button><button id="start" class="accent">＋ 새 글 <kbd>⌘N</kbd></button></div><button id="resume" hidden>이어서 쓰기</button><button id="startConnect">GitHub 연결하기 ↗</button></div>
  </section>
 </div>
 <!--LAYOUT-->
@@ -235,6 +242,21 @@
  <h2 id="linkWarningTitle">공개 범위를 바꿀까요?</h2>
  <div id="scopeImpact" class="linkImpact"></div>
  <form method="dialog" class="end"><button value="cancel" autofocus>취소</button><button value="ok" class="accent">초안에 적용</button></form>
+</dialog>
+<dialog id="postMap" aria-labelledby="mapTitle" aria-describedby="mapHelp">
+ <header><div><h2 id="mapTitle">글 연결 지도</h2><p id="mapHelp">이 Mac에서 공개로 설정한 원고와 초안만 표시합니다.</p></div><button id="mapClose">닫기</button></header>
+ <div class="mapTools">
+  <input id="mapSearch" type="search" autofocus placeholder="제목, 소제목, 분류 검색" aria-label="제목, 소제목, 분류 검색" aria-controls="mapPosts" autocomplete="off" spellcheck="false">
+  <div id="mapFilter" role="group" aria-label="연결 여부">
+   <button data-map="all" aria-pressed="true">전체</button><button data-map="linked" aria-pressed="false">연결된 글</button><button data-map="isolated" aria-pressed="false">연결 없음</button>
+  </div>
+  <output id="mapCount" aria-label="검색 결과"></output>
+ </div>
+ <div class="mapWorkspace">
+  <div id="mapPosts" role="group" aria-label="원고 목록"></div>
+  <section id="mapDetails" aria-label="연결 내역"></section>
+ </div>
+ <div class="mapLegend"><span>읽기 순서</span><span>본문 링크</span><span>↑ ↓ 이동 · ↵ 열기 · ⌘클릭 새 탭</span></div>
 </dialog>
 <dialog id="trashDialog" aria-labelledby="trashHeading" aria-describedby="trashHelp">
  <header><h2 id="trashHeading">휴지통</h2><button id="trashClose">닫기</button></header>
@@ -310,10 +332,32 @@
  <p id="loginState" role="status"></p><button id="device" hidden></button>
  <div class="end"><button id="disconnect" hidden>연결 해제</button><span class="grow"></span><button id="back">닫기</button></div>
 </dialog>
-<dialog id="confirm">
+<dialog id="citationDialog" aria-labelledby="citationHeading">
+ <div class="citationHead"><h2 id="citationHeading">인용과 참고문헌</h2>
+ <button type="button" id="citationClose">닫기</button></div>
+ <p>출처는 이 Mac에만 저장합니다. 인용하면 본문에 번호를 넣고 글 끝에 출처를 한 번만 추가합니다.</p>
+ <input type="search" id="citationQuery" aria-label="저장한 출처 검색" placeholder="제목 · 저자 · 연도 · DOI 검색">
+ <div id="citationList" role="list"></div>
+ <details id="citationNew">
+  <summary>출처 추가</summary>
+  <form id="citationForm" autocomplete="off">
+   <label>자료 제목<input id="citationTitle" maxlength="300" required></label>
+   <div class="citationPeople">
+    <label>저자<input id="citationAuthor" maxlength="220" placeholder="선택"></label>
+    <label>연도<input id="citationYear" inputmode="numeric" maxlength="4" placeholder="선택"></label>
+   </div>
+   <label>HTTPS 주소 또는 DOI<input id="citationURL" maxlength="1600" placeholder="선택" spellcheck="false"></label>
+   <div class="end"><button type="submit" id="citationSave">출처 저장</button>
+   <button type="submit" class="accent" id="citationInsert">저장하고 인용</button></div>
+  </form>
+ </details>
+ <div id="citationStatus" role="status"></div>
+</dialog>
+<dialog id="confirm" aria-labelledby="confirmTitle">
  <form id="publishForm" autocomplete="off">
  <div class="eyebrow" id="access"></div><h2 id="confirmTitle"></h2><p id="confirmDate"></p>
  <p id="titleNotice" hidden>본문 첫 줄에서 가져온 제목입니다. 본문은 그대로 유지됩니다.</p><p id="reason"></p>
+ <div id="publicationReview" aria-live="polite" translate="no"></div>
  <div id="publishLinks" class="linkImpact" hidden></div>
  <label id="approvalRow" hidden><input id="scopeApproval" type="checkbox"><span id="approvalText"></span></label>
  <div id="setPassword">
@@ -327,5 +371,12 @@
 <div id="dropDocument" hidden>놓아서 새 초안으로 열기</div>
 <div id="toast" role="status" hidden></div>
 <script src="bundle.js"></script>
-<dialog id="copyAs"><form method="dialog"><h2>텍스트만 복사할까요?</h2><p>현재 서식 원고는 그대로 보관해요. 글자만 복사한 새 잠금 초안을 엽니다. 그림, 수식과 데모 등은 원본에 남아요.</p><div class="end"><button value="cancel" autofocus>취소</button><button value="ok" class="accent">새 초안 열기</button></div></form></dialog>
+<dialog id="copyAs"><form method="dialog"><h2>텍스트만 복사할까요?</h2><p>현재 서식 원고는 그대로 보관해요. 글자만 복사한 새 잠금 초안을 엽니다. 그림, 수식과 데모 등은 원본에 남아요.</p>
+<p hidden data-note="style">글꼴, 색상, 밑줄, 정렬, 그림 크기 등 일부 서식은 원본에만 남아요.</p>
+<p hidden data-note="table">표는 첫 줄을 머리글로 사용하며 병합된 셀은 분리됩니다.</p>
+<p hidden data-note="widget">그래프와 데모는 qx-widget 코드 블록으로 옮겨요. 블로그와 편집기에서 실행할 수 있어요.</p>
+<p hidden data-note="formula">여러 줄이나 빈 수식은 복사 후 Markdown 미리보기에서 확인하세요.</p>
+<p hidden data-note="link">지원하지 않는 링크 주소는 빼고 글자만 옮겨요.</p>
+<p hidden data-note="remote">외부 이미지 주소는 유지돼요. 잠근 글에 발행하려면 파일로 첨부하세요.</p>
+<div class="end"><button value="cancel" autofocus>취소</button><button value="ok" class="accent">새 초안 열기</button></div></form></dialog>
 </body></html>
