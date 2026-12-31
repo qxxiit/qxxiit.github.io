@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import {execFileSync} from 'node:child_process'
 import {randomBytes,randomUUID} from 'node:crypto'
 import {createInterface} from 'node:readline'
+import {isDeepStrictEqual} from 'node:util'
 import {pathToFileURL} from 'node:url'
 import {readSource} from '../post-source.mjs'
 import {published,slugOk,postIdentity,archiveReading} from '../build.mjs'
@@ -32,6 +33,33 @@ const write=(path,object)=>{
  }finally{fs.rmSync(temp,{force:true})}
 }
 const read=path=>JSON.parse(fs.readFileSync(path,'utf8'))
+// A page publication can leave this checkout behind. Conversely a git pull
+// can advance the checkout past a clean editor cache. Follow only a verified
+// forward sequence of home.json edits, without writing on open.
+function refreshedHome(state){
+ if(state.draft!==false||!/^[0-9a-f]{40}$/.test(state.version))return state
+ try{
+  const bytes=fs.readFileSync('home.json'),version=oid(bytes)
+  if(version===state.version)return state
+  const git=(...args)=>execFileSync('/usr/bin/git',args,{
+   encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:3000,maxBuffer:16000000,
+   env:{PATH:'/usr/bin:/bin',GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1',GIT_NO_LAZY_FETCH:'1'}
+  })
+  const history=git('log','--first-parent','--format=','--raw','--no-abbrev','--no-renames','-128','--','home.json')
+  let expected=version
+  for(const line of history.trim().split('\n')){
+   const [,,previous,current,change]=line.split(/\s+/)
+   if(current!==expected||change!=='M')break
+   if(previous===state.version){
+    const prior=normalizeHome(JSON.parse(git('cat-file','blob',previous)))
+    if(!isDeepStrictEqual(prior,state.config))break
+    return {...state,version,config:normalizeHome(JSON.parse(bytes))}
+   }
+   expected=previous
+  }
+ }catch{} // Missing history or a non-Git workspace keeps normal version checks.
+ return state
+}
 const idOK=k=>typeof k==='string'&&(/^[ps]\d\d$|^n[a-f0-9]{24}$/.test(k)||(k.startsWith('a-')&&slugOk(k.slice(2))))
 const date=()=>new Date(Date.now()+32400000).toISOString().slice(0,10)
 const fields=['title','body','date','tag','subject','summary','slug']
@@ -217,8 +245,12 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
  progress('원고 목록 정리 중')
  const layoutFile=base+'home.json'
  const homeState=()=>{
-  const state=fs.existsSync(layoutFile)?read(layoutFile):{config:read('home.json'),version:oid(fs.readFileSync('home.json')),rev:0,draft:false}
-  return {...state,config:normalizeHome(state.config)}
+  if(!fs.existsSync(layoutFile)){
+   const bytes=fs.readFileSync('home.json')
+   return {config:normalizeHome(JSON.parse(bytes)),version:oid(bytes),rev:0,draft:false}
+  }
+  const state=read(layoutFile)
+  return refreshedHome({...state,config:normalizeHome(state.config)})
  }
  const profileInfo=()=>fs.existsSync(profile)?read(profile):{}
  const file=k=>docs+k+'.json'
@@ -352,7 +384,7 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
     return {key,postId:p.postId,title:title||suggestedTitle,slug:p.slug,headings,refs,public:isPublic,liveSlug:p.liveSlug,liveRefs,liveHeadings,updated:p.updated,date:p.date}
    }
    return {...status(p),...description(p),key,title,live,draft,publication:delivery.info(p),rev:p.rev||0,suggestedTitle,prepared,
-    ...(withPublication?{publishedCard:p.publishedCard,version:p.version}:{})}
+    ...(withPublication?{publishedCard:p.publishedCard,publishedRefs:p.publishedRefs,version:p.version}:{})}
   })
   // After a rename, an old checkout can contain either URL (or both).
   // Suppress aliases by identity so unrelated drafts with the same slug
@@ -369,10 +401,32 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
   const resolve=refs=>refs.map(ref=>ref.slug?{id:ids.get(ref.slug),heading:ref.heading,kind:ref.kind}:ref).filter(ref=>ref.id&&(!map||visible.has(ref.id)))
   return rows.map(({postId:id,date,updated,refs,liveRefs,...row})=>({...row,id,refs:resolve(refs),liveRefs:resolve(liveRefs)}))
  }
- function publicCards(){
+ const publicRows=()=>list(true).filter(p=>p.liveVisibility==='public')
+ function guideLinks(rows){
+  // Resolve both ends against the live public set. A renamed URL or a new
+  // reading link in an unsent draft must not affect the Notes preview.
+  const slugs=new Map(rows.map(p=>[p.postId,p.liveSlug]))
+  const links=[]
+  for(const row of rows){
+   let id
+   if(!row.draft)id=row.readNext?.id
+   else if(row.publishedRefs)id=row.publishedRefs.find(ref=>ref.kind==='next')?.id
+   else{
+    // Legacy drafts predate saved link snapshots. Use the public source
+    // only when its version matches the last successful publication.
+    const source=basePosts.get('a-'+row.liveSlug)
+    if(source&&postIdentity(source)===row.postId&&oid(readSource(row.liveSlug))===row.version){
+     id=({...archiveReading(source),...source}).readNext?.id
+    }
+   }
+   if(id&&slugs.has(id))links.push([row.liveSlug,slugs.get(id)])
+  }
+  return Object.fromEntries(links)
+ }
+ function publicCards(rows=publicRows()){
   // A pending privacy change does not withdraw the live article. Keep
   // existing placements usable without revealing the pending revision.
-  return list(true).filter(p=>p.liveVisibility==='public').map(p=>{
+  return rows.map(p=>{
    if(!p.secret&&!p.draft)return publicCard(p)
    if(p.publishedCard?.slug===p.liveSlug)return publicCard(p.publishedCard)
    // An older editor may not have saved the last published metadata.
@@ -552,7 +606,7 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
   }
   return run(0)
  }
- async function handle({action,key,input,kind,pass,confirm,rev,format,defer,create,confirmExposure,confirmRelock,restoringTab,keys}){
+ async function handle({action,key,input,kind,pass,confirm,rev,version,format,defer,create,confirmExposure,confirmRelock,restoringTab,keys}){
   if(action==='checkPublications'){
    if(!Array.isArray(keys)||keys.length>12||!keys.every(idOK))stop('확인할 글을 다시 선택하세요.')
    return delivery.check(keys)
@@ -572,16 +626,18 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
    return {items:list(false,records),trash,backupAvailable:fs.existsSync('../../private-backups/visibility.json'),...loginInfo(),connected:profileInfo().kind||null}
   }
   if(action==='home'){
-   const state=homeState()
-   return {...state,covers:state.config.studio.art.map(a=>a.title),pins:publicCards()}
+   const state=homeState(),rows=publicRows()
+   return {...state,covers:state.config.studio.art.map(a=>a.title),pins:publicCards(rows),guideLinks:guideLinks(rows)}
   }
   if(action==='saveHome'||action==='publishHome'){
    const state=homeState()
-   if(rev!==state.rev)stop('다른 창에서 설정을 바꿨어요. 다시 열어 주세요.')
+   if(rev!==state.rev||(version!==undefined&&version!==state.version))stop('다른 창에서 설정을 바꿨어요. 다시 열어 주세요.')
    let config
    try{
     config=normalizeHome({pages:state.config.pages,homepage:state.config.homepage,...input})
     if(input.pages?.playground?.captions===undefined)config.pages.playground.captions=state.config.pages.playground.captions
+    // Older panels omit this setting. Explicit null restores automatic paths.
+    if(input.pages?.notes?.guides===undefined)config.pages.notes.guides=state.config.pages.notes.guides
    }
    catch(error){stop(/^(Studio|페이지) · /.test(error.message)?error.message:'홈 문구, 소개와 CV 입력란을 확인하세요.')}
    const available=new Set(publicCards().map(p=>p.slug))

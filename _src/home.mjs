@@ -40,6 +40,17 @@ function slugs(items,label){
  if(!Array.isArray(items)||items.length>10000||items.some(x=>typeof x!=='string'||!/^[a-z0-9][a-z0-9-]{0,79}$/.test(x)))invalid(label)
  return [...new Set(items)]
 }
+function notesGuides(source){
+ if(source==null)return null
+ const label='추천 학습 순서'
+ if(!Array.isArray(source)||source.length>100)invalid(label)
+ return source.map(item=>{
+  if(!item||typeof item!=='object'||Array.isArray(item))invalid(label)
+  const posts=slugs(item.posts,label)
+  if(posts.length!==item.posts.length)invalid(label)
+  return {title:field(item.title??'',label,160),posts}
+ })
+}
 function captions(source={}){
  const label='Playground 글 설명'
  if(!source||typeof source!=='object'||Array.isArray(source))invalid(label)
@@ -71,6 +82,7 @@ export function normalizePages(source={}){
    projects:['research','playground'].includes(key)?links(p.projects,base.title+' 카드'):[]}
   if(key==='about')Object.assign(page,{name:field(p.name,'이름',80),byline:field(p.byline,'홈 소개',160),affiliation:field(p.affiliation,'CV 소속',160)})
   if(key==='playground')page.captions=captions(p.captions)
+  if(key==='notes')page.guides=notesGuides(p.guides)
   pages[key]=page
  }
  return pages

@@ -4,6 +4,7 @@
    <button type="button" data-panel="text">페이지 내용</button>
    <button type="button" data-panel="cards">링크 카드</button>
    <button type="button" data-panel="list">글 목록</button>
+   <button type="button" data-panel="guides" hidden>추천 학습 순서</button>
   </div>
   <div id="pageFields">
    <div id="pageText">
@@ -63,6 +64,31 @@
      </div>
     </div>
    </div>
+   <div id="pageGuides" hidden>
+    <div class="pageBar guideBar">
+     <strong id="guideMode"></strong><span class="grow"></span>
+     <button type="button" id="guideUndo" hidden>되돌리기</button>
+     <button type="button" id="guideReset" hidden>자동으로 복원</button>
+     <button type="button" id="guideAddGroup">＋ 묶음 추가</button>
+    </div>
+    <p class="pageHint" id="guideHint"></p>
+    <p class="pageHint" id="guideHidden" hidden>Notes 글 목록을 켜야 학습 순서가 사이트에 표시됩니다.</p>
+    <div id="guideGroups" role="group" aria-label="학습 묶음 순서"></div>
+    <div id="guideEdit">
+     <div class="pageBar guideBar">
+      <label class="grow" for="guideTitle">묶음 제목</label>
+      <button type="button" id="guideRemoveGroup">묶음 삭제</button>
+     </div>
+     <input type="text" id="guideTitle" class="guideTitle" maxlength="160" autocomplete="off" placeholder="비워 두면 첫 글의 제목을 사용합니다.">
+     <div class="pageBar guideBar">
+      <label class="grow" for="guideAddPost">묶음에 담을 글</label>
+      <select id="guideAddPost"></select>
+     </div>
+     <div id="guidePosts" role="group" aria-label="묶음 안의 글 순서"></div>
+     <p class="pageHint" id="guideEmpty" hidden>글을 추가하면 이 묶음이 사이트에 표시됩니다.</p>
+    </div>
+    <div class="guideAnnounce" role="status" aria-live="polite" id="guideStatus"></div>
+   </div>
    <div id="pageList" hidden>
     <label class="pageBar"><input type="checkbox" id="pageShowPosts">이 페이지에 글 목록 표시</label>
     <p class="pageHint">목록에서 글을 제외해도 공개 상태는 유지돼요. 사이트 전체 검색과 RSS에도 계속 포함됩니다.</p>
@@ -98,6 +124,7 @@
   <article id="pagePreviewBody" class="prose"></article>
   <div id="pagePreviewArt" hidden></div>
   <div id="pagePreviewCards" translate="no"></div>
+  <div id="pagePreviewGuides" translate="no"></div>
   <div id="pagePreviewPosts" translate="no"></div>
  </section>
 </fieldset>

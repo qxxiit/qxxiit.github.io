@@ -26,10 +26,12 @@ const pagePanel=(()=>{
  const hasCards=()=>key==='research'||key==='playground'
  const cards=()=>page().projects
  const card=()=>cards()[index]
- function load(input,pins){
+ const guides=createGuideEditor(()=>pages.notes,()=>groups().visible,node,button)
+ function load(input,pins,guideLinks={}){
   pages=structuredClone(input)
   posts=pins.filter(x=>x.slug&&!x.secret).slice().sort((a,b)=>(b.date||'').localeCompare(a.date||''))
   lookup=new Map(posts.map(p=>[p.slug,p]))
+  guides.load(posts,guideLinks)
   const subjects=new Set(posts.flatMap(p=>[p.subject,p.tag]).filter(Boolean))
   el('pageSubjects').replaceChildren(...[...subjects].sort().map(s=>new Option(s,s)))
   removed=null
@@ -67,6 +69,7 @@ const pagePanel=(()=>{
   el('pageLinkBox').hidden=true
   el('pagePreviewPath').textContent='PREVIEW   /   '+key+'.html'
   tabs[1].hidden=!hasCards()
+  tabs.find(tab=>tab.dataset.panel==='guides').hidden=key!=='notes'
   search.value='';index=0;reset=false
   paintText();paintCards();paintPosts();select('text')
  }
@@ -80,8 +83,10 @@ const pagePanel=(()=>{
   }
   if(name==='cards')drawCards()
   if(name==='list')drawPosts()
+  if(name==='guides')guides.draw()
   el('pageFields').scrollTop=0
-  preview.scrollTop=name==='text'?0:Math.max(0,el(name==='cards'?'pagePreviewCards':'pagePreviewPosts').offsetTop-18)
+  const target={cards:'pagePreviewCards',list:'pagePreviewPosts',guides:'pagePreviewGuides'}[name]
+  preview.scrollTop=target?Math.max(0,el(target).offsetTop-18):0
  }
  tabs.forEach(tab=>tab.onclick=()=>select(tab.dataset.panel))
  el('pageArtUpload').onclick=()=>studioPanel.uploadArt()
@@ -264,6 +269,8 @@ const pagePanel=(()=>{
  function paintPosts(group=groups()){
   const box=el('pagePreviewPosts')
   box.replaceChildren()
+  if(key==='notes')guides.preview()
+  else el('pagePreviewGuides').replaceChildren()
   if(!page().showPosts||!group.visible.length)return
   if(page().heading)box.append(node('h4',page().heading))
   for(const p of group.visible){

@@ -56,7 +56,7 @@ el('layout').addEventListener('compositionend',()=>{
 })
 async function writeLayout(publish=false){
  const generation=layoutGeneration
- const next=await api(publish?'publishHome':'saveHome',{rev:layoutState.rev,input:layoutValues()})
+ const next=await api(publish?'publishHome':'saveHome',{rev:layoutState.rev,version:layoutState.version,input:layoutValues()})
  // Always advance the on-disk revision, even if the user has kept typing.
  layoutState={...layoutState,...next}
  if(layoutGeneration===generation){layoutDirty=false;activeDocument()}
@@ -100,7 +100,7 @@ function loadLayout(state){
  el('pin').replaceChildren(new Option('고정하지 않음',''),...state.pins.map(p=>authoredOption(p.title,p.slug)))
  el('pin').value=state.config.pin
  studioPanel.load(state.config.studio,state.config.cover)
- pagePanel.load(state.config.pages,state.pins)
+ pagePanel.load(state.config.pages,state.pins,state.guideLinks)
  const h=state.config.homepage
  for(const [k,id] of Object.entries(homeFields))el(id).value=h[k]??''
  for(const id of ['showWork','showStudio'])el(id).checked=h[id]
@@ -151,7 +151,7 @@ el('layoutRevert').onclick=async()=>{
  try{
   if(layoutWriting)await layoutWriting
   if(layoutState!==layoutCheckpoint){
-   const restored=await api('saveHome',{rev:layoutState.rev,input:layoutCheckpoint.config})
+   const restored=await api('saveHome',{rev:layoutState.rev,version:layoutState.version,input:layoutCheckpoint.config})
    layoutState={...layoutState,...restored}
   }
   loadLayout(layoutState);layoutStatus('페이지와 작품을 되돌렸어요.')

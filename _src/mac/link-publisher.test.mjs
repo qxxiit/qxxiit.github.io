@@ -10,6 +10,7 @@ import {postLinkHref,postLinkToken} from '../assets/post-links.mjs'
 import {decrypt} from '../assets/decrypt.mjs'
 import {openSource,sealSource} from '../post-source.mjs'
 import {desk} from './engine.mjs'
+import {publishHome} from './publisher.mjs'
 import {fileDraft,portableRichFile,titleIdea} from './writing.mjs'
 
 const rich=(...children)=>JSON.stringify({v:1,children})
@@ -83,6 +84,94 @@ function fixture(t,imports=[]){
  return {blob,get,head,sourceKey,open,save,publish,trash,index,create,run,git,remote}
 }
 
+test('A clean page cache follows a verified newer checkout without replacing a draft or writing on open',async t=>{
+ const {run,git,remote}=fixture(t)
+ const home=()=>run({action:'home'})
+ const initial=await home(),cache='.private/studio/home.json'
+ const oldState={version:initial.version,rev:7,config:initial.config,draft:false}
+ const writeCache=state=>fs.writeFileSync(cache,JSON.stringify(state))
+ writeCache(oldState)
+ const update=value=>fs.writeFileSync('home.json',JSON.stringify({...initial.config,cv:value}))
+ update('Local edit')
+ assert.equal((await home()).config.cv,initial.config.cv)
+ git('add','_src/home.json');git('commit','-m','Profile update')
+ update('New public CV')
+ git('add','_src/home.json');git('commit','-m','Profile update 2')
+ git('push',remote,'master')
+ const current=await home()
+ assert.equal(current.rev,oldState.rev)
+ assert.equal(current.config.cv,'New public CV')
+ assert.equal(current.version,git('rev-parse','HEAD:_src/home.json').toString().trim())
+ assert.deepEqual(JSON.parse(fs.readFileSync(cache)),oldState)
+ await assert.rejects(run({action:'saveHome',rev:oldState.rev,version:oldState.version,input:initial.config}),/다른 창/)
+ update('Uncommitted')
+ assert.equal((await home()).version,oldState.version)
+ update('New public CV')
+ for(const changed of [{draft:true},{config:{...initial.config,cv:'Unsaved'}},{version:'a'.repeat(40)}]){
+  const state={...oldState,...changed}
+  writeCache(state)
+  assert.equal((await home()).version,state.version)
+  assert.equal((await home()).config.cv,state.config.cv)
+ }
+ writeCache(oldState)
+ const published=await run({action:'publishHome',rev:current.rev,version:current.version,input:{...current.config,motto:'Updated from editor'}})
+ // This checkout is now behind the editor's successful publication.
+ assert.equal((await home()).version,published.version)
+ assert.equal((await home()).config.motto,'Updated from editor')
+})
+
+test('Notes groups are page-only, support legacy edits, and purge withdrawn placements locally and remotely',async t=>{
+ const {run,get,head,save,create,publish,trash,blob,remote}=fixture(t)
+ const home=()=>run({action:'home'})
+ const incoming=await create({...published,slug:'origin',title:'Published origin',body:'Text',readNext:target})
+ await publish(incoming)
+ const privateKey=await create({...hidden,slug:'secret-draft',title:'Private draft',body:'Private text'})
+ const secret=await run({action:'open',key:privateKey})
+ await save(incoming,{readNext:{id:secret.postId,heading:''},title:'Unpublished change'})
+ const before=await home(),initial=head()
+ assert.deepEqual(before.guideLinks,{origin:old})
+ assert.doesNotMatch(JSON.stringify(before),/secret-draft|Private draft|Unpublished change/)
+ const bad=structuredClone(before.config)
+ bad.pages.notes.guides=[{title:'Invalid',posts:[secret.slug]}]
+ await assert.rejects(run({action:'saveHome',input:bad,rev:before.rev}),/페이지/)
+ assert.throws(()=>publishHome(bad,before.version,undefined,remote),/페이지/)
+ assert.equal(head(),initial)
+ const paths=[old,'origin'].map(slug=>'_src/posts/'+slug+'.md.enc')
+ const bytes=paths.map(path=>blob(path))
+ const input=structuredClone(before.config)
+ const guides=[{title:'Course B',posts:['origin']},{title:'Course A',posts:[old,'origin']},{title:'',posts:[]}]
+ input.pages.notes.guides=guides
+ const saved=await run({action:'saveHome',input,rev:before.rev})
+ assert.equal(head(),initial)
+ assert.deepEqual((await home()).config.pages.notes.guides,guides)
+ // A pre-feature panel omits guides, which is different from explicit null.
+ delete input.pages.notes.guides
+ await run({action:'publishHome',input,rev:saved.rev})
+ const publicConfig=()=>JSON.parse(get('_src/home.json'))
+ assert.deepEqual(publicConfig().pages.notes.guides,guides)
+ const notes=get('notes.html')
+ assert.ok(notes.includes('Course B')&&notes.indexOf('Course B')<notes.indexOf('Course A'))
+ assert.doesNotMatch(notes,/Unpublished change|Private draft|secret-draft/)
+ assert.deepEqual(paths.map(path=>blob(path)),bytes)
+ await trash(incoming)
+ const remaining=[{title:'Course A',posts:[old]},{title:'',posts:[]}]
+ assert.deepEqual(publicConfig().pages.notes.guides,remaining)
+ const cleaned=await home()
+ assert.deepEqual(cleaned.config.pages.notes.guides,remaining)
+ assert.deepEqual(cleaned.guideLinks,{})
+ assert.doesNotMatch(get('notes.html'),/Course B|origin\.html/)
+ await save('a-'+old,{...hidden})
+ const pass='test only'
+ await publish('a-'+old,{pass,confirm:pass,confirmRelock:true})
+ const locked=await home()
+ assert.deepEqual(publicConfig().pages.notes.guides,[{title:'',posts:[]}])
+ assert.deepEqual(locked.config.pages.notes.guides,publicConfig().pages.notes.guides)
+ assert.doesNotMatch(get('notes.html'),/Course A|early-example\.html/)
+ locked.config.pages.notes.guides=null
+ await run({action:'publishHome',input:locked.config,rev:locked.rev})
+ assert.equal((await home()).config.pages.notes.guides,null)
+})
+
 test('A public URL change preserves incoming links, identifiers, other sources and layout settings across restarts',async t=>{
  const {blob,get,head,sourceKey,open,save,publish,index,create,run}=fixture(t)
  const key='a-'+old,original=await open(key)
@@ -93,6 +182,7 @@ test('A public URL change preserves incoming links, identifiers, other sources a
  const bytes=blob('_src/posts/origin.md.enc')
  const home=await run({action:'home'})
  home.config.pages.notes.order=[old]
+ home.config.pages.notes.guides=[{title:'Read this',posts:['origin',old]}]
  home.config.pages.about.hidden=[old]
  home.config.pages.playground.captions[old]={title:'Caption',summary:'Text'}
  await run({action:'publishHome',input:home.config,rev:home.rev})
@@ -130,6 +220,7 @@ test('A public URL change preserves incoming links, identifiers, other sources a
  for(const config of [JSON.parse(get('_src/home.json')),(await run({action:'home'})).config]){
   assert.equal(config.pin,next)
   assert.deepEqual(config.pages.notes.order,[next])
+  assert.deepEqual(config.pages.notes.guides,[{title:'Read this',posts:['origin',next]}])
   assert.deepEqual(config.pages.about.hidden,[next])
   assert.equal(config.pages.playground.captions[next].title,'Caption')
  }
@@ -236,7 +327,9 @@ test('A direct URL, a retired section or another publisher changing the source s
 })
 
 test('Inherited reading order survives renames, stays outside unedited sources and honors explicit clearing on another Mac',async t=>{
- const {blob,get,open,save,publish,index,trash,sourceKey}=fixture(t,[47,56])
+ const {blob,get,open,save,publish,index,trash,sourceKey,run}=fixture(t,[47,56])
+ const links=async()=>(await run({action:'home'})).guideLinks
+ assert.deepEqual(await links(),{'tistory-47':'tistory-56'})
  const left='a-tistory-47',right='a-tistory-56'
  const filename='_src/posts/tistory-47.md.enc',ref={id:postIdentity({slug:'tistory-56'}),heading:''}
  const original=blob(filename)
@@ -248,13 +341,16 @@ test('Inherited reading order survives renames, stays outside unedited sources a
  assert.match(get('tistory-47.html'),/class="readingPath".*?href="tistory-56.html"/)
  await assert.rejects(trash(right),/참조/)
  await save(right,{slug:'updated-slug',title:'Updated title'})
+ assert.deepEqual(await links(),{'tistory-47':'tistory-56'})
  await publish(right)
  assert.deepEqual(blob(filename),original)
  assert.match(get('tistory-47.html'),/class="readingPath".*?href="updated-slug.html".*?Updated title/)
  assert.match(get('updated-slug.html'),/class="readingPath".*?href="tistory-47.html"/)
  await save(left,{readNext:null})
+ assert.deepEqual(await links(),{'tistory-47':'updated-slug'})
  assert.equal((await open(left)).readNext,null)
  await publish(left)
+ assert.deepEqual(await links(),{})
  assert.doesNotMatch(get('tistory-47.html'),/class="readingPath"/)
  const updated=blob(filename)
  assert.equal(JSON.parse(openSource('tistory-47',updated,sourceKey).toString().split('\n')[1]).readNext,null)

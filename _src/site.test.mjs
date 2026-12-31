@@ -7,7 +7,7 @@ import {createServer} from 'node:http'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import {build,postIdentity} from './build.mjs'
-import {normalizeHome,cvPage} from './home.mjs'
+import {normalizeHome,normalizePages,cvPage} from './home.mjs'
 import {defaultStudio} from './archive.mjs'
 
 // Exercise the complete static output without a local author key or manuscript.
@@ -322,4 +322,31 @@ test('Recommended paths respect visibility, direction, current titles and arbitr
  assert.match(list,/a\.html.*&lt;a&gt;.*b\.html.*c\.html.*d\.html/)
  assert.doesNotMatch(guides(rows.filter(p=>p.slug!=='b'),{a:'b',b:'c',c:'d'}),/[ab]\.html/)
  assert.equal(guides(rows,{a:'b',b:'a',c:'c'}),'')
+})
+
+test('Notes keeps manual group and post order, escapes headings and skips unavailable members',async()=>{
+ const {readingGuides}=await import('./build.mjs')
+ const posts=['a','b','c'].map(slug=>({slug,url:slug+'.html',title:slug.toUpperCase(),tag:'CS'}))
+ const view=slug=>({readNextSlug:slug==='a'?'b':null})
+ const render=guides=>readingGuides(posts,view,normalizePages({notes:{guides}}).notes.guides)
+ assert.equal(render(),render(null))
+ assert.match(render(),/CS · A.*a\.html.*b\.html/)
+ assert.equal(render([]),'')
+ const groups=[
+  {title:' <Intro> & basics ',posts:['c']},
+  {title:'Omit this heading',posts:['hidden']},
+  {title:'Unfinished',posts:[]},
+  {title:' ',posts:['hidden','b','c','a']}
+ ]
+ const html=render(groups)
+ assert.equal((html.match(/<details>/g)||[]).length,2)
+ assert.match(html,/&lt;Intro&gt; &amp; basics<.*1편.*c\.html.*CS · B<.*3편.*b\.html.*c\.html.*a\.html/)
+ assert.doesNotMatch(html,/Omit this heading|Unfinished|hidden|<Intro>/)
+ assert.deepEqual(groups[3].posts,['hidden','b','c','a'])
+})
+
+test('Notes rejects duplicate members, invalid slugs and malformed groups',()=>{
+ for(const guides of [false,[null],[{}],[{posts:['a','a']}],[{posts:['../a']}],[{posts:[],title:'a'.repeat(161)}]]){
+  assert.throws(()=>normalizePages({notes:{guides}}),/추천 학습 순서/)
+ }
 })

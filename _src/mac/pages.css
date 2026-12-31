@@ -74,3 +74,58 @@
 .archiveEntry:first-of-type:after{background:var(--red)}
 #pagePreviewPosts .archiveEntry :is(time,small){display:block;color:var(--muted);font:11px/1.5 var(--mono)}
 .archiveEntry span{overflow-wrap:anywhere}
+
+/* Notes reading order. Only the handles capture a drag. */
+#pageFields #pageGuides .guideBar{flex-wrap:wrap;gap:6px;margin:0 0 7px}
+#pageFields #pageGuides .pageHint{margin:5px 0 11px}
+#pageFields #guideMode{color:var(--muted);font-size:12px}
+#pageFields #guideAddGroup{color:var(--red);background:var(--accent-soft,#f6e8e2);border-color:transparent;font-weight:600}
+#pageFields #guideRemoveGroup,#pageFields #guideUndo{color:var(--red)}
+#guideEdit{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
+#pageFields #guideAddPost{width:auto;min-width:0;max-width:60%;margin:0;padding:6px 8px;font-size:13px;text-overflow:ellipsis}
+#pageGuides :is(.guideGroup,.guidePost){
+ display:flex;gap:3px;align-items:center;position:relative;padding:5px 3px;
+ font-size:13px;line-height:1.4;border-radius:6px
+}
+#pageGuides .guideGroup.chosen{background:var(--accent-soft,#f6e8e2);color:var(--red)}
+#pageGuides .guidePost+.guidePost{border-top:1px solid var(--line);border-radius:0}
+#pageFields #pageGuides :is(.guideGroup,.guidePost) button{
+ flex:none;min-height:27px;min-width:25px;padding:3px 5px;border:0;background:transparent;
+ font-size:14px;line-height:1.25;color:inherit
+}
+#pageFields #pageGuides :is(.guideGroup,.guidePost) button:hover:enabled{background:var(--soft);color:var(--red)}
+#pageFields #pageGuides .guideGroup .guidePick{
+ flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:6px;
+ font-size:13px;text-align:left;padding-inline:1px 5px
+}
+.guidePick span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pageGuides .guidePostName{flex:1;overflow-wrap:anywhere;padding-inline:2px 6px}
+.guidePostName small{display:block;color:var(--red)}
+.guideIndex,.guidePick small,#pagePreviewGuides small{color:var(--muted);font:11px var(--mono)}
+.guideIndex{min-width:1.5em;text-align:center}
+#pageGuides .guideHandle{cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}
+#pageGuides .guideSorting,#pageGuides .guideSorting *{cursor:grabbing;-webkit-user-select:none;user-select:none}
+#pageGuides .guideDragging{opacity:.5;background:var(--soft)}
+.guideBefore:before,.guideAfter:after{content:'';position:absolute;inset-inline:0;height:3px;border-radius:2px;background:var(--red)}
+.guideBefore:before{top:-2px}
+.guideAfter:after{bottom:-2px}
+.guideAnnounce{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+#pagePreviewGuides:empty{display:none}
+#pagePreviewGuides{margin:22px 0;overflow-wrap:anywhere}
+#pagePreviewGuides h4{font:600 15px/1.5 var(--sans);margin:0 0 8px}
+#pagePreviewGuides details{border-top:1px solid var(--line);font-size:13px}
+#pagePreviewGuides summary{display:flex;align-items:center;gap:9px;padding:11px 0;font-weight:550;cursor:pointer}
+#pagePreviewGuides summary::-webkit-details-marker{display:none}
+#pagePreviewGuides summary:before{content:'＋';color:var(--red)}
+#pagePreviewGuides details[open] summary:before{content:'−'}
+#pagePreviewGuides small{margin-left:auto}
+#pagePreviewGuides ol{padding-left:30px;margin:0 0 8px}
+#pagePreviewGuides li{padding:5px 0;line-height:1.5}
+@media(max-width:830px){
+ #layout .layoutHeading h2{flex-shrink:0;white-space:nowrap;font-size:15px}
+ #layoutPages:has(#pageGuides:not([hidden])){grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+ #layoutPages:has(#pageGuides:not([hidden])) #pagePreview{padding:12px}
+ #pageFields{padding-right:10px}
+ #pageSections{margin-right:10px}
+ #layoutPages #pageSections button{font-size:12px;padding-inline:4px;min-width:0}
+}

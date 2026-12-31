@@ -2,6 +2,13 @@
 // including toggling back to Korean without rebuilding an open form.
 Object.assign(window.editorTranslations ||= {}, {
  // Pages
+ '추천 학습 순서':'Reading order','＋ 묶음 추가':'＋ Add group','자동으로 복원':'Use automatic order',
+ '묶음 제목':'Group title','묶음 삭제':'Remove group','되돌리기':'Undo','학습 묶음 순서':'Reading groups',
+ '묶음에 담을 글':'Posts in this group','묶음 안의 글 순서':'Post order within group',
+ '비워 두면 첫 글의 제목을 사용합니다.':'Leave blank to use the first post title.',
+ '글을 추가하면 이 묶음이 사이트에 표시됩니다.':'Add a post to show this group on the site.',
+ 'Notes 글 목록을 켜야 학습 순서가 사이트에 표시됩니다.':'Enable the Notes list to display reading groups.',
+ '페이지 · 추천 학습 순서 항목을 확인하세요.':'Check the reading groups on Notes.',
  '편집 항목':'Page settings','페이지 내용':'Content','링크 카드':'Link cards','글 목록':'Posts',
  '페이지 제목':'Page title','소개 문장':'Introduction','제목 아래에 표시할 문장':'Text below the title',
  '표시 이름':'Display name','홈의 이름 옆 문구':'Byline on the home page','CV 소속':'CV affiliation',

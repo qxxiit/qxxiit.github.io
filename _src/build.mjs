@@ -7,6 +7,7 @@ import {loadHome,cvPage,activityBlock,rss,pagePosts} from './home.mjs'
 import {normalizeStudio} from './archive.mjs'
 import {richText} from './assets/rich.mjs'
 import {postHeadings,postReferences,parsePostHref,postLinkHref,localPostTarget} from './assets/post-links.mjs'
+import {displayPost,resolveGuides} from './assets/reading-guides.mjs'
 import {articleConnections} from './assets/link-ui.mjs'
 import {articleSummary} from './assets/excerpts.mjs'
 import {Marked} from './vendor/marked.mjs'
@@ -108,47 +109,13 @@ const section=(name,url)=>`<div class="section flex"><h2>${e(name)}</h2>${url?mo
 const intro=(title,sub)=>'<div class="intro"><h1>'+e(title)+'</h1>'+(sub?'<p>'+e(sub)+'</p>':'')+'</div>'
 const pageCopy=p=>p.body?'<article class="prose pageCopy">'+render(p.body).html+'</article>':''
 const heading=p=>p.heading?'<h2 class="collectionTitle">'+e(p.heading)+'</h2>':''
-// Match the old display label as well as its slug so a subsequent author
-// rename always wins. Neither the source document nor its RSS title changes.
-const archiveLabels=new Map([
- ['tistory-73',['Final Exam Note (Lec8-16)','Artificial Intelligence · Final exam notes, lectures 8–16']],
- ['tistory-72',['Final Exam Note','Signal Processing · Final exam notes']],
- ['tistory-32',['Final Exam Note (Lec.6-9)','Automata and Formal Languages · Final exam notes, lectures 6–9']],
- ['tistory-31',['Final Exam Note (Lec.12-17)','Discrete Mathematics · Final exam notes, lectures 12–17']],
- ['tistory-30',['Final Exam Note (Lec.8-12, Ex.5-7)','Software Construction · Final exam notes, lectures 8–12 and exercises 5–7']],
- ['tistory-24',['Exam Note (Lec1-Lec21, hw01-hw04)','Applied Linear Algebra · Exam notes, lectures 1–21 and homework 1–4']],
- ['tistory-39',['9/20 SMP','Bits, integers and base conversion']],
- ['tistory-46',['9/29 SMP','Floating-point representation and precision']],
- ['tistory-49',['10/6 SMP','From C to x86 assembly']],
- ['tistory-62',['10/13 SMP','Condition codes and control flow']],
- ['tistory-38',['블로그 스킨 가이드','티스토리 Book Club 스킨 가이드']],
- ['tistory-1',['First Post','First post on Tistory']]
-])
-function displayPost(p){
- const pair=archiveLabels.get(p.slug)
- return pair&&p.title===pair[0]?{...p,title:pair[1],aliases:[...(p.aliases||[]),p.title]}:p
-}
-// Use only explicit reading links. Hidden articles break the sequence.
-export function readingGuides(notes,view){
- const visible=new Map(notes.map(p=>[p.slug,p])),links=new Map(),targets=new Set()
- for(const p of notes){
-  const dest=view(p.slug).readNextSlug
-  if(dest!==p.slug&&visible.has(dest)){links.set(p.slug,dest);targets.add(dest)}
+export function readingGuides(notes,view,custom=null){
+ const paths=resolveGuides(notes,slug=>view(slug).readNextSlug,custom)
+ if(!paths.length)return ''
+ const group=({title,posts})=>{
+  return '<details><summary><span>'+e(title)+'</span><small>'+posts.length+'편</small></summary><ol>'+posts.map(p=>'<li><a href="'+e(p.url)+'">'+e(p.title)+'</a></li>').join('')+'</ol></details>'
  }
- const sequences=[]
- for(const [start] of links){
-  if(targets.has(start))continue
-  const seen=new Set(),chain=[]
-  for(let key=start;key&&!seen.has(key);key=links.get(key)){seen.add(key);chain.push(visible.get(key))}
-  sequences.push(chain)
- }
- if(!sequences.length)return ''
- const group=chain=>{
-  const [head]=chain
-  const title=[head.tag,head.title].filter(Boolean).join(' · ')
-  return '<details><summary><span>'+e(title)+'</span><small>'+chain.length+'편</small></summary><ol>'+chain.map(p=>'<li><a href="'+e(p.url)+'">'+e(p.title)+'</a></li>').join('')+'</ol></details>'
- }
- return '<section class="studyGuides" aria-label="추천 학습 순서"><h2>추천 학습 순서</h2><div>'+sequences.sort((a,b)=>b.length-a.length).map(group).join('')+'</div></section>'
+ return '<section class="studyGuides" aria-label="추천 학습 순서"><h2>추천 학습 순서</h2><div>'+paths.map(group).join('')+'</div></section>'
 }
 function archiveNote(p){
  if(!/^tistory-\d+$/.test(p.slug))return ''
@@ -744,7 +711,7 @@ export function build(local=false,sources,readPhoto=localPhoto){
  fs.cpSync('assets','dist/assets',{recursive:true})
  fs.appendFileSync('dist/assets/main.css','\n'+fs.readFileSync('assets/experience.css','utf8'))
  for(const f of ['experience.css','reader.js','reading-time.js','lightbox.js'])fs.rmSync('dist/assets/'+f)
- for(const f of ['main.js','visuals.mjs','excerpts.mjs','post-links.mjs','link-ui.mjs'])fs.rmSync('dist/assets/'+f)
+ for(const f of ['main.js','visuals.mjs','excerpts.mjs','post-links.mjs','link-ui.mjs','reading-guides.mjs'])fs.rmSync('dist/assets/'+f)
  fs.cpSync('vendor','dist/vendor',{recursive:true})
  fs.copyFileSync('render.mjs','dist/render.mjs')
  if(fs.existsSync('../media'))fs.cpSync('../media','dist/media',{recursive:true,filter:path=>!studioFile.test(path.split('/').pop())})
@@ -824,7 +791,7 @@ export function build(local=false,sources,readPhoto=localPhoto){
   listed.filter(p=>p!==pin).slice(0,home.limit).map(recent).join('')+'</section>'+
   (extras?'<section>'+extras+'</section>':'')+'</div>'+(home.activity?activityBlock(entries,prefs.activityTitle):''))
  write('locked.html',versioned(head('Locked','Locked',local).replace('<head>',`<head><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'">`)+fs.readFileSync('locked-fragment.html','utf8').replace(/<a id="manage".*?<\/a>/,local?'$&':'<span id="manage" hidden></span>')+foot))
- page('notes',pages.notes.title,pageIntro(pages.notes)+'<div id="notesCollection"'+(pages.notes.showPosts?'':' hidden')+'>'+heading(pages.notes)+readingGuides(notes,view)+`<div class="flex filters"><input type="search" placeholder="제목, 본문, 과목 검색" aria-label="노트 검색"><select aria-label="과목"><option value="">모든 과목</option>${[...new Set(notes.map(p=>p.tag).filter(tag=>tag?.trim()))].sort().map(x=>'<option>'+e(x)+'</option>').join('')}</select><select id="order" aria-label="정렬"><option value="recent">최신순</option><option value="old">오래된순</option><option value="short">짧은 글부터</option></select><button id="favorites" aria-pressed="false" title="이 브라우저에 저장한 공개 글">책갈피</button><output aria-live="polite"></output></div><div class="topics" aria-label="주제별 보기"></div><section id="entries" data-ordered="${pages.notes.order.length>0}">${notes.map(row).join('')}</section></div>`,'Notes')
+ page('notes',pages.notes.title,pageIntro(pages.notes)+'<div id="notesCollection"'+(pages.notes.showPosts?'':' hidden')+'>'+heading(pages.notes)+readingGuides(notes,view,pages.notes.guides)+`<div class="flex filters"><input type="search" placeholder="제목, 본문, 과목 검색" aria-label="노트 검색"><select aria-label="과목"><option value="">모든 과목</option>${[...new Set(notes.map(p=>p.tag).filter(tag=>tag?.trim()))].sort().map(x=>'<option>'+e(x)+'</option>').join('')}</select><select id="order" aria-label="정렬"><option value="recent">최신순</option><option value="old">오래된순</option><option value="short">짧은 글부터</option></select><button id="favorites" aria-pressed="false" title="이 브라우저에 저장한 공개 글">책갈피</button><output aria-live="polite"></output></div><div class="topics" aria-label="주제별 보기"></div><section id="entries" data-ordered="${pages.notes.order.length>0}">${notes.map(row).join('')}</section></div>`,'Notes')
  page('research',pages.research.title,intro(pages.research.title,pages.research.intro)+projectGrid(research)+pageCopy(pages.research)+
   (studies.length?heading(pages.research)+studies.map(row).join(''):''),'Research')
  page('playground',pages.playground.title,pageIntro(pages.playground)+projectGrid(pages.playground.projects)+

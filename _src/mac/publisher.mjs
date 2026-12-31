@@ -198,7 +198,18 @@ function stage(pending,name,expected,bytes,unpin){
 // replace user-authored prose or links when a manuscript changes scope.
 export function dropPlacement(config,slug,replacement){
  let changed=false
+ const update=items=>replacement?[...new Set(items.map(value=>value===slug?replacement:value))]:items.filter(value=>value!==slug)
  if(config.pin===slug){config.pin=replacement||'';changed=true}
+ const notes=config.pages?.notes
+ if(Array.isArray(notes?.guides)){
+  notes.guides=notes.guides.filter(group=>{
+   if(!group.posts.includes(slug))return true
+   group.posts=update(group.posts)
+   changed=true
+   // Discard the heading too if this was the group's last public post.
+   return group.posts.length>0
+  })
+ }
  for(const page of Object.values(config.pages||{})){
   if(page.captions&&Object.hasOwn(page.captions,slug)){
    if(replacement)page.captions[replacement]=page.captions[slug]
@@ -207,7 +218,7 @@ export function dropPlacement(config,slug,replacement){
   }
   for(const key of ['order','hidden']){
    if(!Array.isArray(page[key])||!page[key].includes(slug))continue
-   page[key]=replacement?[...new Set(page[key].map(value=>value===slug?replacement:value))]:page[key].filter(value=>value!==slug)
+   page[key]=update(page[key])
    changed=true
   }
  }
@@ -215,6 +226,9 @@ export function dropPlacement(config,slug,replacement){
 }
 export function checkPlacements(config,isPublished){
  if(config.pin&&!isPublished(config.pin))stop('공개 글만 고정할 수 있어요.')
+ for(const group of config.pages?.notes?.guides||[]){
+  if(!group.posts.every(isPublished))stop('페이지 · 추천 학습 순서에 공개되지 않은 글이 있어요. 해당 글을 빼거나 먼저 공개 발행하세요.')
+ }
  for(const page of Object.values(config.pages||{})){
   if(![...(page.order||[]),...(page.hidden||[]),...Object.keys(page.captions||{})].every(isPublished)){
    stop('페이지 · 목록에 공개되지 않은 글이 있어요. 해당 글을 빼거나 먼저 공개 발행하세요.')
