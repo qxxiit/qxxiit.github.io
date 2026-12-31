@@ -611,7 +611,7 @@ final class ManuscriptTab: NSObject, WKNavigationDelegate, WKScriptMessageHandle
         guard let cmd = message.body as? [String:Any],let action = cmd["action"] as? String else {return}
         let key = cmd["key"] as? String ?? (cmd["input"] as? [String:Any])?["key"] as? String
         switch action {
-        case "studyPDFOpen","studyPDFPage","studyPDFClose":
+        case "studyPDFOpen","studyPDFPage","studyPDFClose","studyPDFFormula","studyPDFCrop","studyPDFRescan":
             studyImport.handle(cmd) { [weak self] result in self?.deliver(result) }
             return
         case "studySummary":

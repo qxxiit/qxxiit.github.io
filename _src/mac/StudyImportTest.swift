@@ -2,6 +2,9 @@
 import Foundation
 import PDFKit
 import AppKit
+StudyTablesTest.run()
+precondition(StudyFormula.candidate("$2\\pi$") == "2\\pi")
+precondition(StudyFormula.candidate("?")==nil && StudyFormula.candidate("\\href{x}{y}")==nil)
 let url=URL(fileURLWithPath:CommandLine.arguments[1])
 let raw=NSMutableData()
 var box=CGRect(x:0,y:0,width:580,height:750)
@@ -47,12 +50,25 @@ let token=info["token"] as! String
 precondition(info["total"] as? Int==2)
 precondition(call("studyPDFPage",["token":"invalid","number":1])["ok"] as? Bool==false)
 precondition(call("studyPDFPage",["token":token,"number":3])["ok"] as? Bool==false)
+for invalid in [[0.0,0.1,0.0,0.5],[0.8,0.8,0.9,0.9],[-0.1,0.1,0.5,0.6]] {
+ precondition(call("studyPDFCrop",["token":token,"number":1,"box":invalid])["ok"] as? Bool==false)
+}
+let crop=call("studyPDFCrop",["token":token,"number":1,"box":[0.05,0.10,0.70,0.08]])["value"] as! String
+precondition(crop.hasPrefix("data:image/jpeg;base64,"))
 for i in 1...2{
  let page=call("studyPDFPage",["token":token,"number":i])["value"] as! [String:Any]
  let text=page["layer"] as! String
  let ocr=page["ocr"] as! String
  print("page \(i), OCR characters \(ocr.count), layer \(text)")
- if i==1{precondition(text.contains("Linear algebra")&&text.contains("Preview text box"))}
+ let layout=page["layout"] as! [String:Any]
+ if i==1{
+   precondition(text.contains("Linear algebra")&&text.contains("Preview text box"))
+   let notes=layout["notes"] as! [[String:Any]]
+   let b=notes[0]["box"] as! [CGFloat]
+   precondition(notes.count==1 && abs(b[1]-0.24)<0.001 && abs(b[0]-35.0/580)<0.001)
+   precondition(layout["hidden"] as? Bool==false)
+ }
+ if i==2 && ocr.isEmpty {precondition(layout["ocrFailed"] as? Bool==true || (layout["vision"] as! [Any]).isEmpty)}
  let data=Data(base64Encoded:String((page["image"] as! String).split(separator:",")[1]))!
  let bitmap=NSBitmapImageRep(data:data)!
  precondition(bitmap.pixelsHigh==1700)

@@ -1095,6 +1095,26 @@ test('Full publishing cycle against isolated Git with no network or account',asy
     const content=blob(path)
     for(const marker of [title,privateRow.publication.fingerprint,'reflectedAt','checkedAt'])assert.ok(!content.includes(marker),path)
    }
+   // Simulate a locked draft from before receipts. Its deployed bytes are
+   // verifiable, but there is no matching editable revision on this Mac.
+   const path=join(src,'.private/studio/drafts',key+'.json')
+   const legacy=JSON.parse(fs.readFileSync(path,'utf8'))
+   delete legacy.release
+   legacy.draft=true
+   legacy.body='New local text'
+   fs.writeFileSync(path,JSON.stringify(legacy))
+   const uncomparable=await check()
+   assert.equal(uncomparable.publication.result,'match')
+   assert.equal(uncomparable.publication.different,null)
+   assert.equal(publicationStatus(uncomparable),'modified')
+   assert.equal(publicationView(uncomparable).canRetry,false)
+   await commitScope(key,uncomparable.rev,pass)
+   assert.equal(publicationStatus(await check()),'uploading')
+   deployed=head()
+   const republished=await check()
+   assert.equal(republished.publication.different,false)
+   assert.equal(publicationStatus(republished),'published')
+   assert.equal(publicationView(await row()).notice,'')
   })
   for(const file of fs.readdirSync('.private/studio/drafts')){
    const data=fs.readFileSync('.private/studio/drafts/'+file)

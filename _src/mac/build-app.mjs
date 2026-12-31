@@ -18,7 +18,7 @@ const machine=process.arch==='arm64'?'arm64':'x86_64'
 const swift=['-swift-version','5','-module-cache-path',path.join(os.tmpdir(),'qx-swift-mod-cache'),'-target',machine+'-apple-macosx14.0']
 try{
  for(const f of [bin,ui,path.join(engine,'mac')])fs.mkdirSync(f,{recursive:true})
- run('/usr/bin/swiftc',...swift,'mac/WindowSessions.swift','mac/TabStrip.swift','mac/EditorWindow.swift','mac/StudyImport.swift','mac/Main.swift','-o',path.join(bin,'QxxiitEditor'))
+ run('/usr/bin/swiftc',...swift,'mac/WindowSessions.swift','mac/TabStrip.swift','mac/EditorWindow.swift','mac/StudyImport.swift','mac/StudyLayout.swift','mac/StudyTables.swift','mac/StudyFormula.swift','mac/Main.swift','-o',path.join(bin,'QxxiitEditor'))
  const icon=path.join(dir,'Qxxiit.iconset')
  fs.mkdirSync(icon)
  run('/usr/bin/swiftc',...swift,'mac/Icon.swift','-o',path.join(dir,'icon'))
@@ -34,7 +34,7 @@ try{
  buildEditorUI(ui)
  run(process.execPath,'--check',path.join(ui,'bundle.js'))
  const esc=v=>v.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
- const info={CFBundleExecutable:'QxxiitEditor',CFBundleName:'Qxxiit Editor',CFBundleDisplayName:'Qxxiit Editor',CFBundleIdentifier:'io.github.qxxiit.editor',CFBundleVersion:'31',CFBundleShortVersionString:'2.13.0',NSDocumentsFolderUsageDescription:'블로그 원고와 티스토리 백업을 읽고 편집한 초안을 이 Mac에 저장합니다.',CFBundlePackageType:'APPL',CFBundleIconFile:'Qxxiit.icns',LSMinimumSystemVersion:'14.0',NSPrincipalClass:'NSApplication',WorkspacePath:process.cwd()}
+ const info={CFBundleExecutable:'QxxiitEditor',CFBundleName:'Qxxiit Editor',CFBundleDisplayName:'Qxxiit Editor',CFBundleIdentifier:'io.github.qxxiit.editor',CFBundleVersion:'32',CFBundleShortVersionString:'2.13.1',NSDocumentsFolderUsageDescription:'블로그 원고와 티스토리 백업을 읽고 편집한 초안을 이 Mac에 저장합니다.',CFBundlePackageType:'APPL',CFBundleIconFile:'Qxxiit.icns',LSMinimumSystemVersion:'14.0',NSPrincipalClass:'NSApplication',WorkspacePath:process.cwd()}
  info.EditorFaces=richFonts.map(f=>['system-ui','monospace','serif','sans-serif'].includes(f)?'':f).join('|')
  fs.writeFileSync(path.join(root,'Info.plist'),'<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>'+Object.entries(info).map(([k,v])=>'<key>'+k+'</key><string>'+esc(v)+'</string>').join('')+'<key>NSHighResolutionCapable</key><true/></dict></plist>')
  run('/usr/bin/codesign','--force','--sign','-','--timestamp=none',path.dirname(root))

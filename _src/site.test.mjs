@@ -21,6 +21,7 @@ function fixture(t,withFigures=false){
  home.pin='';home.limit=6;home.homepage.cvEmail=''
  home.studio=structuredClone(defaultStudio);home.cover=0
  home.cv='**[Research example](https://example.org/paper)** · Author · Dec 2026  \nDetails.\n\n**Study** · Speaker · Nov 2026  \nDetails.\n\n**Club** · Member · 2025–present  \nDetails.\n\n**Unknown** · No date'
+ home.cv+='\n\n**English** · Example language exam 123/456'
  home.pages.about.subject='Life'
  home.pages.about.hidden=['excluded']
  home.pages.about.order=[]
@@ -88,6 +89,10 @@ test('Dates, display aliases, source context and search labels survive a full bu
  const timeline=about.split('id="archive"')[1].split('</ol>')[0]
  assert.deepEqual(Array.from(timeline.matchAll(/<time datetime="([^"]+)"/g),m=>m[1]),['2026-12','2026-11-12','2026-11','2025'])
  assert.doesNotMatch(timeline,/Unknown|Not on timeline/)
+ assert.match(read('cv.html'),/Example language exam 123\/456/)
+ for(const file of ['index.html','about.html','research.html','catalog.js','search.js','feed.xml']){
+  assert.doesNotMatch(read(file),/Example language exam|123\/456/,file)
+ }
  assert.match(timeline,/Research example/)
  assert.match(timeline,/티스토리 Book Club/)
  assert.match(read('tistory-38.html'),/class="archiveNote"/)

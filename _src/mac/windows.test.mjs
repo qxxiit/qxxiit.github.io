@@ -752,6 +752,31 @@ test('Unpublished filter, VoiceOver labels, deployment retry and the tab use the
  assert.equal(last('activeDocument').publication.label,'Published')
 })
 
+test('A verified deployment without a comparison baseline leaves the draft in the unpublished list',async()=>{
+ const p={...doc('A'),live:true,liveVisibility:'private',publication:{different:null,result:'waiting'}}
+ const {get,row,last,respond,win}=await editor('A',{items:[p],opened:p})
+ const retry=()=>get('items').children.find(b=>b.dataset.recheck==='A')
+ const pending=get('libraryPending')
+ const check=retry().onclick()
+ respond('checkPublications',{items:[{key:'A',rev:1,publication:{
+  different:null,result:'match',checkedAt:Date.now(),lastMatch:true
+ }}]})
+ await check
+ assert.equal(retry(),undefined)
+ assert.equal(pending.textContent,'안 올린 글 1편')
+ pending.onclick()
+ assert.equal(row('A').children[1].children[1].textContent,'수정됨')
+ assert.equal(row('A').children[1].children[2].textContent,'이전 발행본과 비교할 수 없음')
+ assert.match(row('A').getAttribute('aria-description'),/이전 발행본과 비교할 수 없음/)
+ assert.equal(last('activeDocument').publication.state,'modified')
+ win.navigator={onLine:false};win.fire('offline')
+ assert.equal(retry(),undefined)
+ assert.match(last('activeDocument').publication.detail,/이전 발행본과 비교할 수 없음 .*오프라인 .*마지막 확인 발행됨/)
+ win.editorLanguage='en';win.publicationLanguageChanged()
+ assert.equal(pending.textContent,'1 unpublished')
+ assert.match(row('A').getAttribute('aria-description'),/Cannot compare with the previous published version/)
+})
+
 test('A local edit stays unpublished in the tab and sidebar when a previous deployment is retried',async()=>{
  const now=Date.now(),receipt={sentAt:now-publicationHelpers.deploymentWait-1,different:false,result:'waiting'}
  const p={...publicDoc('A'),publication:receipt}

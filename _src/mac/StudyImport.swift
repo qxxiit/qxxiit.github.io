@@ -14,48 +14,21 @@ final class StudyImport {
     private var pdf: PDFDocument?
     private var token: String?
     static let maxBytes = 48_000_000
-    static func page(_ page:PDFPage, number:Int) -> [String:Any]? {
-        let bounds = page.bounds(for:.cropBox)
-        let side = max(bounds.width,bounds.height)
-        guard side.isFinite, side>0, min(bounds.width,bounds.height)>0, side<=100000 else {return nil}
-        let scale = 1700 / side
-        let rotated = page.rotation % 180 != 0
-        let w = max(1,Int((rotated ? bounds.height : bounds.width)*scale))
-        let h = max(1,Int((rotated ? bounds.width : bounds.height)*scale))
-        guard let ctx = CGContext(data:nil,width:w,height:h,bitsPerComponent:8,bytesPerRow:0,
-          space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue) else {return nil}
-        ctx.setFillColor(gray:1,alpha:1)
-        ctx.fill(CGRect(x:0,y:0,width:w,height:h))
-        ctx.scaleBy(x:scale,y:scale)
-        page.displaysAnnotations = true
-        page.draw(with:.cropBox,to:ctx)
-        guard let bitmap = ctx.makeImage() else {return nil}
-        let data = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(data,UTType.jpeg.identifier as CFString,1,nil) else {return nil}
+    static func jpeg(_ bitmap:CGImage)->String? {
+        let data=NSMutableData()
+        guard let dest=CGImageDestinationCreateWithData(data,UTType.jpeg.identifier as CFString,1,nil) else {return nil}
         CGImageDestinationAddImage(dest,bitmap,[kCGImageDestinationLossyCompressionQuality:0.84] as CFDictionary)
         guard CGImageDestinationFinalize(dest) else {return nil}
-        var lines = [String]()
-        if let text = page.string?.trimmingCharacters(in:.whitespacesAndNewlines), !text.isEmpty {
-            lines.append(text)
-        }
-        // Preview text boxes can be independent of the selectable text layer.
-        for annotation in page.annotations where annotation.shouldDisplay && annotation.type == "FreeText" {
-            if let value = annotation.contents?.trimmingCharacters(in:.whitespacesAndNewlines),
-                !value.isEmpty { lines.append(value) }
-        }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.recognitionLanguages = ["ko-KR","en-US"]
-        request.usesLanguageCorrection = true
-        var recognized = [String]()
-        do {
-            try VNImageRequestHandler(cgImage:bitmap,options:[:]).perform([request])
-            for result in request.results ?? [] {
-                if let line = result.topCandidates(1).first?.string { recognized.append(line) }
-            }
-        } catch { /* The page image and selectable text remain available. */ }
-        return ["number":number, "image":"data:image/jpeg;base64,"+data.base64EncodedString(),
-                "layer":lines.joined(separator:"\n"), "ocr":recognized.joined(separator:"\n")]
+        return "data:image/jpeg;base64,"+data.base64EncodedString()
+    }
+    static func page(_ page:PDFPage, number:Int) -> [String:Any]? {
+        guard let layout=StudyLayout(page),let bitmap=layout.render(side:1700),
+              let image=jpeg(bitmap) else {return nil}
+        let text=page.string?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+        guard var value=layout.analyze(bitmap,text:text) else {return ["oversize":true]}
+        value["number"]=number
+        value["image"]=image
+        return value
     }
     func handle(_ cmd:[String:Any], reply:@escaping ([String:Any])->Void) {
         guard let id = cmd["id"] as? Int, let action = cmd["action"] as? String else {return}
@@ -87,7 +60,30 @@ final class StudyImport {
                     self.pdf=nil; self.token=nil; done(true); return
                 }
                 guard let n=cmd["number"] as? Int,n>0,n<=doc.pageCount,
-                      let page=doc.page(at:n-1),let value=Self.page(page,number:n) else {fail("pdfPage");return}
+                      let page=doc.page(at:n-1) else {fail("pdfPage");return}
+                if ["studyPDFFormula","studyPDFCrop","studyPDFRescan"].contains(action) {
+                    guard let box=cmd["box"] as? [Double],box.count==4,box.allSatisfy({$0.isFinite && $0>=0 && $0<=1}),
+                          box[2]>0,box[3]>0,let layout=StudyLayout(page) else {fail("pdfPage");return}
+                    let rect=CGRect(x:box[0],y:box[1],width:box[2],height:box[3])
+                    guard let image=layout.render(side:1400,region:rect) else {fail("pdfPage");return}
+                    if action=="studyPDFFormula" {
+                        StudyFormula.suggest(image) { done($0 ?? "") }
+                    } else if action=="studyPDFRescan" {
+                        // The full-page pass uses linguistic correction. On a
+                        // small technical region compare a literal second pass.
+                        let request=VNRecognizeTextRequest()
+                        request.recognitionLevel = .accurate
+                        request.recognitionLanguages=["ko-KR","en-US"]
+                        request.usesLanguageCorrection=false
+                        do {
+                            try VNImageRequestHandler(cgImage:image,options:[:]).perform([request])
+                            let lines=(request.results ?? []).compactMap{$0.topCandidates(1).first?.string}
+                            done(String(lines.joined(separator:"\n").prefix(8192)))
+                        } catch {fail("pdfPage")}
+                    } else if let encoded=Self.jpeg(image) {done(encoded)} else {fail("pdfPage")}
+                    return
+                }
+                guard action=="studyPDFPage",let value=Self.page(page,number:n) else {fail("pdfPage");return}
                 guard let layer=value["layer"] as? String, layer.utf8.count<=2_000_000,
                       let ocr=value["ocr"] as? String, ocr.utf8.count<=2_000_000 else {fail("pdfTextSize");return}
                 done(value)

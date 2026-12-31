@@ -28,7 +28,9 @@ export function publicationStatus(p,now=Date.now()){
  const m=p.publication||{}
  if(m.failed)return 'failed'
  if(!p.live)return 'draft'
- if(m.different)return 'modified'
+ // A match verifies the deployed file. Another Pages check cannot recover
+ // a missing local baseline, so keep the draft visible as unpublished.
+ if(m.different||(m.result==='match'&&m.different===null))return 'modified'
  if(m.result==='match'&&m.different===false&&!m.offline)return 'published'
  return pendingDeployment(m,now)??(m.different===null?'check':'unknown')
 }
@@ -51,6 +53,7 @@ export function publicationView(p,english=false,disconnected=false,now=Date.now(
   (english?' · Blog updated ':' · 블로그 반영 ')+time(m.reflectedAt)
  const previous=p.live&&m.different?pendingDeployment(m,now):undefined
  const notes=[]
+ if(state==='modified'&&m.different===null)notes.push(english?'Cannot compare with the previous published version':'이전 발행본과 비교할 수 없음')
  if(previous==='check')notes.push(english?'Check previous deployment':'이전 버전 배포 확인 필요')
  else if(previous&&offline)notes.push(english?'Previous deployment unverified':'이전 버전 배포 미확인')
  else if(previous)notes.push(english?'Previous version deploying':'이전 버전 배포 중')

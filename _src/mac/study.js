@@ -1,3 +1,4 @@
+import {studyBlocks,studyRows} from './study-layout.js'
 import {validateRich} from '../assets/rich.mjs'
 
 // Source images are ordinary manuscript images only if explicitly kept.
@@ -8,11 +9,17 @@ export function studyDraft(name,pages,english=false){
   const title=(english?'Page ':'필기 ')+page.number+(english?'':'쪽')
   if(!Number.isSafeInteger(page.number)||page.number<1)throw Error('pdfPage')
   const text=page.text.trim().replace(/\r\n?/g,'\n').replace(/\0/g,'')
-  if(!page.keep&&!text)throw Error('pdfEmpty')
+  if(!page.keep&&!text&&page.active!=='review')throw Error('pdfEmpty')
   children.push({tag:'h2',children:[title]})
   if(page.keep){
    if(!/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(page.image))throw Error('pdfPage')
    children.push({tag:'p',children:[{tag:'img',src:page.image,width:100,alt:page.alt.trim().slice(0,500)||title}]})
+  }
+  if(page.active==='review'){
+   const blocks=studyBlocks(page,title)
+   if(!blocks.length&&!page.keep)throw Error('pdfEmpty')
+   children.push(...blocks)
+   continue
   }
   for(const paragraph of text.split(/\n{2,}/)){
    const parts=paragraph.split('\n').flatMap((line,i)=>i?[{tag:'br'},line]:[line])
@@ -27,6 +34,7 @@ export function studyDraft(name,pages,english=false){
 const studyText=(ko,en)=>window.editorLanguage==='en'?en:ko
 function studyProblem(code){
  const messages={
+  pdfReview:['미확인 영역을 확인하거나 원본 포함을 켜세요.','Review pending regions or keep the source image.'],
   pdfTextSize:['한 쪽의 텍스트가 2MB를 넘습니다. PDF 페이지를 나눠 주세요.','One page exceeds 2 MB of text. Split the PDF page first.'],
   pdfInvalid:['PDF를 읽지 못했어요. Goodnotes에서는 PDF로 내보내세요.','Cannot open this PDF. Export your Goodnotes file as PDF first.'],
   pdfLocked:['암호로 잠긴 PDF입니다. 잠금이 해제된 사본을 선택하세요.','Choose an unlocked PDF.'],
@@ -74,30 +82,84 @@ function reviewStudy(name,{token,total},commit){
    const text=qxEl('textarea'),img=qxEl('img'),keep=qxInput('',{type:'checkbox',checked:true})
    const alt=qxInput('',{maxLength:500,placeholder:t('그림의 핵심 내용을 설명하세요','Describe the illustration')})
    const cached=edits.get(data.number)
-   const page={number:data.number,image:data.image,text:cached?.text??(data.layer||data.ocr),keep:cached?.keep??true,alt:cached?.alt??''}
+   const rows=cached?.rows??studyRows(data.layout)
+   const variants=cached?.variants||{layer:data.layer,ocr:data.ocr}
+   const choices=[]
+   if(rows.length)choices.push(['review',t('원본 대조','Review')])
+   if(data.layer)choices.push(['layer',t('PDF 텍스트','PDF text')])
+   if(data.ocr&&data.ocr.trim()!==data.layer.trim())choices.push(['ocr',t('이미지 인식','OCR')])
+   const useful=data.layout?.hidden||data.layout?.tables?.length||data.layout?.notes?.length||!data.layer
+   const initial=rows.length&&useful?'review':data.layer?'layer':'ocr'
+   const page={number:data.number,image:data.image,keep:true,alt:'',active:initial,rows,variants,...cached}
+   page.text=variants[page.active]||''
    pages.push(page)
    keep.checked=page.keep;alt.disabled=!page.keep;alt.value=page.alt
-   const variants=cached?.variants||{layer:data.layer,ocr:data.ocr}
-   let active=cached?.active||'layer'
-   const remember=()=>edits.set(data.number,{text:page.text,alt:page.alt,keep:page.keep,active,variants})
+   const remember=()=>edits.set(data.number,{alt:page.alt,keep:page.keep,active:page.active,rows,variants,index:page.index,accept:page.accept})
    img.src=page.image;img.alt=label;img.loading='lazy'
-   const enlarge=qxAction('',()=>{img.classList.toggle('large');enlarge.setAttribute('aria-pressed',String(img.classList.contains('large')))},'studyImage')
-   enlarge.append(img);enlarge.setAttribute('aria-label',t('원본 확대 또는 축소 ','Toggle original size — ')+label)
+   const marker=qxEl('span','studyMarker')
+   marker.hidden=true
+   const sheet=qxEl('div','studySheet',img,marker)
+   // Scroll the source pane only. Moving the whole dialog here would also
+   // move the field where the user is typing the correction.
+   const revealMarker=()=>requestAnimationFrame(()=>{
+    if(marker.hidden||!marker.isConnected||!img.naturalWidth)return
+    const bounds=enlarge.getBoundingClientRect(),mark=marker.getBoundingClientRect()
+    if(mark.top<bounds.top||mark.bottom>bounds.bottom)
+     enlarge.scrollTop+=mark.top-bounds.top-Math.max(0,(bounds.height-mark.height)/2)
+    if(mark.left<bounds.left||mark.right>bounds.right)
+     enlarge.scrollLeft+=mark.left-bounds.left-Math.max(0,(bounds.width-mark.width)/2)
+   })
+   img.onload=revealMarker
+   const zoom=qxAction(t('확대','Zoom in'),()=>{
+    const large=sheet.classList.toggle('large')
+    zoom.textContent=large?t('축소','Zoom out'):t('확대','Zoom in')
+    zoom.setAttribute('aria-pressed',String(large))
+    revealMarker()
+   })
+   zoom.setAttribute('aria-label',label+t(' 원본 확대 또는 축소',' toggle original size'))
+   const enlarge=qxEl('div','studyImage',sheet)
+   enlarge.tabIndex=0
+   const highlight=box=>{
+    marker.hidden=!box
+    if(!box)return
+    const [x,y,w,h]=box.map(value=>value*100+'%')
+    Object.assign(marker.style,{left:x,top:y,width:w,height:h})
+    revealMarker()
+   }
    const note=qxEl('div','studyEdit')
    const heading=qxEl('strong','',label)
-   text.value=page.text;text.placeholder=t('인식한 글이 없으면 여기에 직접 쓰세요.','No recognized text. Write here.')
+   text.placeholder=t('인식한 글이 없으면 여기에 직접 쓰세요.','No recognized text. Write here.')
    text.setAttribute('aria-label',label+t(' 편집본',' edited text'))
-   text.oninput=()=>{page.text=text.value;remember()}
+   text.oninput=()=>{variants[page.active]=page.text=text.value;remember()}
    alt.oninput=()=>{page.alt=alt.value;remember()}
-   keep.onchange=()=>{page.keep=keep.checked;alt.disabled=!page.keep;remember()}
-   const row=qxRow(heading)
-   if(data.layer&&data.ocr&&data.layer.trim()!==data.ocr.trim()){
-    const choice=qxChoices([['layer',t('PDF 텍스트','PDF text')],['ocr',t('이미지 인식','OCR')]],active,next=>{
-     variants[active]=text.value;active=next;page.text=text.value=variants[next];remember()
-    })
+   const row=qxRow(heading,zoom)
+   const panel=qxEl('div','studyPanel')
+   let review
+   const select=next=>{
+    page.active=next
+    page.text=text.value=variants[next]||''
+    if(next==='review')review=studyReview(page,data.layout,token,label,t,remember,highlight)
+    else {review=null;highlight(null)}
+    panel.replaceChildren(next==='review'?review.view:text)
+    remember()
+   }
+   img.onclick=e=>{
+    if(!review){zoom.click();return}
+    const rect=img.getBoundingClientRect()
+    const x=(e.clientX-rect.left)/rect.width,y=(e.clientY-rect.top)/rect.height
+    const targets=rows.map(({box:[l,u,w,h]},index)=>({index,area:w*h,inside:x>=l-.006&&x<=l+w+.006&&y>=u-.004&&y<=u+h+.004}))
+     .filter(item=>item.inside).sort((a,b)=>a.area-b.area)
+    if(targets.length)review.show(targets[0].index)
+    else zoom.click()
+   }
+   keep.onchange=()=>{page.keep=keep.checked;alt.disabled=!page.keep;review?.refresh();remember()}
+   if(choices.length>1){
+    const choice=qxChoices(choices,page.active,select)
     choice.setAttribute('aria-label',label+t(' 텍스트 선택',' text source'));row.append(choice)
-   }else row.append(qxHint(data.layer?t('PDF 텍스트','PDF text'):data.ocr?t('이미지 인식','OCR'):t('원본만 인식됨','Image only')))
-   note.append(row,text,qxEl('label','studyKeep',keep,t('원본 이미지도 본문에 포함','Keep original image in draft')),qxLabel(t('대체 설명','Alt text'),alt))
+   }else row.append(qxHint(choices[0]?.[1]||t('원본만 인식됨','Image only')))
+   if(data.layout?.ocrFailed)row.append(qxHint(t('이미지 인식 불가','OCR unavailable')))
+   select(page.active)
+   note.append(row,panel,qxEl('label','studyKeep',keep,t('원본 이미지도 본문에 포함','Keep original image in draft')),qxLabel(t('대체 설명','Alt text'),alt))
    pageList.append(qxEl('section','studyPage',enlarge,note))
   }
   function reset(){save.disabled=true;pages.length=0;pageList.replaceChildren();status.textContent=''}
@@ -124,8 +186,8 @@ function reviewStudy(name,{token,total},commit){
   dialog.oncancel=e=>{e.preventDefault();if(!savingStudy)finish(null)}
   dialog.setAttribute('aria-label',t('필기 PDF 가져오기','Import PDF notes'))
   content.append(qxRow(qxLabel(t('시작 쪽','From'),from),qxLabel(t('끝 쪽','To'),to),qxHint(t('전체 '+total+'쪽',total+' pages')),read),
-   qxHint(t('원본에는 그림과 주석이 포함됩니다. PDF의 가려진 글자도 추출될 수 있어요. 발행 전 원본과 텍스트를 확인하세요.',
-   'Images include annotations. PDF text may include hidden content. Review both before publishing.')),pageList)
+   qxHint(t('원본 대조에서 글자나 표를 누르면 해당 영역으로 이동합니다. 가려진 글자와 개인정보를 발행 전에 확인하세요.',
+   'In Review, click a line or table on the original to inspect it. Check for hidden text and personal details before publishing.')),pageList)
   dialog.append(qxEl('div','ix-head',qxEl('h2','',t('필기 PDF 가져오기','Import PDF notes'))),content,qxEl('div','ix-foot',status,cancel,save))
   document.body.append(dialog);dialog.showModal();read.focus()
  })
