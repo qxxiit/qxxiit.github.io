@@ -6,6 +6,59 @@ import {encrypt,decrypt} from './assets/decrypt.mjs'
 import {render} from './render.mjs'
 import {reserveImageSizes} from './build.mjs'
 
+function activityAt(instant,dates){
+ const source=readFileSync('assets/reader.js','utf8')
+ const catalog=dates.map((date,i)=>({slug:'p'+i,url:'p'+i+'.html',date,title:'Post '+i}))
+ const copyright={textContent:'© 2026 qxxiit'},hint={},days=[]
+ const select={options:[],add({value}){this.options.push(value);this.value??=value}}
+ const chart={
+  parentElement:{clientWidth:320},append(day){days.push(day)},replaceChildren(){days.length=0},
+  querySelectorAll:()=>days.filter(day=>day.className==='day filled')
+ }
+ const elements={'footer.wrap':{querySelector:()=>copyright},'.calendar':chart,'#yearChoice':select,'.dayHint':hint}
+ vm.runInNewContext(source.slice(0,source.indexOf('// Only a deliberate bookmark')),{
+  Date:class extends Date{static now(){return Date.parse(instant)}},
+  document:{querySelectorAll:()=>[],createElement:()=>({style:{},dataset:{},setAttribute(){},offsetLeft:0})},
+  q:selector=>elements[selector],Option:class{constructor(label,value){this.value=value}},
+  window:{catalog},location:{pathname:'/index.html'},matchMedia:()=>({}),readingTime:()=>1
+ })
+ return {select,hint,copyright,links:()=>chart.querySelectorAll().map(day=>day.href)}
+}
+
+test('Korean New Year advances the footer but keeps activity on the last year with posts until the first new post',()=>{
+ const posts=['2025-04-03','2026-12-30','2024-02-01']
+ const eve=activityAt('2026-12-31T23:59:59+09:00',posts)
+ assert.equal(eve.select.value,'2026')
+ assert.equal(eve.copyright.textContent,'© 2026 qxxiit')
+
+ const jan=activityAt('2027-01-01T00:00:00+09:00',posts)
+ assert.deepEqual(jan.select.options,['2027','2026','2025','2024'])
+ assert.equal(jan.select.value,'2026')
+ assert.deepEqual(jan.links(),['notes.html?date=2026-12-30'])
+ assert.equal(jan.copyright.textContent,'© 2026–2027 qxxiit')
+ jan.select.value='2027';jan.select.onchange()
+ assert.equal(jan.hint.textContent,'2027 · 0 posts on 0 days')
+ jan.select.value='2025';jan.select.onchange()
+ assert.deepEqual(jan.links(),['notes.html?date=2025-04-03'])
+ assert.equal(jan.copyright.textContent,'© 2026–2027 qxxiit')
+
+ const first=activityAt('2027-01-01T12:00:00+09:00',[...posts,'2027-01-01'])
+ assert.equal(first.select.value,'2027')
+ assert.equal(first.hint.textContent,'2027 · 1 post on 1 day')
+ assert.deepEqual(first.links(),['notes.html?date=2027-01-01'])
+ assert.equal(first.copyright.textContent,'© 2026–2027 qxxiit')
+})
+
+test('Activity skips empty years and future dates, falling back to the current year for an empty blog',()=>{
+ const instant='2029-03-01T00:00:00+09:00'
+ const gap=activityAt(instant,['2026-12-31','2030-01-01','2025-01-01'])
+ assert.equal(gap.select.value,'2026')
+ assert.equal(gap.copyright.textContent,'© 2026–2029 qxxiit')
+ const empty=activityAt(instant,[])
+ assert.deepEqual(empty.select.options,['2029'])
+ assert.equal(empty.hint.textContent,'2029 · 0 posts on 0 days')
+})
+
 test('Reading progress starts at zero and tracks the remaining distance after reflow',()=>{
  const source=readFileSync('assets/reader.js','utf8')
  const code=source.slice(source.indexOf('function readingProgress('),source.indexOf('function articleTools('))

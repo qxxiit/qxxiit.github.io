@@ -687,7 +687,8 @@ const articles=(window.catalog||[]).filter(x=>x.slug&&x.url===x.slug+'.html')
 const postAt=url=>articles.find(p=>p.url===url)
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
 const current=postAt(location.pathname.split('/').pop())
-const todayKR=()=>new Date(Date.now()+32400000).toISOString().slice(0,10)
+const todayKR=new Date(Date.now()+32400000).toISOString().slice(0,10)
+const yearKR=todayKR.slice(0,4)
 const mins=p=>p.minutes||readingTime(p.text||'')
 window.qxxiitReadingTime=readingTime
 const shades=['brick','teal','gold','indigo','plum','blue']
@@ -711,6 +712,8 @@ function tint(element,tag){
  element.classList.add('course',shades[n%shades.length])
 }
 const footer=q('footer.wrap')
+const copyright=footer?.querySelector('span')
+if(copyright&&yearKR>'2026')copyright.textContent=copyright.textContent.replace('2026','2026–'+yearKR)
 footer?.lastElementChild?.before(go('cv.html','CV'),go('feed.xml','RSS'))
 if(q('#printCV'))q('#printCV').onclick=()=>window.print()
 if(q('.hero')){
@@ -734,11 +737,18 @@ function decorateRow(a,p){
 }
 for(const a of all('a.row'))decorateRow(a,postAt(a.getAttribute('href')))
 if(q('.calendar')){
- const chart=q('.calendar'),yearChoice=q('#yearChoice'),hint=q('.dayHint'),today=todayKR()
+ const chart=q('.calendar'),yearChoice=q('#yearChoice'),hint=q('.dayHint')
  const dates=new Map()
- for(const p of articles){if(!dates.has(p.date))dates.set(p.date,[]);dates.get(p.date).push(p)}
- const years=[...new Set([today.slice(0,4),...articles.map(p=>p.date.slice(0,4))])].sort().reverse()
- for(const y of years)yearChoice.add(new Option(y,y))
+ const years=new Set([yearKR])
+ let latest=''
+ for(const p of articles){
+  if(!dates.has(p.date))dates.set(p.date,[])
+  dates.get(p.date).push(p)
+  years.add(p.date.slice(0,4))
+  if(p.date<=todayKR&&p.date>latest)latest=p.date
+ }
+ for(const y of [...years].sort().reverse())yearChoice.add(new Option(y,y))
+ yearChoice.value=latest.slice(0,4)||yearKR
  function paintCalendar(){
   const year=Number(yearChoice.value),start=Date.UTC(year,0,1),offset=(new Date(start).getUTCDay()+6)%7
   const last=Date.UTC(year+1,0,1)
@@ -753,7 +763,7 @@ if(q('.calendar')){
    }
    const day=posts.length?go('notes.html?date='+key,'','day filled'):make('span','day')
    if(posts.length){days++;count+=posts.length}
-   day.dataset.level=key>today?'future':Math.min(4,posts.length)
+   day.dataset.level=key>todayKR?'future':Math.min(4,posts.length)
    const text=key+' · '+posts.length+(posts.length===1?' post':' posts')
    day.title=text+(posts.length?'\n'+posts.map(p=>p.title).join('\n'):'')
    if(posts.length)day.setAttribute('aria-label','View '+text)
