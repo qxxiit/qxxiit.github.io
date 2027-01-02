@@ -85,3 +85,34 @@ test('Local search excludes hidden drafts, pending lock changes, trash and unkno
   assert.deepEqual(fs.readdirSync('.private/studio').sort(),['drafts','trash'])
  }finally{process.chdir(cwd);fs.rmSync(root,{recursive:true,force:true})}
 })
+
+test('One truncated draft is reported by filename, kept intact and never silently used for publication',async t=>{
+ const cwd=process.cwd(),root=fs.mkdtempSync(join(tmpdir(),'qx-draft-recovery-'))
+ t.after(()=>{process.chdir(cwd);fs.rmSync(root,{recursive:true,force:true})})
+ const src=join(root,'repo','_src')
+ fs.mkdirSync(join(src,'posts'),{recursive:true})
+ process.chdir(src)
+ const send=desk(()=>{},join(root,'unused.git'))
+ const good=await send({action:'new'}),bad=await send({action:'new'})
+ const path='.private/studio/drafts/'+bad.key+'.json',original=fs.readFileSync(path)
+ const input={...good,visibility:'public',secret:false,body:'Surviving note',title:'Good'}
+ const {rev}=await send({action:'save',input})
+ for(const bytes of ['{"title":"NEVER PRINT THIS"', 'null', JSON.stringify({...bad,body:[],title:'NEVER PRINT THIS'})]){
+  fs.writeFileSync(path,bytes)
+  const result=await send({action:'list'})
+  assert.deepEqual(result.items.map(p=>p.key),[good.key])
+  assert.deepEqual(result.skipped,[bad.key+'.json'])
+  assert.doesNotMatch(JSON.stringify(result),/NEVER PRINT THIS/)
+  assert.equal((await send({action:'open',key:good.key})).body,input.body)
+  assert.deepEqual((await send({action:'linkIndex'})).map(row=>row.key),[good.key])
+  await assert.rejects(send({action:'publish',key:good.key,rev,confirmExposure:true}),/초안 파일/)
+  await assert.rejects(send({action:'open',key:bad.key}),/초안 파일/)
+  await assert.rejects(send({action:'save',input:bad}),/초안 파일/)
+  assert.equal(fs.readFileSync(path,'utf8'),bytes)
+ }
+ await send({action:'save',input:{...input,rev,title:'Still editable'}})
+ fs.writeFileSync(path,original)
+ const fixed=await send({action:'list'})
+ assert.deepEqual(fixed.skipped,[])
+ assert.equal(fixed.items.length,2)
+})

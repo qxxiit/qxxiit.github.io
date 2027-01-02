@@ -126,7 +126,8 @@ export function normalizeHome(value){
  const {motto,bio,cover,limit,pin,activity,cv}=value
  if(![motto,bio,pin,cv].every(x=>typeof x==='string')||!bio.trim()||!cv.trim()||motto.length>80||bio.length>200||cv.length>20000||!/^(?:[a-z0-9][a-z0-9-]{0,79})?$/.test(pin)||!Number.isInteger(cover)||cover<0||cover>99||!Number.isInteger(limit)||limit<3||limit>12||typeof activity!=='boolean')throw Error('Invalid homepage settings')
  const studio=normalizeStudio(value.studio)
- const selected=studio.art[cover]?.img?cover:Math.max(0,studio.art.findIndex(a=>a.img))
+ const eligible=a=>a?.img&&!a.wip
+ const selected=eligible(studio.art[cover])?cover:Math.max(0,studio.art.findIndex(eligible))
  return {motto:motto.trim(),bio,cover:selected,limit,pin,activity,cv,studio,pages:normalizePages(value.pages),homepage:homepage(value.homepage)}
 }
 export const loadHome=()=>normalizeHome(JSON.parse(fs.readFileSync(fs.existsSync('home.json')?'home.json':new URL('home.json',import.meta.url),'utf8')))

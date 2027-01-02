@@ -112,6 +112,12 @@ async function search(){
 }
 q('#find').onclick=()=>{menuOpen(false);dialog.showModal();input.focus();input.select();search()}
 dialog.querySelector('button').onclick=()=>dialog.close()
+function resultLink(ev){
+ if(ev.defaultPrevented||ev.button!==0||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return
+ return ev.target.closest('a[href]')
+}
+// A fragment link can navigate within the current page without unloading the dialog.
+results.onclick=ev=>{if(resultLink(ev))dialog.close()}
 input.oninput=search
 input.onkeydown=ev=>{
  if(ev.isComposing||ev.keyCode===229)return

@@ -90,10 +90,10 @@ const publicationReviewPanel=(()=>{
  }
  async function open(owner){
   const token=++request,rev=owner.rev||0,serial=version
-  review={kind:owner.live?'loading':'first'}
-  el('send').disabled=!!owner.live
+  review={kind:owner.pendingVisibility?'unavailable':owner.live?'loading':'first'}
+  el('send').disabled=review.kind==='loading'
   paint()
-  if(!owner.live)return
+  if(review.kind!=='loading')return
   let result
   try{result=await api('reviewPublication',{key:owner.key,rev})}catch{result=null}
   if(request!==token||!el('confirm').open||owner!==current)return

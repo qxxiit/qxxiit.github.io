@@ -11,6 +11,7 @@ import {decrypt} from '../assets/decrypt.mjs'
 import {openSource,sealSource} from '../post-source.mjs'
 import {desk} from './engine.mjs'
 import {publishHome} from './publisher.mjs'
+import {seedSiteAssets} from './site-fixture.mjs'
 import {fileDraft,portableRichFile,titleIdea} from './writing.mjs'
 
 const rich=(...children)=>JSON.stringify({v:1,children})
@@ -48,7 +49,7 @@ function fixture(t,imports=[]){
  fs.mkdirSync(join(src,'assets'))
  fs.mkdirSync(join(site,'assets'))
  for(const name of ['build.mjs','archive.mjs','render.mjs','home.mjs','post-source.mjs'])fs.copyFileSync(name,join(src,name))
- for(const name of fs.readdirSync('assets').filter(f=>f.endsWith('.mjs')||f==='reading-time.js'))fs.copyFileSync('assets/'+name,join(src,'assets',name))
+ seedSiteAssets(site)
  for(const name of ['assets/decrypt.mjs','assets/rich.mjs','assets/charts.mjs','assets/demo.mjs','assets/locked.js','assets/labs.js','render.mjs'])fs.copyFileSync(name,join(site,name))
  fs.writeFileSync(join(site,'protected-index.json'),'[]')
  fs.writeFileSync(join(src,'home.json'),JSON.stringify({motto:'Hello',bio:'Test',cv:'Test',pin:old,limit:5,cover:0,activity:true}))
@@ -83,6 +84,26 @@ function fixture(t,imports=[]){
  }
  return {blob,get,head,sourceKey,open,save,publish,trash,index,create,run,git,remote}
 }
+
+test('Publication rejects a newer reader or mismatched static bundle without changing the remote',async t=>{
+ const {run,git,head,remote,get}=fixture(t)
+ const {config,version}=await run({action:'home'})
+ const publish=()=>publishHome({...config,motto:'New text'},version,undefined,remote)
+ for(const file of ['_src/assets/reader.js','app.js','assets/main.css']){
+  const path=join('..',file),original=fs.readFileSync(path)
+  fs.appendFileSync(path,'\n/* updated */')
+  git('commit','-am','New asset')
+  git('push',remote,'master')
+  const before=head()
+  assert.throws(publish,file.startsWith('_src/')?/생성기/:/사이트 파일/)
+  assert.equal(head(),before)
+  fs.writeFileSync(path,original)
+  git('commit','-am','Matching asset')
+ }
+ git('push',remote,'master')
+ publish()
+ assert.match(get('index.html'),/app\.js\?v=[a-f0-9]{12}/)
+})
 
 test('A clean page cache follows a verified newer checkout without replacing a draft or writing on open',async t=>{
  const {run,git,remote}=fixture(t)

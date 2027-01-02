@@ -67,7 +67,7 @@ function enableGallery(){
    item.onkeydown=ev=>{if(['Enter',' '].includes(ev.key)){ev.preventDefault();item.click()}}
   }
  }
- for(const root of all('.prose')){
+ for(const root of all('.prose, #work-in-progress .studioArt')){
   wire(root)
   if(root.id==='lockedBody')new MutationObserver(()=>wire(root)).observe(root,{childList:true})
  }
@@ -106,4 +106,4 @@ function enableGallery(){
   fingers.delete(e.pointerId);begin()
  }
 }
-if(q('.prose'))enableGallery()
+if(q('.prose, #work-in-progress .studioArt'))enableGallery()

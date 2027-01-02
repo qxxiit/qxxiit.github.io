@@ -33,6 +33,12 @@
     <option value="title">제목 가나다순</option>
    </select>
   </div>
+  <details id="draftWarning" hidden>
+   <summary>읽지 못한 초안이 있어요</summary>
+   <p>아래 파일을 목록에서만 제외했어요. 원본을 보관하고 백업을 확인하세요.</p>
+   <code translate="no">.private/studio/drafts/</code>
+   <pre id="draftFiles" translate="no"></pre>
+  </details>
   <div id="items" role="group" aria-label="원고 목록"></div>
   <div class="dropdown" id="libraryTools">
    <button id="libraryButton" aria-controls="libraryMenu" aria-expanded="false" title="휴지통, 잠긴 글 이전, 페이지 편집, 작품 관리, GitHub 연결">

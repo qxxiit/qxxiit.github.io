@@ -31,7 +31,7 @@ test('Studio accepts optional sections and thumbnails, rejects unsafe URLs, inva
  assert.deepEqual(normalizeStudio({...empty,art:[item]}).art,[item])
  assert.deepEqual(normalizeStudio({...empty,art:[{title:item.title,img:thumb}]}).art,[{...item,url:''}])
  for(const entry of [
-  {art:[{title:'empty',url:'',img:''}]},{art:[{...item,url:'file:///tmp/private.jpg'}]},
+  {art:[{title:'empty',url:'',img:''}]},{art:[{...item,url:'file:///tmp/private.jpg'}]},{art:[{...item,wip:'true'}]},
   {music:[{...item,url:''}]},{scores:[{...item,kind:'piano',url:''}]},
   {musescore:'javascript:alert(1)'},{intro:'x'.repeat(241)},{scores:Array(101).fill(defaultStudio.scores[0])},
   {music:[{...item,time:'4:98'}]},{art:[{...item,img:'../home.json'}]},{art:[{...item,img:'data:image/png;base64,QUJD'}]},
@@ -83,6 +83,16 @@ test('Studio build is static, ordered, escaped and free of cover bytes and share
   const mixed=pages(gallery,5)
   assert.ok(mixed.front.includes('05 / 05')&&mixed.front.includes('data-index="4"'))
   assert.equal(normalizeHome({...config,studio:gallery,cover:0}).cover,1)
+  const drafts={...source,art:[{...a,wip:true,url:''},source.art[0]]}
+  assert.equal(normalizeHome({...config,studio:drafts,cover:0}).cover,1)
+  const sketches=pages(drafts,0)
+  assert.match(sketches.page,/id="work-in-progress"[^]*?Work in progress[^]*?X &lt;script&gt;/)
+  assert.ok(sketches.page.includes(file)&&sketches.catalog.includes('"tag":"WIP"'))
+  assert.ok(!sketches.front.includes(file)&&sketches.front.includes('assets/tea.jpg'))
+  const only=pages({...drafts,art:[drafts.art[0]],music:[]},0)
+  assert.doesNotMatch(only.front,/class="collage|class="print"|media\/studio-/)
+  assert.doesNotMatch(only.page,/id="illustration"/)
+  assert.doesNotMatch(initial.page,/id="work-in-progress"/)
   assert.throws(()=>normalizeStudio({...gallery,artHeading:'a'.repeat(61)}))
   const none=pages({intro:'',musescore:'',art:[],music:[],scores:[]})
   assert.doesNotMatch(none.front,/data-slides|class="collage|class="print"|last will|@qxxiit1/)

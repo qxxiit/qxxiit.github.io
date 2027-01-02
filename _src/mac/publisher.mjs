@@ -176,12 +176,50 @@ function checkOrigin(repo,from,recovered,ids,conflict='기존 글이 GitHub에�
  const valid=recovered?!repo.entries.has(name):repo.entries.get(name)===version
  if(!valid||(id&&ids.has(id)===recovered))stop(conflict)
 }
-function origin(post,expected){
+function liveTarget(post,expected){
+ if(!post.liveVisibility)return null
  const slug=post.liveSlug||post.slug
- const rename=post.liveVisibility==='public'&&slug!==post.slug
- if(!post.liveVisibility||(!rename&&post.visibility===post.liveVisibility))return null
  return post.liveVisibility==='public'?{name:'_src/posts/'+slug+'.md',version:expected,slug}:
   {name:'sealed/'+post.liveId+'.bin',version:expected,id:post.liveId}
+}
+function origin(post,expected){
+ const from=liveTarget(post,expected)
+ return from&&(post.visibility!==post.liveVisibility||from.slug&&from.slug!==post.slug)?from:null
+}
+export function pendingTarget(prior){
+ if(!prior||prior.action||typeof prior.name!=='string')return null
+ const slug=/^_src\/posts\/([a-z0-9-]+)\.md$/.exec(prior.name)?.[1]
+ if(slugOk(slug))return {slug,visibility:'public'}
+ const id=/^sealed\/([a-z0-9]+)\.bin$/.exec(prior.name)?.[1]
+ if(id&&id!=='owner'&&idPattern.test(id))return {id,visibility:id.startsWith('s')?'private':'protected'}
+ return null
+}
+// A receipt can be the only local record of a successful first publication.
+// Resolve it against the very same Git tree as the next push. Persist the
+// recovered location before another attempt can replace its receipt.
+function reconcileTarget(repo,post,prior,target,saveLocation){
+ const conflict='이전 발행 결과와 GitHub 상태가 달라요. 공개 범위나 주소를 바꾸지 않았습니다. GitHub에서 이전 글과 발행 주소를 확인해 주세요.'
+ const old=liveTarget(post,post.version)
+ const moving=old&&old.name!==prior.name
+ const current=repo.entries.get(prior.name)??null
+ const ids=target.id||old?.id?lockIndex(repo):null
+ if(!blobVersion(prior.version)||!saveLocation)stop(conflict)
+ if(old?.name===prior.name&&old.version===prior.version&&current===prior.version)return
+ if(prior.expected!==(moving?null:old?.version??null))stop(conflict)
+ if(target.id?ids.has(target.id)!==!!current:repo.entries.has(target.slug+'.html')!==!!current)stop(conflict)
+ if(current===prior.expected){
+  // The attempted change did not reach Git. Its original must still exist.
+  if(moving)checkOrigin(repo,old,false,ids,conflict)
+  return
+ }
+ if(current!==prior.version)stop(conflict)
+ if(moving){
+  checkOrigin(repo,old,true,ids,conflict)
+  if(old.slug&&repo.entries.has(old.slug+'.html'))stop(conflict)
+ }
+ const unpin=prior.unpin
+ saveLocation({...target,version:current},unpin&&blobVersion(unpin.before)&&blobVersion(unpin.after)&&
+  repo.entries.get('_src/home.json')===unpin.after?unpin:undefined)
 }
 function checkVersion(repo,key,expected,pending){
  const version=repo.entries.get(key)||null,prior=pending?.previous
@@ -316,8 +354,8 @@ function publicFiles(repo,p,key,layout,photos,renameFrom){
  const sources=new Map()
  fs.mkdirSync(out,{recursive:true})
  for(const f of ['assets','vendor','locked-fragment.html','render.mjs'])fs.cpSync(path.join(source,f),path.join(out,f),{recursive:true})
- const modules=fs.readdirSync(path.join(source,'assets')).filter(f=>f.endsWith('.mjs')).map(f=>'assets/'+f)
- for(const file of ['build.mjs','post-source.mjs','archive.mjs','render.mjs','home.mjs','assets/reading-time.js',...modules]){
+ const modules=fs.readdirSync(path.join(source,'assets')).filter(f=>/\.(m?js|css)$/.test(f)).map(f=>'assets/'+f)
+ for(const file of ['build.mjs','post-source.mjs','archive.mjs','render.mjs','home.mjs','locked-fragment.html',...modules]){
   if(repo.entries.get('_src/'+file)!==oid(fs.readFileSync(path.join(source,file))))stop('블로그 생성기가 변경됐습니다. 최신 편집 앱을 사용해 주세요.')
  }
  for(const f of repo.entries.keys()){
@@ -376,7 +414,16 @@ function publicFiles(repo,p,key,layout,photos,renameFrom){
   return headers.get(file)
  }
  const cwd=process.cwd()
- try{process.chdir(out);build(false,sources,readPhoto)}
+ try{
+  process.chdir(out)
+  const revisions=build(false,sources,readPhoto)
+  // The editor publishes pages and indexes but never installs static assets.
+  // Compare the final, bundled bytes to the actual Pages tree at this commit.
+  for(const name of revisions.keys()){
+   if(name==='catalog.js'||name==='search.js')continue
+   if(repo.entries.get(name)!==oid(fs.readFileSync('dist/'+name)))stop('사이트 파일과 편집 앱의 버전이 달라요. 최신 앱과 블로그 배포 상태를 확인하세요.')
+  }
+ }
  catch(error){
   if(['POST_LINK_PRIVATE','POST_LINK_SECTION','POST_LINK_INVALID'].includes(error.code)){
    if(leaving)stop('공개된 글이 이 글을 참조하고 있어요. 먼저 해당 글의 링크를 수정하세요.')
@@ -510,7 +557,7 @@ async function lockedBytes(row,recovered,repo){
  if(JSON.stringify(await decrypt(key,data,pass))!==JSON.stringify(records))stop('잠긴 본문을 검증하지 못했어요.')
  return data
 }
-export async function publishLocked(rows,kind,notice=()=>{},fixture,batch=false){
+export async function publishLocked(rows,kind,notice=()=>{},fixture,batch=false,snapshot){
  for(const {key,pass,confirm} of rows){
   if(!idPattern.test(key)||key==='owner')stop('잘못된 글 번호입니다.')
   if(typeof pass!=='string'||!pass.trim()||pass!==confirm||pass.length>256)stop(key+' · 두 비밀번호가 일치하는지 확인하세요.')
@@ -518,12 +565,13 @@ export async function publishLocked(rows,kind,notice=()=>{},fixture,batch=false)
  notice({message:'GitHub의 최신 잠긴 글 목록을 확인하는 중…'})
  if(batch&&rows.some(r=>!/^[ps]\d{2}$/.test(r.localKey??r.key)))stop('이전할 글 번호를 확인하세요.')
  if(new Set(rows.map(row=>row.key)).size!==rows.length)stop('잠긴 글 주소가 중복됩니다.')
- const repo=checkout(kind,fixture,rows.some(row=>row.from?.slug))
+ const repo=snapshot??checkout(kind,fixture,rows.some(row=>row.from?.slug))
  try{
   if(repo.entries.get('assets/decrypt.mjs')!==oid(fs.readFileSync(path.join(source,'assets/decrypt.mjs'))))stop('잠긴 글 뷰어 버전이 변경되었습니다.')
   const ids=lockIndex(repo)
   const targets=rows.map(row=>{
    const name='sealed/'+row.key+'.bin'
+   if(batch&&row.pending?.previous&&row.pending.previous.name!==name)stop('이전 발행 주소가 달라요. 해당 글을 열어 개별 발행으로 확인해 주세요.')
    const recovered=checkVersion(repo,name,row.expected,row.pending)
    checkOrigin(repo,row.from,recovered,ids)
    if(batch&&row.expected)stop('이미 등록된 글을 목록에서 제외하세요.')
@@ -557,14 +605,34 @@ export async function publishLocked(rows,kind,notice=()=>{},fixture,batch=false)
   files.set('protected-index.json',indexBytes(ids))
   notice({message:'확인한 잠긴 글을 GitHub에 발행하는 중…'})
   return {items,...repo.commit(files,'Update blog')}
- }finally{repo.close()}
+ }finally{if(!snapshot)repo.close()}
 }
-export async function publish({key,post,secret,expected,kind,pass,confirm,slug},notice=()=>{},fixture,pending){
+export async function publish({key,post,secret,expected,kind,pass,confirm,slug},notice=()=>{},fixture,pending,saveLocation){
+ const prior=pending?.previous
+ const name=secret?'sealed/'+(post.lockId??key)+'.bin':postsDir+slug+'.md'
+ let repo
+ try{
+  if(prior?.action==='withdraw'){
+   // A rejected withdrawal can still be abandoned. The normal version and
+   // origin checks below reject a committed withdrawal with a lost reply.
+   if(prior.name!==liveTarget(post,expected)?.name||prior.expected!==expected)stop('이전 삭제 결과가 확인되지 않았어요. 먼저 휴지통으로 이동을 다시 시도해 주세요.')
+  }else if(prior&&prior.name!==name){
+   const target=pendingTarget(prior)
+   if(!target)stop('이전 발행 주소를 확인할 수 없어요. GitHub의 원본과 이 Mac의 발행 기록을 확인해 주세요.')
+   notice({message:'GitHub에서 이전 발행 결과를 확인하는 중…'})
+   repo=checkout(kind,fixture,!secret||post.liveVisibility==='public'||!!target.slug)
+   reconcileTarget(repo,post,prior,target,saveLocation)
+   expected=post.version
+  }
+  return await publishCurrent({key,post,secret,expected,kind,pass,confirm,slug},notice,fixture,pending,repo)
+ }finally{repo?.close()}
+}
+async function publishCurrent({key,post,secret,expected,kind,pass,confirm,slug},notice,fixture,pending,snapshot){
  const from=origin(post,expected)
  const targetVersion=from?null:expected
  if(secret){
   const row={key:post.lockId??key,localKey:key,from,pass,confirm,expected:targetVersion,pending,load:()=>post}
-  const {items,...result}=await publishLocked([row],kind,notice,fixture)
+  const {items,...result}=await publishLocked([row],kind,notice,fixture,false,snapshot)
   return {...result,...items[0]}
  }
  checkPost(post)
@@ -572,7 +640,7 @@ export async function publish({key,post,secret,expected,kind,pass,confirm,slug},
  if(!slugOk(slug))stop('주소에는 소문자, 숫자와 하이픈만 사용할 수 있습니다.')
  const name='_src/posts/'+slug+'.md'
  notice({message:'GitHub의 최신 글을 확인하는 중…'})
- const repo=checkout(kind,fixture,true)
+ const repo=snapshot??checkout(kind,fixture,true)
  try{
   const recovered=checkVersion(repo,name,targetVersion,pending)
   const ids=from?.id?lockIndex(repo):null
@@ -620,5 +688,5 @@ export async function publish({key,post,secret,expected,kind,pass,confirm,slug},
   const proof=publicProof(bytes(slug+'.html'),bytes('catalog.js'),slug)
   if(!proof)stop('발행할 글의 화면과 목록을 확인할 수 없어요.')
   return {...repo.commit(files,'Update blog'),version,proof,link:'https://qxxiit.github.io/'+slug+'.html',unpin}
- }finally{repo.close()}
+ }finally{if(!snapshot)repo.close()}
 }

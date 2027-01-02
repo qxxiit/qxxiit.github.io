@@ -83,7 +83,8 @@ export function normalizeStudio(value=defaultStudio){
    if(key==='art'){
     const img=image(item.img,name)
     if(!img&&!url)studioError(name+' 이미지를 선택하거나 작품 링크를 입력하세요.')
-    return {title,url,img}
+    if(item.wip!==undefined&&typeof item.wip!=='boolean')studioError(name+'의 작업 상태를 확인하세요.')
+    return {title,url,img,...(item.wip?{wip:true}:{})}
    }
    const artist=text(item.artist,name+' 아티스트',120)
    if(key==='music'){

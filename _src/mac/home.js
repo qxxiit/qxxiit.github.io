@@ -1,5 +1,6 @@
 let layoutState=null,layoutBusy=false,layoutDirty=false,confirmLayout=false,revertLayout=false
 let layoutCheckpoint=null,layoutWriting=null,layoutTimer,layoutGeneration=0,layoutComposing=false
+let layoutConflict=false
 const profileFields={github:'homeGitHub',youtube:'homeYouTube',instagram:'homeInstagram',art:'homeArt'}
 const homeTitles={headline:'homeHeadline',recentTitle:'recentTitle',workTitle:'workTitle',studioTitle:'studioTitleHome',activityTitle:'activityTitle'}
 const homeFields={...homeTitles,...profileFields,cvEmail:'cvEmail'}
@@ -35,8 +36,8 @@ function layoutStatus(text=''){
  for(const name of ['layoutSave','layoutPublish','layoutClose','layoutRevert','layoutInputs','layoutStudio','layoutPages'])el(name).disabled=layoutBusy
  for(const button of layoutTabs)button.disabled=layoutBusy
  el('layoutPublish').textContent=confirmLayout?'공개 발행':'변경 사항 발행'
- el('layoutRevert').hidden=!layoutDirty&&layoutState===layoutCheckpoint
- el('layoutRevert').textContent=revertLayout?'변경 취소 확인':'변경 취소'
+ el('layoutRevert').hidden=!layoutConflict&&!layoutDirty&&layoutState===layoutCheckpoint
+ el('layoutRevert').textContent=layoutConflict?(revertLayout?'다시 읽기 확인':'다시 읽기'):(revertLayout?'변경 취소 확인':'변경 취소')
 }
 function layoutChanged(message='편집 중 · 자동 저장 대기'){
  layoutGeneration++
@@ -54,9 +55,57 @@ el('layout').addEventListener('compositionstart',()=>{
 el('layout').addEventListener('compositionend',()=>{
  layoutComposing=false;queueLayoutSave()
 })
-async function writeLayout(publish=false){
+// A post may have been withdrawn or renamed by another tab while this
+// window was editing the home page. Merge independent settings, treating
+// ordered lists as indivisible. Undo must keep the other tab's changes.
+function mergeLayout(base,local,latest,undo=false){
+ const same=(a,b)=>a===b||JSON.stringify(a)===JSON.stringify(b)
+ const record=v=>v&&typeof v==='object'&&!Array.isArray(v)
+ const merge=(before,mine,theirs)=>{
+  if(same(before,theirs))return mine
+  if(same(before,mine)||same(mine,theirs))return theirs
+  if([before,mine,theirs].every(record)){
+   const result={...mine}
+   for(const key of new Set([...Object.keys(before),...Object.keys(theirs)])){
+    const value=merge(before[key],mine[key],theirs[key])
+    if(value===undefined)delete result[key]
+    else result[key]=value
+   }
+   return result
+  }
+  if(!undo)throw Error('다른 창에서도 같은 항목을 수정했어요. 입력한 내용을 복사한 뒤 다시 읽기를 누르세요.')
+  return theirs
+ }
+ return merge(base,local,latest)
+}
+async function writeLayout(publish=false,undo=false){
  const generation=layoutGeneration
- const next=await api(publish?'publishHome':'saveHome',{rev:layoutState.rev,version:layoutState.version,input:layoutValues()})
+ const submit=()=>api(publish?'publishHome':'saveHome',{
+  rev:layoutState.rev,version:layoutState.version,input:undo?layoutCheckpoint.config:layoutValues()
+ })
+ let next
+ try{next=await submit()}
+ catch(error){
+  if(error.message!=='다른 창에서 설정을 바꿨어요. 다시 열어 주세요.')throw error
+  const latest=await api('home')
+  // A newer keystroke has its own autosave. Never redraw over it or an IME.
+  if(layoutGeneration!==generation||layoutComposing)throw error
+  const mine=layoutValues(),base=layoutState.config
+  let merged
+  try{merged=mergeLayout(base,mine,latest.config)}
+  catch(conflict){
+   if(!layoutConflict)revertLayout=false
+   layoutConflict=true;confirmLayout=false
+   throw conflict
+  }
+  const checkpoint=mergeLayout(base,layoutCheckpoint.config,latest.config,true)
+  layoutCheckpoint={...latest,config:checkpoint}
+  layoutState=latest;layoutConflict=false;confirmLayout=false
+  showLayoutValues({...latest,config:merged},mine)
+  // A previously confirmed publication did not cover the incoming changes.
+  if(publish)throw Error('다른 창의 변경을 반영했어요. 내용을 확인한 뒤 다시 발행하세요.')
+  next=await submit()
+ }
  // Always advance the on-disk revision, even if the user has kept typing.
  layoutState={...layoutState,...next}
  if(layoutGeneration===generation){layoutDirty=false;activeDocument()}
@@ -93,13 +142,16 @@ function layoutTab(target){
 function loadLayout(state){
  clearTimeout(layoutTimer)
  layoutCheckpoint=state;layoutComposing=false
- layoutState=state;layoutDirty=false;confirmLayout=false;revertLayout=false
+ layoutState=state;layoutDirty=false;confirmLayout=false;revertLayout=false;layoutConflict=false
  activeDocument()
- for(const field of ['motto','bio','limit','cv'])el(field).value=state.config[field]
+ showLayoutValues(state)
+}
+function showLayoutValues(state,previous){
+ for(const field of ['motto','bio','limit','cv'])if(previous?.[field]!==state.config[field])el(field).value=state.config[field]
  el('activity').checked=state.config.activity
  el('pin').replaceChildren(new Option('고정하지 않음',''),...state.pins.map(p=>authoredOption(p.title,p.slug)))
  el('pin').value=state.config.pin
- studioPanel.load(state.config.studio,state.config.cover)
+ if(!previous||previous.studio!==state.config.studio||previous.cover!==state.config.cover)studioPanel.load(state.config.studio,state.config.cover)
  pagePanel.load(state.config.pages,state.pins,state.guideLinks)
  const h=state.config.homepage
  for(const [k,id] of Object.entries(homeFields))el(id).value=h[k]??''
@@ -140,20 +192,19 @@ el('layoutInputs').oninput=ev=>{
  layoutChanged();paintLayout()
 }
 el('layoutRevert').onclick=async()=>{
- if(layoutBusy||layoutComposing||(!layoutDirty&&layoutState===layoutCheckpoint))return
+ if(layoutBusy||layoutComposing||(!layoutConflict&&!layoutDirty&&layoutState===layoutCheckpoint))return
  clearTimeout(layoutTimer)
  if(!revertLayout){
   confirmLayout=false;revertLayout=true
-  layoutStatus('창을 열거나 직접 저장한 이후의 변경을 자동 저장분까지 되돌립니다. 한 번 더 누르세요.')
+  layoutStatus(layoutConflict?'한 번 더 누르면 이 창의 미저장 변경을 버리고 최신 설정을 다시 읽습니다.':'창을 열거나 직접 저장한 이후의 변경을 자동 저장분까지 되돌립니다. 한 번 더 누르세요.')
   return
  }
+ const reload=layoutConflict
  layoutBusy=true;layoutStatus('변경 사항을 되돌리는 중…')
  try{
   if(layoutWriting)await layoutWriting
-  if(layoutState!==layoutCheckpoint){
-   const restored=await api('saveHome',{rev:layoutState.rev,version:layoutState.version,input:layoutCheckpoint.config})
-   layoutState={...layoutState,...restored}
-  }
+  if(reload){loadLayout(await api('home'));layoutStatus('최신 설정을 다시 읽었어요.');return}
+  if(layoutState!==layoutCheckpoint)await writeLayout(false,true)
   loadLayout(layoutState);layoutStatus('페이지와 작품을 되돌렸어요.')
  }catch(error){revertLayout=false;layoutStatus(error.message)}
  finally{layoutBusy=false;layoutStatus(el('layoutStatus').textContent)}
@@ -258,15 +309,16 @@ const studioPanel=(()=>{
  }
  const element=(tag,text='')=>{const n=document.createElement(tag);n.textContent=text;return n}
  // References survive renames, URL edits, duplicate titles and reordering.
- // Persist the index in the full art list, including works without an image.
+ // Persist the index in the full art list, including unfinished and link-only works.
+ const canFeature=item=>!!item?.img&&!item.wip
  function syncCover(){
   const cover=el('cover'),portrait=el('portrait'),options=[]
-  if(!featured?.img||!config.art.includes(featured))featured=config.art.find(a=>a.img)||null
+  if(!canFeature(featured)||!config.art.includes(featured))featured=config.art.find(canFeature)||null
   config.art.forEach((a,i)=>{
-   if(a.img)options.push(authoredOption(name(a),String(i)))
+   if(canFeature(a))options.push(authoredOption(name(a),String(i)))
   })
   cover.disabled=!featured
-  cover.replaceChildren(...(featured?options:[new Option('사진이 있는 그림이 없어요','0')]))
+  cover.replaceChildren(...(featured?options:[new Option('표지로 쓸 수 있는 그림이 없어요','0')]))
   cover.value=String(featured?config.art.indexOf(featured):0)
   el('editArtwork').textContent=featured?'그림 제목 수정':'그림 편집'
   el('editPortrait').hidden=!featured
@@ -280,7 +332,7 @@ const studioPanel=(()=>{
   }
  }
  function pickCover(item){
-  if(!item?.img||item===featured)return
+  if(!canFeature(item)||item===featured)return
   featured=item
   if(removed)removed.wasFeatured=false
   syncCover()
@@ -382,10 +434,10 @@ const studioPanel=(()=>{
   el('studioURLLabel').textContent=section==='art'&&item.img?'작품 링크 (선택)':links[section]
   const feature=el('studioFeature')
   feature.hidden=section!=='art'
-  feature.disabled=!item.img||item===featured
+  feature.disabled=!canFeature(item)||item===featured
   feature.setAttribute('aria-pressed',String(item===featured))
   feature.textContent=item===featured?'✓ 홈 대표 그림':'홈 대표 그림으로'
-  feature.title=item.img?'홈에 처음 표시될 그림':'먼저 사진을 선택하세요.'
+  feature.title=item.wip?'작업 중인 그림은 Studio에만 표시돼요.':item.img?'홈에 처음 표시될 그림':'먼저 사진을 선택하세요.'
  }
  function drawEditor(){
   const item=active(),index=positions[section]
@@ -400,6 +452,8 @@ const studioPanel=(()=>{
   el('studioTitleLabel').textContent=names[section]+' 제목'
   el('studioCredits').hidden=section==='art'
   el('studioKindField').hidden=el('studioScoreExtras').hidden=section!=='scores'
+  el('studioWipField').hidden=section==='music'
+  el('studioWipLabel').textContent=section==='art'?'작업 중 · 홈 표지에서 제외':'작업 중으로 표시'
   el('studioTimeField').hidden=section!=='music'
   el('studioMedia').hidden=section==='scores'
   for(const [k,id] of Object.entries(controls)){
@@ -439,11 +493,13 @@ const studioPanel=(()=>{
  }
  function change(field,value){
   const item=active()
-  if(!item||!Object.hasOwn(item,field))return
-  item[field]=value
-  if(section==='art'&&field==='img'){
+  const artStatus=section==='art'&&field==='wip'
+  if(!item||(!artStatus&&!Object.hasOwn(item,field)))return
+  if(artStatus&&!value)delete item.wip
+  else item[field]=value
+  if(artStatus||section==='art'&&field==='img'){
    syncCover();drawList()
-  }else if(section==='art'&&field==='title'&&item.img){
+  }else if(section==='art'&&field==='title'&&canFeature(item)){
    const choice=el('cover').querySelector('option[value="'+positions.art+'"]')
    if(choice)showTitle(choice,item)
    if(featured===item){

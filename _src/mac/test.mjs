@@ -9,6 +9,7 @@ import {createHash,randomBytes} from 'node:crypto'
 import {desk} from './engine.mjs'
 import {deploymentWait,publicationStatus,publicationView} from './publication-state.js'
 import {publishHome} from './publisher.mjs'
+import {seedSiteAssets} from './site-fixture.mjs'
 import {decrypt} from '../assets/decrypt.mjs'
 import {openSource,sealSource} from '../post-source.mjs'
 
@@ -168,8 +169,8 @@ test('Full publishing cycle against isolated Git with no network or account',asy
   const source=Buffer.from('---\n'+JSON.stringify(meta)+'\n---\n## Exercise\n\nSample lecture body.')
   fs.writeFileSync(join(site,lectureFile),sealSource(lecture,source,sourceKey))
   fs.mkdirSync(join(src,'assets'))
-  for(const f of fs.readdirSync('assets').filter(f=>f.endsWith('.mjs')||f==='reading-time.js'))fs.copyFileSync('assets/'+f,join(src,'assets',f))
   fs.mkdirSync(join(site,'assets'))
+  seedSiteAssets(site)
   for(const f of ['assets/decrypt.mjs','assets/rich.mjs','assets/charts.mjs','assets/demo.mjs','assets/locked.js','assets/labs.js','render.mjs'])fs.copyFileSync(f,join(site,f))
   fs.writeFileSync(join(site,'protected-index.json'),'[]')
   fs.writeFileSync(join(site,'keep.txt'),'other')
@@ -885,6 +886,86 @@ test('Full publishing cycle against isolated Git with no network or account',asy
    assert.equal(get('keep.txt').toString(),'other')
   })
   const restart=()=>desk(()=>{},remote)
+  async function loseAcknowledgement(t,key,request){
+   const rename=fs.renameSync
+   const failure=t.mock.method(fs,'renameSync',(source,target)=>{
+    if(target==='.private/studio/drafts/'+key+'.json')throw Error('fixture: local acknowledgement interrupted')
+    return rename(source,target)
+   })
+   try{await assert.rejects(request(),/local acknowledgement interrupted/)}
+   finally{failure.mock.restore()}
+   assert.ok(fs.existsSync('.private/studio/'+key+'.pending.json'))
+  }
+  await t.test('A lost first public acknowledgement cannot leave the old page live after a private publication',async t=>{
+   const draft=await send({action:'new'}),{key,slug}=draft
+   const body='First publication '+crypto.randomUUID(),newBody='Private revision '+crypto.randomUUID()
+   const saved=await save({...draft,...publicScope,title:'Interrupted',body})
+   await loseAcknowledgement(t,key,()=>publishPublic(key,saved.rev))
+   const published=head(),receipt='.private/studio/'+key+'.pending.json'
+   assert.ok(get(slug+'.html').includes(body))
+   const reopened=await restart()({action:'open',key})
+   assert.equal(reopened.pendingVisibility,'public')
+   assert.ok(!reopened.live)
+   const locked=await changeScope(key,'private',{body:newBody})
+   assert.equal(locked.pendingVisibility,'public')
+   await assert.rejects(commitScope(key,locked.rev,pass),/Git 기록/)
+   assert.equal(head(),published)
+   const result=await restart()({action:'publish',key,rev:locked.rev,pass,confirm:pass,confirmRelock:true})
+   assert.equal(result.liveVisibility,'private')
+   assert.equal(result.pendingVisibility,null)
+   assert.equal(fs.existsSync(receipt),false)
+   assert.equal(git('--git-dir',remote,'rev-parse','master^').toString().trim(),published)
+   absent(slug+'.html');absent('_src/posts/'+slug+'.md')
+   for(const file of ['search.js','index.html','notes.html','feed.xml','catalog.js','sitemap.xml']){
+    const content=get(file)
+    assert.ok(!content.includes(slug)&&!content.includes(body)&&!content.includes(newBody),file)
+   }
+   const [stored]=await decrypt(result.liveId,get('sealed/'+result.liveId+'.bin'),pass)
+   assert.equal(stored.body,newBody)
+   assert.equal((await open(key)).liveVisibility,'private')
+  })
+  await t.test('An interrupted initial URL is removed on rename, and an ambiguous receipt cannot delete or publish',async t=>{
+   const draft=await send({action:'new'}),{key,slug}=draft
+   const saved=await save({...draft,...publicScope,title:'Rename after failure',body:'Prior text'})
+   await loseAcknowledgement(t,key,()=>publishPublic(key,saved.rev))
+   const published=head(),receipt='.private/studio/'+key+'.pending.json'
+   const prior=fs.readFileSync(receipt),nextSlug=slug+'-new'
+   const edit=await changeScope(key,'public',{slug:nextSlug,body:'Next text'})
+   for(const broken of ['{',JSON.stringify({...JSON.parse(prior),key:'different-post'})]){
+    fs.writeFileSync(receipt,broken)
+    assert.equal((await open(key)).body,'Next text')
+    await assert.rejects(publishPublic(key,edit.rev),/이전 발행 주소/)
+    assert.equal(fs.readFileSync(receipt,'utf8'),broken)
+    assert.equal(head(),published)
+   }
+   const invalid=JSON.stringify({...JSON.parse(prior),version:'0'.repeat(40)})
+   fs.writeFileSync(receipt,invalid)
+   await assert.rejects(publishPublic(key,edit.rev),/이전 발행 결과/)
+   assert.equal(fs.readFileSync(receipt,'utf8'),invalid)
+   assert.equal(head(),published)
+   absent(nextSlug+'.html')
+   fs.writeFileSync(receipt,prior)
+   const moved=await publishPublic(key,edit.rev)
+   assert.equal(moved.liveSlug,nextSlug)
+   absent(slug+'.html');absent('_src/posts/'+slug+'.md')
+   assert.ok(get(nextSlug+'.html').includes('Next text'))
+   assert.ok(!get('catalog.js').includes(slug+'.html'))
+  })
+  await t.test('A new public URL replaces an unacknowledged private destination only with approval',async t=>{
+   const draft=await send({action:'new'}),{key,slug}=draft
+   const saved=await save({...draft,title:'First private post',body:'Test post'})
+   await loseAcknowledgement(t,key,()=>publish(key,pass,saved.rev))
+   const name=JSON.parse(fs.readFileSync('.private/studio/'+key+'.pending.json')).name
+   const id=name.slice('sealed/'.length,-4)
+   assert.ok(JSON.parse(get('protected-index.json')).includes(id))
+   const edit=await changeScope(key,'public')
+   await assert.rejects(publish(key,undefined,edit.rev),/동의/)
+   const result=await publishPublic(key,edit.rev)
+   assert.equal(result.liveSlug,slug)
+   absent(name)
+   assert.ok(!JSON.parse(get('protected-index.json')).includes(id))
+   assert.ok(get(slug+'.html').includes('Test post'))
+  })
   const trash=(key,rev)=>send({action:'trash',key,rev,confirm:true})
   const inTrash=async(request,key,scope)=>{
    const list=await request({action:'list'})

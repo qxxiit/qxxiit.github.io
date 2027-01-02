@@ -16,7 +16,7 @@ import {libraryIndexable,libraryText} from './library-search.js'
 import {deliveryStore,fingerprint} from './delivery.mjs'
 import {publicationReview} from './publication-review.mjs'
 import {citationSource,citationKey} from './citations.js'
-import {loginInfo,login,oid,publish,publishHome,publishLocked,withdrawPost,stop,checkPlacements,dropPlacement} from './publisher.mjs'
+import {loginInfo,login,oid,publish,publishHome,publishLocked,pendingTarget,withdrawPost,stop,checkPlacements,dropPlacement} from './publisher.mjs'
 
 const base='.private/studio/'
 const docs=base+'drafts/'
@@ -33,6 +33,19 @@ const write=(path,object)=>{
  }finally{fs.rmSync(temp,{force:true})}
 }
 const read=path=>JSON.parse(fs.readFileSync(path,'utf8'))
+// A damaged draft must not fall back to an older, possibly public copy.
+// Only isolate a bad record. Directory and permission errors still surface.
+function readDraft(path,key){
+ const bytes=fs.readFileSync(path,'utf8')
+ let doc
+ try{doc=JSON.parse(bytes)}catch(error){if(!(error instanceof SyntaxError))throw error}
+ if(!doc||doc.key!==key||typeof doc.secret!=='boolean'||
+    fields.some(k=>doc[k]!=null&&typeof doc[k]!=='string')||
+    (doc.rev!=null&&(!Number.isSafeInteger(doc.rev)||doc.rev<0))){
+  throw Object.assign(Error('초안 파일을 읽을 수 없어요. 원본을 보관하고 백업을 확인하세요.'),{forEditor:true,unreadableDraft:true})
+ }
+ return doc
+}
 // A page publication can leave this checkout behind. Conversely a git pull
 // can advance the checkout past a clean editor cache. Follow only a verified
 // forward sequence of home.json edits, without writing on open.
@@ -180,11 +193,23 @@ function editDemoTemplate({action,name,node}){
 // recognize our own write without accepting unrelated remote changes.
 function receipt(key){
  const file=base+key+'.pending.json'
+ let previous=null
+ if(fs.existsSync(file)){
+  try{previous=read(file)}catch{}
+  if(!previous||typeof previous.name!=='string'||(previous.key!==undefined&&previous.key!==key)){
+   stop('이전 발행 주소를 확인할 수 없어요. GitHub의 원본과 이 Mac의 발행 기록을 확인해 주세요.')
+  }
+ }
  return {
-  previous:fs.existsSync(file)?read(file):null,
-  stage:info=>write(file,info),
+  previous,
+  stage:info=>write(file,{...info,key}),
   clear:()=>fs.rmSync(file,{force:true})
  }
+}
+// A damaged receipt must not disable saving or opening the local draft.
+function pendingVisibility(key){
+ try{return pendingTarget(receipt(key).previous)?.visibility??null}
+ catch{return null}
 }
 const historyDir=key=>base+'history/'+key+'/'
 function versions(key){
@@ -302,7 +327,7 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
   const fromDisk=fs.existsSync(path)
   if(!fromDisk&&revision!==undefined)stop('저장 기록을 찾을 수 없어요.')
   let p
-  if(fromDisk)p=read(path)
+  if(fromDisk)p=readDraft(path,key)
   else if(basePosts.has(key)){
    const source=basePosts.get(key)
    const {slug,title,subject,date,tag,summary,body,created,originalId,format}=source
@@ -352,7 +377,7 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
   }
   return {...p,...normalizePostOptions(p),link:p.live?url(p):null,prepared:!!hidden.get(key)?.ready}
  }
- function list(withPublication=false,trash=trashRecords(),links=false,searchKeys=null){
+ function list({withPublication=false,trash=trashRecords(),links=false,searchKeys=null,skipped=[]}={}){
   const drafts=new Set(fs.readdirSync(docs).filter(f=>f.endsWith('.json')).map(f=>f.slice(0,-5)).filter(idOK))
   const keys=new Set([...basePosts.keys(),...hidden.keys(),...drafts])
   for(const row of trash){
@@ -360,7 +385,14 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
    if(row.alias&&!drafts.has(row.alias)&&!row.postId)keys.delete(row.alias)
   }
   const rows=[...keys].map(k=>{
-   const p=data(k,false,undefined,true),{key,title,live,draft,body,format,prepared}=p
+   let p
+   try{p=data(k,false,undefined,true)}
+   catch(error){
+    if(!skipped||!error.unreadableDraft||!drafts.has(k))throw error
+    skipped.push(k+'.json')
+    return null
+   }
+   const {key,title,live,draft,body,format,prepared}=p
    // Preserve identities for alias suppression, but never load sealed
    // bodies, archived photos or locked text for a library search.
    if(searchKeys){
@@ -385,7 +417,7 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
    }
    return {...status(p),...description(p),key,title,live,draft,publication:delivery.info(p),rev:p.rev||0,suggestedTitle,prepared,
     ...(withPublication?{publishedCard:p.publishedCard,publishedRefs:p.publishedRefs,version:p.version}:{})}
-  })
+  }).filter(Boolean)
   // After a rename, an old checkout can contain either URL (or both).
   // Suppress aliases by identity so unrelated drafts with the same slug
   // never shadow another manuscript.
@@ -394,14 +426,15 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
    .sort((a,b)=>(b.updated||0)-(a.updated||0)||String(b.date).localeCompare(String(a.date)))
  }
  function linkIndex(map=false){
-  const rows=list(false,trashRecords(),map?'map':true).filter(row=>row.refs)
+  const rows=list({links:map?'map':true}).filter(row=>row.refs)
   const visible=new Set(rows.map(row=>row.postId))
   const ids=new Map(rows.filter(row=>row.liveSlug).map(row=>[row.liveSlug,row.postId]))
   for(const row of rows)if(row.slug&&!ids.has(row.slug))ids.set(row.slug,row.postId)
   const resolve=refs=>refs.map(ref=>ref.slug?{id:ids.get(ref.slug),heading:ref.heading,kind:ref.kind}:ref).filter(ref=>ref.id&&(!map||visible.has(ref.id)))
   return rows.map(({postId:id,date,updated,refs,liveRefs,...row})=>({...row,id,refs:resolve(refs),liveRefs:resolve(liveRefs)}))
  }
- const publicRows=()=>list(true).filter(p=>p.liveVisibility==='public')
+ // Placements and duplicate URL checks require a complete inventory.
+ const publicRows=()=>list({withPublication:true,skipped:null}).filter(p=>p.liveVisibility==='public')
  function guideLinks(rows){
   // Resolve both ends against the live public set. A renamed URL or a new
   // reading link in an unsent draft must not affect the Notes preview.
@@ -560,7 +593,7 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
   p.draft=true;p.rev=(p.rev||0)+1;p.savedAt=p.updated=Date.now()
   snapshot(before,file(p.key),p.release?.rev)
   write(file(p.key),p)
-  return {...status(p),publication:delivery.info(p),headingRefs:p.headingRefs,headingSeq:p.headingSeq}
+  return {...status(p),pendingVisibility:pendingVisibility(p.key),publication:delivery.info(p),headingRefs:p.headingRefs,headingSeq:p.headingSeq}
  }
  function acknowledge(p,result,pending){
   delete p.images;delete p.prepared;delete p.publishedCard;delete p.publishedRefs;delete p.publishedHeadings
@@ -571,7 +604,7 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
    liveVisibility:p.visibility,liveSlug:p.secret?'':p.slug,liveId:p.secret?result.key:null,slugFixed:!!p.slugFixed||!p.secret,requiresExposureConsent:false})
   write(file(p.key),p)
   pending.clear()
-  return {key:p.key,...status(p),publication:delivery.info(p),liveId:p.liveId,version:p.version,headingRefs:p.headingRefs,headingSeq:p.headingSeq}
+  return {key:p.key,...status(p),pendingVisibility:null,publication:delivery.info(p),liveId:p.liveId,version:p.version,headingRefs:p.headingRefs,headingSeq:p.headingSeq}
  }
  async function publishBatch(input){
   if(!Array.isArray(input)||!input.length||input.length>hidden.size||
@@ -617,13 +650,14 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
   if(action==='postMap')return linkIndex(true)
   if(action==='libraryIndex'){
    if(!Array.isArray(keys)||!keys.every(idOK))stop('확인할 글을 다시 선택하세요.')
-   return list(false,trashRecords(),false,new Set(keys)).filter(row=>row.text!=null)
+   return list({searchKeys:new Set(keys)}).filter(row=>row.text!=null)
     .map(({key,rev,text})=>({key,rev,text}))
   }
   if(action==='list'){
    const records=trashRecords()
    const trash=records.filter(p=>!p.purged).sort((a,b)=>b.deletedAt-a.deletedAt)
-   return {items:list(false,records),trash,backupAvailable:fs.existsSync('../../private-backups/visibility.json'),...loginInfo(),connected:profileInfo().kind||null}
+   const skipped=[]
+   return {items:list({trash:records,skipped}),skipped,trash,backupAvailable:fs.existsSync('../../private-backups/visibility.json'),...loginInfo(),connected:profileInfo().kind||null}
   }
   if(action==='home'){
    const state=homeState(),rows=publicRows()
@@ -665,7 +699,7 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
   }
   if(action==='open'){
    const p=data(key,true,undefined,false,restoringTab===true)
-   return {...p,publication:delivery.info(p)}
+   return {...p,pendingVisibility:pendingVisibility(key),publication:delivery.info(p)}
   }
   if(action==='reviewPublication'){
    const p=data(key)
@@ -708,19 +742,32 @@ export function desk(send=()=>{},fixture,progress=()=>{},fetch=fixture?async()=>
    if((p.rev||0)!==(rev||0))stop('글이 바뀌었습니다. 먼저 다시 열어 주세요.')
    const connection=profileInfo().kind
    if(!fixture&&!connection)stop('GitHub 로그인 후 발행할 수 있어요.')
-   if(!p.secret&&(!slugOk(p.slug)||list().some(row=>row.key!==key&&row.liveSlug===p.slug)))stop('글 주소가 이미 있거나 사용할 수 없습니다.')
-   if(p.requiresExposureConsent&&confirmExposure!==true)stop('잠긴 원고를 공개하려면 제목과 본문, 사진의 공개에 동의해 주세요.')
-   const withdrawing=p.secret&&p.liveVisibility==='public'
-   const renaming=!p.secret&&p.liveVisibility==='public'&&p.liveSlug!==p.slug
-   if(withdrawing&&confirmRelock!==true)stop('이미 공개된 글은 Git 기록에 남습니다. 공개 중단을 확인하세요.')
-   if(migratedSource(p)){p.format='markdown';refreshHeadings(p)}
+   if(!p.secret&&(!slugOk(p.slug)||list({skipped:null}).some(row=>row.key!==key&&row.liveSlug===p.slug)))stop('글 주소가 이미 있거나 사용할 수 없습니다.')
    const pending=receipt(key)
+   const prior=pendingTarget(pending.previous)
+   const possiblyPublic=p.liveVisibility==='public'||prior?.visibility==='public'
+   if((p.requiresExposureConsent||(!p.secret&&prior?.id))&&confirmExposure!==true)stop('잠긴 원고를 공개하려면 제목과 본문, 사진의 공개에 동의해 주세요.')
+   if(p.secret&&possiblyPublic&&confirmRelock!==true)stop('이미 공개된 글은 Git 기록에 남습니다. 공개 중단을 확인하세요.')
+   if(migratedSource(p)){p.format='markdown';refreshHeadings(p)}
+   const saveLocation=({visibility,version,slug,id},unpin)=>{
+    if(p.liveVisibility==='public'&&p.liveSlug!==slug)unpinLocal(p.liveSlug,unpin,slug)
+    // Only the old destination is verified. Keep all subsequent edits as a
+    // draft and never assign them a published fingerprint or public preview.
+    delete p.release;delete p.publishedCard;delete p.publishedRefs;delete p.publishedHeadings
+    Object.assign(p,{live:true,draft:true,version,liveVisibility:visibility,liveSlug:slug||'',liveId:id??null,
+     slugFixed:!!p.slugFixed||!!slug,requiresExposureConsent:!p.secret&&!!id})
+    p.lockId=lockedTarget(p)
+    p.link=url(p)
+    const {images,prepared,...doc}=p
+    write(file(key),doc)
+    pending.clear()
+   }
    const commit=async()=>{
-    const result=await publish({key,post:p,secret:p.secret,expected:p.version,slug:p.slug,kind:connection,pass,confirm},send,fixture,pending)
-    if(withdrawing||renaming)unpinLocal(p.liveSlug,result.unpin,renaming?p.slug:undefined)
+    const result=await publish({key,post:p,secret:p.secret,expected:p.version,slug:p.slug,kind:connection,pass,confirm},send,fixture,pending,saveLocation)
+    if(p.liveVisibility==='public'&&(p.secret||p.liveSlug!==p.slug))unpinLocal(p.liveSlug,result.unpin,p.secret?undefined:p.slug)
     return {...acknowledge(p,result,pending),unchanged:result.unchanged}
    }
-   return withdrawing||renaming?withLock('home',commit):commit()
+   return possiblyPublic&&(prior||p.secret||p.liveSlug!==p.slug)?withLock('home',commit):commit()
   }
   stop('알 수 없는 요청입니다.')
  }

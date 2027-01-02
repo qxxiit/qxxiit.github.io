@@ -625,6 +625,12 @@ async function search(){
 }
 q('#find').onclick=()=>{menuOpen(false);dialog.showModal();input.focus();input.select();search()}
 dialog.querySelector('button').onclick=()=>dialog.close()
+function resultLink(ev){
+ if(ev.defaultPrevented||ev.button!==0||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return
+ return ev.target.closest('a[href]')
+}
+// A fragment link can navigate within the current page without unloading the dialog.
+results.onclick=ev=>{if(resultLink(ev))dialog.close()}
 input.oninput=search
 input.onkeydown=ev=>{
  if(ev.isComposing||ev.keyCode===229)return
@@ -1204,6 +1210,9 @@ if(scoreList){
  empty.querySelector('button').onclick=()=>{clear();query.focus()}
  q('#scoreFilters').hidden=false
  apply()
+ // The same score may have been filtered out since the last navigation.
+ // Selecting its exact URL again does not fire hashchange.
+ results.addEventListener('click',ev=>{if(resultLink(ev)?.href===location.href)reveal()})
  window.addEventListener('hashchange',reveal)
  window.addEventListener('pageshow',reveal)
 }
@@ -1369,7 +1378,7 @@ function enableGallery(){
    item.onkeydown=ev=>{if(['Enter',' '].includes(ev.key)){ev.preventDefault();item.click()}}
   }
  }
- for(const root of all('.prose')){
+ for(const root of all('.prose, #work-in-progress .studioArt')){
   wire(root)
   if(root.id==='lockedBody')new MutationObserver(()=>wire(root)).observe(root,{childList:true})
  }
@@ -1408,5 +1417,5 @@ function enableGallery(){
   fingers.delete(e.pointerId);begin()
  }
 }
-if(q('.prose'))enableGallery()
+if(q('.prose, #work-in-progress .studioArt'))enableGallery()
 })();

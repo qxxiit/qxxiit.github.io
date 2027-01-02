@@ -307,8 +307,10 @@ function refresh(startup=false){
  readingList=(async()=>{
   do{
    readAgain=false
-   const {items,trash=[],...info}=await api('list',{startup:startup===true})
+   const {items,trash=[],skipped=[],...info}=await api('list',{startup:startup===true})
    if(readAgain)continue
+   el('draftWarning').hidden=!skipped.length
+   el('draftFiles').textContent=skipped.join('\n')
    el('backupHint').hidden=info.backupAvailable!==false
    entries=items;trashRows=trash;auth=info
    const row=current&&entries.find(p=>p.key===current.key)
@@ -980,7 +982,9 @@ function confirmPublication(){
  const p=current
  if(!p||closing)return
  const next=scopeOf(p),was=liveScopeOf(p)
- const expose=mayExpose(p),relock=was==='public'&&p.secret
+ const pending=p.pendingVisibility
+ const expose=mayExpose(p)||(!p.secret&&!!pending&&pending!=='public')
+ const relock=(was==='public'||pending==='public')&&p.secret
  el('access').textContent=was&&was!==next?scopeNames[was]+' → '+scopeNames[next]:scopeNames[next]+' 발행'
  el('approvalRow').hidden=!(expose||relock)
  el('approvalText').textContent=expose?'제목, 본문과 모든 첨부 파일을 누구나 볼 수 있도록 공개합니다.':
@@ -993,7 +997,8 @@ function confirmPublication(){
  el('titleNotice').hidden=!!p.title?.trim()
  const warning=relock?'발행하면 현재 공개 페이지와 검색 목록에서 빠집니다. 이전 공개 버전은 Git 기록에 남아요. ':
   was&&next!==was?'기존 글 주소가 바뀝니다. 이전 버전은 Git 기록에 남아요. ':p.secret&&was?'이전 버전은 당시 비밀번호로 열 수 있어요. ':''
- el('reason').textContent=warning+(p.secret?(next==='private'?'내 전용 비밀번호로 발행하면 같은 비밀번호의 비공개글을 함께 열 수 있어요. ':'이 글을 공유할 사람에게 알려 줄 비밀번호를 정하세요. ')+
+ const check=pending?'GitHub에서 이전 '+scopeNames[pending]+' 발행 결과를 먼저 확인합니다. ':''
+ el('reason').textContent=check+warning+(p.secret?(next==='private'?'내 전용 비밀번호로 발행하면 같은 비밀번호의 비공개글을 함께 열 수 있어요. ':'이 글을 공유할 사람에게 알려 줄 비밀번호를 정하세요. ')+
   '제목과 본문, 사진은 암호화됩니다. 비밀번호를 아는 누구나 읽을 수 있습니다.':'qxxiit.github.io/'+p.slug+'.html 에 제목과 본문, 첨부 이미지를 공개합니다.')
  el('setPassword').hidden=!p.secret
  el('first').required=el('second').required=p.secret

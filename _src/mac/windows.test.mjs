@@ -7,6 +7,7 @@ import * as linkHelpers from '../assets/post-links.mjs'
 import * as publicationHelpers from './publication-state.js'
 import {createLibrarySearch,libraryIndexable} from './library-search.js'
 import {insideCode} from './typing.js'
+import {normalizeHome} from '../home.mjs'
 
 // Exercise the same scripts as WebKit. The fake native bridge responds
 // only when the test tells it to, so stale saves and opens are deterministic.
@@ -31,7 +32,7 @@ function element(id){
   close(){this.open=false;this.onclose?.()},showModal(){this.open=true}
  }
 }
-async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,initialSidebar,timed=false,items=[doc('A'),doc('B')],opened,restoringTab=false,initialTabActive=true}={}){
+async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,initialSidebar,timed=false,items=[doc('A'),doc('B')],opened,restoringTab=false,initialTabActive=true,library=false}={}){
  const calls=[],nodes=new Map()
  function get(id){
   if(!nodes.has(id))nodes.set(id,element(id))
@@ -39,7 +40,7 @@ async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,ini
  }
  const visual={load(s){this.value=s},text:'body',body(){return this.value},expanded(){return this.value},focus:noop,changed:false}
  get('startup').hidden=false
- const win={...element('window'),webkit:{messageHandlers:{editor:{postMessage:m=>calls.push(m)}}},documentWindow:true,initialDocumentKey,initialGrouped,initialSidebar,restoringTab,initialTabActive,getSelection:()=>null}
+ const win={...element('window'),webkit:{messageHandlers:{editor:{postMessage:m=>calls.push(m)}}},documentWindow:!library,initialDocumentKey,initialGrouped,initialSidebar,restoringTab,initialTabActive,getSelection:()=>null}
  class Observer{observe(){} disconnect(){} takeRecords(){return []}}
  Object.assign(win,{MutationObserver:Observer,ResizeObserver:Observer,requestAnimationFrame:noop})
  get('rail').append(...['railPin','railResize','search','librarySort','libraryMenu','items'].map(get))
@@ -48,8 +49,10 @@ async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,ini
   querySelector:()=>null,querySelectorAll:()=>[...nodes.values()].filter(x=>x.open)
  }
  // Only sidebar tests advance a virtual clock. Save tests trigger editor actions directly.
- vm.runInNewContext(source,{
-  window:win,document,queueMicrotask,setTimeout:timed?setTimeout:noop,clearTimeout:timed?clearTimeout:noop,createVisual:()=>visual,Option:class{},
+ vm.runInNewContext(source+'\nwindow.autosaveLayout=autosaveLayout',{
+  URL,structuredClone,pagePanel:{load(pages){this.pages=structuredClone(pages)},value(){return this.pages},valid:()=>true},
+  window:win,document,queueMicrotask,setTimeout:timed?setTimeout:noop,clearTimeout:timed?clearTimeout:noop,createVisual:()=>visual,
+  Option:class{constructor(text,value){this.textContent=text;this.value=value}},
   innerHeight:585,innerWidth:width,createLibrarySearch,libraryIndexable,insideCode,...linkHelpers,crypto,TextEncoder,...publicationHelpers,
   readingTime:()=>1,titleIdea:()=>'',composingFields:new WeakSet(),qxAutoButton:noop,
   qxMarkdownMath:()=>({reset:noop}),sortManuscripts,manuscriptGroups,manuscriptTitle,migratedSource:()=>false
@@ -64,7 +67,7 @@ async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,ini
  const title=value=>{const target=get('title');target.value=value;target.oninput({target})}
  const row=key=>get('items').children.find(r=>r.dataset.entry===key)
  const start=win.startEditor()
- respond('list',{items})
+ respond('list',{items,connected:library?'mac':null})
  if(initialDocumentKey){
   await turn()
   if(!count('skipRestore')){
@@ -78,6 +81,161 @@ async function editor(initialDocumentKey='A',{width=910,initialGrouped=false,ini
  assert.equal(count('ready')+count('skipRestore'),1)
  return {calls,win,get,count,last,respond,title,row,visual,document}
 }
+
+async function layoutEditor(){
+ const app=await editor(null,{library:true})
+ const {get,win,respond,last}=app
+ get('limit').checkValidity=get('workLimit').checkValidity=()=>true
+ get('pin').selectedOptions=[]
+ const config=normalizeHome({motto:'',bio:'Original',limit:6,cover:0,pin:'one',activity:true,cv:'CV',
+  studio:{intro:'',musescore:'',scores:[],music:[],art:[]},pages:{notes:{order:['one'],guides:[{title:'Group',posts:['one']}]}}})
+ const state={config,pins:[{title:'One',slug:'one'}],rev:1,version:'published'}
+ const opening=win.manageLayout()
+ await turn();respond('home',state);await opening
+ assert.ok(get('layout').open,get('toast').textContent)
+ function edit(text){
+  get('bio').value=text
+  get('layoutInputs').oninput({target:get('bio')})
+ }
+ async function rejectStale(action='saveHome'){
+  win.receive({ok:false,id:last(action).id,error:'다른 창에서 설정을 바꿨어요. 다시 열어 주세요.'})
+  await turn()
+ }
+ function removed(bio){
+  const next=structuredClone(state.config)
+  next.bio=bio;next.pin='';next.pages.notes.order=[];next.pages.notes.guides=[]
+  return {config:next,pins:[],rev:3,version:'withdrawn'}
+ }
+ return {...app,edit,rejectStale,removed,state}
+}
+
+test('Studio excludes unfinished artwork from Home without shifting the selected work or writing false flags',async()=>{
+ const {get,win,document,respond,state,last}=await layoutEditor()
+ await get('layoutClose').onclick()
+ document.createElement=tag=>{
+  const node=element(tag)
+  Object.defineProperty(node,'firstElementChild',{get:()=>node.children[0]})
+  node.querySelector=name=>node.children.flatMap(child=>child.children||[]).find(child=>child.id===name)
+  return node
+ }
+ get('studioTitle').select=noop
+ const {config}=state
+ config.studio.art=[
+  {title:'Sketch',img:'tea.jpg',url:'',wip:true},
+  {title:'Portrait',img:'light.jpg',url:''},
+  {title:'Cover',img:'violet.jpg',url:''}
+ ]
+ config.cover=2
+ const open=win.manageLayout(true)
+ await turn();respond('home',state);await open
+ const cover=get('cover'),wip=get('studioWip')
+ const choices=()=>cover.children.map(option=>option.value)
+ const mark=value=>{wip.checked=value;wip.onchange()}
+ assert.deepEqual(choices(),['1','2'])
+ get('editArtwork').onclick()
+ assert.equal(get('studioWipField').hidden,false)
+ assert.equal(get('studioWipLabel').textContent,'작업 중 · 홈 표지에서 제외')
+ get('studioEntries').children[1].onclick()
+ mark(true)
+ assert.equal(cover.value,'2')
+ assert.equal(get('portraitTitle').textContent,'Cover')
+ assert.equal(get('studioFeature').disabled,true)
+ get('studioFeature').onclick()
+ assert.equal(cover.value,'2')
+ get('studioEntries').children[2].onclick();mark(true)
+ assert.equal(cover.disabled,true);assert.equal(get('editPortrait').hidden,true)
+ mark(false)
+ assert.deepEqual(choices(),['2']);assert.equal(cover.disabled,false)
+ get('studioEntries').children[0].onclick()
+ assert.equal(wip.checked,true)
+ mark(false)
+ assert.deepEqual(choices(),['0','2']);assert.equal(cover.value,'2')
+ const save=get('layoutSave').onclick()
+ const input=last('saveHome').input
+ assert.equal(input.cover,2)
+ assert.equal(input.studio.art[1].wip,true)
+ for(const i of [0,2])assert.ok(!Object.hasOwn(input.studio.art[i],'wip'))
+ respond('saveHome',{config:input,rev:2});assert.ok(await save)
+})
+
+test('A withdrawn pinned post cannot block home autosave, revert or quit, or reappear through undo',async()=>{
+ for(const action of ['quit','undo','autosave']){
+  const {edit,rejectStale,removed,win,last,get,respond}=await layoutEditor()
+  edit('Autosaved');win.autosaveLayout()
+  respond('saveHome',{config:last('saveHome').input,rev:2,version:'published'});await turn()
+  edit('New input')
+  const undo=async()=>{await get('layoutRevert').onclick();await get('layoutRevert').onclick()}
+  const closing=action==='quit'?win.finishEditing('quit'):action==='undo'?undo():win.autosaveLayout()
+  await turn()
+  assert.equal(last('saveHome').rev,2)
+  await rejectStale()
+  respond('home',removed('Autosaved'));await turn()
+  const retry=last('saveHome')
+  assert.equal(retry.rev,3);assert.equal(retry.version,'withdrawn')
+  assert.equal(retry.input.pin,'')
+  assert.equal(retry.input.pages.notes.order.length,0)
+  assert.equal(retry.input.pages.notes.guides.length,0)
+  assert.equal(retry.input.bio,action==='undo'?'Original':'New input')
+  respond('saveHome',{config:retry.input,rev:4});await closing;await turn()
+  if(action==='quit')assert.equal(last('close').saved,true)
+  else{
+   if(action==='autosave'){
+    const revert=undo();await turn()
+    const restore=last('saveHome')
+    assert.equal(restore.rev,4);assert.equal(restore.input.bio,'Original');assert.equal(restore.input.pin,'')
+    respond('saveHome',{config:restore.input,rev:5});await revert
+   }
+   assert.equal(get('pin').value,'');assert.equal(get('bio').value,'Original')
+   await get('layoutClose').onclick()
+   assert.equal(get('layout').open,false)
+  }
+ }
+})
+
+test('Overlapping edits remain visible until a confirmed reload, without overwriting the other window',async()=>{
+ const {edit,rejectStale,state,get,respond,count}=await layoutEditor()
+ edit('My draft')
+ const saving=get('layoutSave').onclick()
+ await rejectStale()
+ const fresh={...state,rev:2,config:{...state.config,bio:'Another window'}}
+ respond('home',fresh);assert.equal(await saving,false)
+ assert.equal(get('bio').value,'My draft')
+ assert.equal(get('layoutRevert').textContent,'다시 읽기')
+ await get('layoutRevert').onclick()
+ assert.equal(get('bio').value,'My draft')
+ const reload=get('layoutRevert').onclick();respond('home',fresh);await reload
+ assert.equal(get('bio').value,'Another window')
+ await get('layoutClose').onclick()
+ assert.equal(get('layout').open,false);assert.equal(count('saveHome'),1)
+})
+
+test('A stale layout confirmation cannot publish changes made in another window',async()=>{
+ const {get,rejectStale,respond,removed,count}=await layoutEditor()
+ await get('layoutPublish').onclick()
+ const publish=get('layoutPublish').onclick();await turn()
+ await rejectStale('publishHome')
+ respond('home',removed('Another window'));await publish
+ assert.equal(count('publishHome'),1)
+ assert.equal(get('bio').value,'Another window');assert.equal(get('pin').value,'')
+ assert.equal(get('layoutPublish').textContent,'변경 사항 발행')
+ await get('layoutPublish').onclick()
+ assert.equal(count('publishHome'),1)
+})
+
+test('Late home reads do not redraw over typing during an autosave conflict',async()=>{
+ const {get,edit,win,rejectStale,respond,removed,count,last}=await layoutEditor()
+ edit('My draft');win.autosaveLayout();await rejectStale()
+ edit('Typing continues')
+ respond('home',removed('Original'));await turn()
+ assert.equal(count('saveHome'),1);assert.equal(get('bio').value,'Typing continues')
+ const close=get('layoutClose').onclick()
+ await rejectStale()
+ respond('home',removed('Original'));await turn()
+ const retry=last('saveHome')
+ assert.equal(retry.input.bio,'Typing continues');assert.equal(retry.input.pin,'')
+ respond('saveHome',{config:retry.input,rev:4});await close
+ assert.equal(get('layout').open,false)
+})
 
 async function withBlankPost(){
  const app=await editor(null)
@@ -584,6 +742,31 @@ test('Show the affected posts before GitHub login. Continuing from that dialog n
 })
 
 const publicDoc=key=>({...doc(key),visibility:'public',secret:false,live:true,liveVisibility:'public',draft:false})
+
+test('Pending publication results require consent before a visibility change in either direction',async()=>{
+ for(const locked of [true,false]){
+  const opened={...doc('A'),date:'2026-01-02',slug:'test',visibility:locked?'private':'public',
+   secret:locked,pendingVisibility:locked?'public':'private'}
+  const {get,last,count,respond}=await editor('A',{opened,library:true})
+  respond('linkIndex',[]);await turn()
+  const confirm=get('publish').onclick()
+  await turn();respond('linkIndex',[]);await confirm
+  assert.ok(get('confirm').open,get('toast').textContent)
+  assert.match(get('reason').textContent,/이전 .* 발행 결과/)
+  assert.equal(get('approvalRow').hidden,false)
+  assert.equal(get('scopeApproval').required,true)
+  assert.equal(get('scopeApproval').checked,false)
+  if(locked)get('first').value=get('second').value='test-only-credential'
+  const submit=()=>get('publishForm').onsubmit({preventDefault:noop})
+  await submit()
+  assert.equal(count('publish'),0)
+  get('scopeApproval').checked=true
+  const publishing=submit()
+  assert.equal(last('publish').confirmRelock,locked)
+  assert.equal(last('publish').confirmExposure,!locked)
+  respond('publish',null,false);await publishing
+ }
+})
 
 test('Session restoration requires a fresh public listing and a matching public open result',async()=>{
  const visible=publicDoc('A')

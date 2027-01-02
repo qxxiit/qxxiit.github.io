@@ -354,7 +354,7 @@ function buildGallery(config){
 const studioSrc=file=>(studioFile.test(file)?'media/':'assets/')+file
 const countLabel=n=>String(n).padStart(2,'0')
 function hero(home,studio){
- const items=studio.art.filter(a=>a.img)
+ const items=studio.art.filter(a=>a.img&&!a.wip)
  const active=studio.art[home.cover]
  const index=Math.max(0,items.indexOf(active))
  const art=items[index],music=studio.music.find(m=>m.img)
@@ -419,7 +419,8 @@ function studioAliases(title,artist=''){
 function studioCatalog(studio){
  // Keep image bytes and score share suffixes out of the site-wide search index.
  return [
-  ...studio.art.map(({title,url})=>({title,url,...(previousArtTitles.has(title)?{aliases:[previousArtTitles.get(title)]}:{}),tag:studio.artHeading||'Illustration',subject:'Studio 그림 Illustration'})),
+  ...studio.art.map(({title,url,wip})=>wip?{title,url,tag:'WIP',subject:'Studio 그림 작업 중 스케치 Illustration Work in progress'}:
+   {title,url,...(previousArtTitles.has(title)?{aliases:[previousArtTitles.get(title)]}:{}),tag:studio.artHeading||'Illustration',subject:'Studio 그림 Illustration'}),
   ...studio.music.map(({title,artist,url})=>({title,artist,url,aliases:studioAliases(title,artist),tag:'Piano cover',subject:'Studio 피아노 커버 '+(studio.musicHeading||'')})),
   ...studio.scores.map((item,index)=>({title:item.title,artist:item.artist,aliases:studioAliases(item.title,item.artist),url:'studio.html#'+scoreId(item,index,studio.scores),
    tag:'악보 · '+scoreKinds[item.kind],subject:'Studio MuseScore '+(studio.scoreHeading||'')+' '+item.kind+(item.wip?' WIP 작업 중':'')}))
@@ -447,19 +448,30 @@ export function searchCatalog(entries,home,studio){
  }
  const diffusion=projects.find(card=>card.url===base+'where-diffusion-generalizes/')
  if(diffusion)alias(diffusion,'Where Diffusion Generalizes?')
- // The CV names projects with a leading bold link. The result for a project
- // without a card points to the public CV, not a raw Markdown destination.
+ // Only treat unlinked bold names as projects inside a project section.
+ // Use the rendered heading ID so reordering the CV keeps results navigable.
+ const headings=render(home.cv).toc
+ let section
  for(const block of lexer.lexer(home.cv)){
-  const lead=block.tokens?.[0],link=lead?.tokens?.[0]
-  if(block.type!=='paragraph'||lead?.type!=='strong'||link?.type!=='link'||!link.text)continue
-  const card=projects.find(item=>item.url===link.href)
-  if(card)alias(card,link.text)
-  else projects.push({title:link.text,tag:'CV',url:'cv.html'})
+  if(block.type==='heading'){
+   if(!section||block.depth<=section.depth)section=/(?:\bprojects?\b|프로젝트)/i.test(block.text)
+    ?headings.find(h=>h.depth===block.depth&&h.text===block.text):undefined
+   continue
+  }
+  const lead=block.tokens?.[0],name=lead?.tokens?.[0]
+  if(block.type!=='paragraph'||lead?.type!=='strong'||!name?.text)continue
+  const linked=name.type==='link'
+  if(!linked&&(!section||name.type!=='text'||lead.tokens.length!==1))continue
+  const title=name.text.trim()
+  if(!title)continue
+  const card=projects.find(item=>linked?item.url===name.href:item.title===title||item.aliases?.includes(title))
+  if(card)alias(card,title)
+  else projects.push({title,tag:'CV',url:section?'cv.html#'+section.id:'cv.html'})
  }
  return [...notes,...projects,...studioCatalog(studio)]
 }
 function studioStrip(studio){
- const local=item=>item.img
+ const local=item=>item.img&&!item.wip
  const covers=studio.music.filter(local),images=studio.art.filter(local)
  const items=[...images.slice(0,covers.length?2:3),...covers].slice(0,3)
  return items.length?'<div class="strip">'+items.map(a=>link(a.url,studioImage(a))).join('')+'</div>':''
@@ -501,21 +513,27 @@ function coversSection(studio,profiles){
  return '<section id="piano" aria-labelledby="pianoHeading">'+studioTitle(studio.musicHeading||'Piano covers','pianoHeading',profiles.youtube,'YouTube')+
   '<div class="studioCovers">'+rows+'</div></section>'
 }
-function artSection(studio,profiles){
- if(!studio.art.length)return ''
- const cards=studio.art.map(p=>link(p.url,studioImage(p)+'<span>'+e(p.title)+' '+i('out',14)+'</span>','artwork')).join('')
- return '<section id="illustration" aria-labelledby="artHeading">'+studioTitle(studio.artHeading||'Illustration','artHeading',profiles.art,'Instagram')+
+function artSection(studio,profiles,items,wip=false){
+ if(!items.length)return ''
+ const cards=items.map(p=>{
+  const title='<span>'+e(p.title)+' '+i('out',14)+'</span>'
+  if(wip&&p.img)return '<div class="artwork">'+studioImage(p)+link(p.url,title)+'</div>'
+  return link(p.url,studioImage(p)+title,'artwork')
+ }).join('')
+ const heading=wip?studioTitle('Work in progress','wipHeading'):studioTitle(studio.artHeading||'Illustration','artHeading',profiles.art,'Instagram')
+ return '<section id="'+(wip?'work-in-progress':'illustration')+'" aria-labelledby="'+(wip?'wipHeading':'artHeading')+'">'+heading+
   '<div class="studioArt">'+cards+'</div></section>'
 }
 function studioPage(studio,posts,settings,journal,profiles){
  const original=settings.showPosts&&!settings.hidden.includes('tistory-33')&&posts.find(p=>p.slug==='tistory-33')
 
- const {scores,music,art}=studio
- const tabs=[['scores','악보',scores],['piano','연주',music],['illustration','그림',art],['studioNotes','기록',journal]]
+ const {scores,music}=studio
+ const art=studio.art.filter(item=>!item.wip),wip=studio.art.filter(item=>item.wip)
+ const tabs=[['scores','악보',scores],['piano','연주',music],['illustration','그림',art],['work-in-progress','WIP',wip],['studioNotes','기록',journal]]
   .filter(([, ,items])=>items.length).map(([id,name,items])=>link('#'+id,name+' <span>'+items.length+'</span>')).join('')
  const links=tabs?'<div class="studioJumps" role="navigation" aria-label="Studio 바로가기">'+tabs+'</div>':''
  const top='<div class="studioIntro"><div class="intro"><h1>'+e(settings.title)+'</h1>'+(studio.intro?'<p>'+e(studio.intro)+'</p>':'')+'</div>'+links+'</div>'
- const media=coversSection(studio,profiles)+artSection(studio,profiles)
+ const media=coversSection(studio,profiles)+artSection(studio,profiles,art)+artSection(studio,profiles,wip,true)
  const notes=journal.length?'<section id="studioNotes" aria-labelledby="studioPosts">'+studioTitle(settings.heading||settings.title,'studioPosts')+journal.map(row).join('')+'</section>':''
  const list=scoresSection(studio,original)
  const empty=studio.musescore&&!scores.length?link(studio.musescore,'MuseScore '+i('out',15),'studioSource'):''
@@ -806,5 +824,6 @@ export function build(local=false,sources,readPhoto=localPhoto){
  write('robots.txt','User-agent: *\nAllow: /\nSitemap: '+base+'sitemap.xml\n')
  const missing=head('페이지를 찾을 수 없어요','',false,'404').replace('<head>','<head><base href="/">')
  write('404.html',versioned(missing+intro('404','주소가 바뀌었거나 아직 발행되지 않은 글이에요.')+'<div class="missing">'+more('notes.html','전체 글에서 찾기')+more('index.html','홈으로 돌아가기')+'</div>'+foot))
+ return revisions
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)build()

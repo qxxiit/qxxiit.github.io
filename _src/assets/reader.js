@@ -523,6 +523,9 @@ if(scoreList){
  empty.querySelector('button').onclick=()=>{clear();query.focus()}
  q('#scoreFilters').hidden=false
  apply()
+ // The same score may have been filtered out since the last navigation.
+ // Selecting its exact URL again does not fire hashchange.
+ results.addEventListener('click',ev=>{if(resultLink(ev)?.href===location.href)reveal()})
  window.addEventListener('hashchange',reveal)
  window.addEventListener('pageshow',reveal)
 }

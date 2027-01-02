@@ -37,6 +37,7 @@ function fixture(t,withFigures=false){
  add('tistory-38','Life','블로그 스킨 가이드')
  add('tistory-72','Signal Processing','Final Exam Note','An informal opening.\n\n---\n\n### Lecture 8\n\nA signal is sampled.')
  if(withFigures){
+  home.studio.art.push({title:'Sketch 1',img:'tea.jpg',url:'',wip:true},{title:'Sketch 2',img:'light.jpg',url:'',wip:true})
   fs.mkdirSync(path.join(root,'media'))
   const figures=(id,count)=>Array.from({length:count},(_,i)=>{
    const file='p'+id+'-0'+(i+1)+'.webp'
@@ -227,11 +228,30 @@ function checks(){
    check(dest('#s1')&&dest('.articleConnections li a')?.getAttribute('href')==='related.html','backlink')
    check(dest('.morePosts .adjacent a'),'backlinks alone keep chronological links')
    const studio=await page('studio',width)
+   studio('#work-in-progress img').click()
+   check(studio('#photoZoom').open&&studio('#photoZoom .caption').textContent==='Sketch 1','open WIP preview')
+   studio('#photoZoom').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight'}))
+   check(studio('#photoZoom .caption').textContent==='Sketch 2','step through WIP only')
+   studio('#photoZoom').close()
    for(const [query,title] of [['연애재판','恋愛裁判'],['renai saiban','恋愛裁判'],['コネクト','Connect'],['요네즈 켄시','IRIS OUT'],['타분','たぶん']]){
     const box=studio('#scoreQuery')
     box.value=query;box.oninput()
     check(studio('#scoreList li:not([hidden]) strong')?.textContent===title,query)
    }
+   const finder=studio('#finder'),field=studio('#finder input'),score=studio('#score-33254033')
+   check(score.hidden,'Studio filter hides FIRE BIRD')
+   studio('#find').click()
+   field.value='FIRE BIRD';await field.oninput()
+   const changed=new Promise(resolve=>frame.contentWindow.addEventListener('hashchange',resolve,{once:true}))
+   studio('#results a .resultText').click()
+   check(!finder.open,'same-page search closes on click')
+   await changed
+   check(frame.contentWindow.location.hash==='#'+score.id&&!score.hidden,'navigate to filtered score')
+   studio('#scoreQuery').value='타분';studio('#scoreQuery').oninput()
+   check(score.hidden,'hide selected score again')
+   studio('#find').click()
+   field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))
+   check(!finder.open&&!score.hidden,'Enter reveals the same score without a hash change')
    const mdp=await page('tistory-55',width)
    check(mdp('.readingPath a')?.getAttribute('href')==='tistory-57.html','first article in reading order')
    checkCourseLink(mdp)

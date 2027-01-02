@@ -267,3 +267,23 @@ test('Public search indexes alternate titles once and ranks them above metadata,
  assert.deepEqual(ranked.map(hit=>hit.score),[6,5,3,2,1])
  assert.deepEqual(find('').map(h=>h.p),catalog)
 })
+
+test('Unlinked CV project names are searchable once and follow the rendered project heading',async()=>{
+ const {searchCatalog}=await import('./build.mjs')
+ const study={title:'Research demo',url:'https://example.org/demo'}
+ const home={
+  pages:{playground:{captions:{},projects:[]},research:{projects:[study]}},
+  cv:'## Education\n\n**English** · Exam\n\n## Research and projects\n\n'+
+   '**Research demo** · Team\n\n**Hikari** · macOS  \nA study tool.\n\n**Qxxiit Editor** · macOS\n\n'+
+   '## Talks and activities\n\n**Study group** · Speaker'
+ }
+ const catalog=()=>searchCatalog([],home,{art:[],scores:[],music:[]})
+ assert.deepEqual(catalog(),[study,
+  {title:'Hikari',tag:'CV',url:'cv.html#s2'},
+  {title:'Qxxiit Editor',tag:'CV',url:'cv.html#s2'}
+ ])
+ home.cv='## Profile\n\n'+home.cv
+ const target=catalog().find(item=>item.title==='Hikari').url
+ assert.equal(target,'cv.html#s3')
+ assert.ok(render(home.cv).html.includes('<h2 id="'+target.split('#')[1]+'">Research and projects</h2>'))
+})
