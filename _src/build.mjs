@@ -517,6 +517,14 @@ function artSection(studio,profiles,items,wip=false){
  if(!items.length)return ''
  const cards=items.map(p=>{
   const title='<span>'+e(p.title)+' '+i('out',14)+'</span>'
+  // Only embed videos served by this site. External artwork remains a link.
+  if(wip&&p.url.startsWith(base+'media/')){
+   const file=p.url.slice(base.length)
+   if(/^media\/[\w-]+\.mp4$/i.test(file)){
+    const poster=p.img?' poster="'+e(studioSrc(p.img))+'"':''
+    return '<div class="artwork"><video class="coverFrame" style="aspect-ratio:auto 4/5;object-fit:contain" controls playsinline preload="metadata" aria-label="'+e(p.title)+'" src="'+e(file)+'"'+poster+'></video>'+link(p.url,title)+'</div>'
+   }
+  }
   if(wip&&p.img)return '<div class="artwork">'+studioImage(p)+link(p.url,title)+'</div>'
   return link(p.url,studioImage(p)+title,'artwork')
  }).join('')
